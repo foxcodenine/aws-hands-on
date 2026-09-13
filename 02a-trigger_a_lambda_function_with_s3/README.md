@@ -22,9 +22,9 @@ file upload → S3 bucket → Lambda function → CloudWatch Logs
 
 I built the same tutorial three ways. Each write-up in `docs/` stands on its own:
 
-- [`python-console.md`](./docs/python-console.md) — Python, from the console
-- [`node-console.md`](./docs/node-console.md) — Node, from the console
-- [`go-with-terraform.md`](./docs/go-with-terraform.md) — Go, deployed with Terraform
+- [`01-python-console.md`](./docs/01-python-console.md) — Python, from the console
+- [`02-node-console.md`](./docs/02-node-console.md) — Node, from the console
+- [`03-go-with-terraform.md`](./docs/03-go-with-terraform.md) — Go, deployed with Terraform
 
 ## What I want to learn
 

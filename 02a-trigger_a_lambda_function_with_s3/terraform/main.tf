@@ -52,7 +52,7 @@ output "lambda_trigger_bucket" {
 
 # --- Create policy --------------------------------------------------------------------------------
 
-# What the role is ALLOWED TO DO once AWS lets it act (identity-based permissions).
+# WHAT the role is ALLOWED TO DO once AWS lets it act (identity-based permissions).
 resource "aws_iam_policy" "s3_trigger" {
   name = "${var.prefix}${var.lesson}-policy"
 

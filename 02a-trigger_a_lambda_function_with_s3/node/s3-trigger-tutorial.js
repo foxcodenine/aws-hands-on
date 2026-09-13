@@ -3,7 +3,8 @@ import { S3Client, HeadObjectCommand } from "@aws-sdk/client-s3";
 // S3 client used to read the uploaded object's metadata
 const client = new S3Client();
 
-export const handler = async (event, context) => {
+
+async function handler(event, context) {
 
     // Step 1: read bucket name and object key out of the S3 event record
     const bucket = event.Records[0].s3.bucket.name;
@@ -32,3 +33,8 @@ export const handler = async (event, context) => {
     }
 };
 
+// ---------------------------------------------------------------------
+
+export {
+  handler,
+};
