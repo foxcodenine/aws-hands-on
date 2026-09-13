@@ -47,7 +47,7 @@ Click **Test** — you should get back `{"area":15}` and see your `fmt.Printf` a
 
 **Console:** go to the function → **Actions → Delete** → confirm.
 
-Or via CLI, if you want to start practicing there already:
+Or via CLI:
 
 ```bash
 aws lambda delete-function --function-name myLambdaFunctionGo
