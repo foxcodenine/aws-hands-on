@@ -10,6 +10,10 @@ build/
 # Lambda deployment artifacts
 *.zip
 
+# Vendored dependencies (installed locally for Lambda packaging, not committed)
+node_modules/
+**/02-python/package/
+
 # Temp policy files created by scripts
 lambda-trust-policy.json
 lambda-role-management-policy.json
