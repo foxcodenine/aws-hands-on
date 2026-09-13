@@ -9,7 +9,9 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 - Folders are numbered in order, `01-` to `05-` so far; the next one is `06-`.
 - `README.md` stays at the tutorial root.
 - Tutorial docs live in `docs/`, unnumbered by default.
-- `docs/steps/` with `01-` prefixes is only for a walkthrough that must be followed in order. A number is a promise that order matters — alternatives and reference notes stay unnumbered in `docs/`.
+- `docs/steps/` with `01-` prefixes is only for a walkthrough that must be followed in order — the reader has to do step 01 before step 02.
+- A number in `docs/` itself is a weaker claim: it records the order I worked through them, not an order the reader must follow. Use it for a set of write-ups covering the same ground different ways (e.g. the same tutorial in Python, then Node, then Go). Reference notes and one-off alternatives stay unnumbered.
+- Number prefixes are always `01-`, never `01_`.
 - Runnable scripts go in `scripts/`, not in `docs/`.
 - Source code sits at the top level of its runtime folder (e.g. `golang/main.go`).
 - Terraform configuration sits in a `terraform/` subdirectory inside the relevant tutorial.
@@ -23,6 +25,7 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 - The state bucket is protected two ways: `prevent_destroy` in the Terraform config, and a bucket policy denying `s3:DeleteBucket`. Both have to be removed by hand before it can ever be deleted.
 - 05's `terraform/providers.tf` has `profile` commented out on purpose: CI runners have no named profile. Do not uncomment it.
 - **Terraform zips Go binaries but never compiles them.** Deploying by hand is always `./build.sh` then `terraform apply`, in that order. Skip the build and Terraform re-zips the old binary, sees an unchanged `source_code_hash`, reports "No changes" and ships nothing — a deploy that looks successful and is not.
+- **Never run `terraform apply` or `terraform destroy`.** Same rule as git: I run those myself, against my own AWS account. Explain what a change will do and let me apply it. Read-only commands (`terraform plan`, `state list`, `state show`, and read-only `aws ... describe/list/get` calls for debugging) are fine without asking.
 - Invoking Lambda via CLI requires `--cli-binary-format raw-in-base64-out` for raw JSON payloads.
 - IAM execution role: `lambda-basic-execution` with `AWSLambdaBasicExecutionRole` attached.
 
