@@ -1,0 +1,31 @@
+terraform {
+  required_version = ">= 1.12.2"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+  }
+
+  backend "s3" {
+    bucket       = "aws-hands-on-tfstate-725211237961"
+    key          = "02b-s3_trigger_to_create_thumbnail_images/terraform.tfstate"
+    region       = "eu-west-1"
+    profile      = "developer"
+    use_lockfile = true
+  }
+}
+
+provider "aws" {
+  region  = var.region
+  profile = "developer"
+
+  default_tags {
+    tags = {
+      Project     = "aws-hands-on"
+      Tutorial    = var.lesson
+      Environment = "learning"
+    }
+  }
+}
