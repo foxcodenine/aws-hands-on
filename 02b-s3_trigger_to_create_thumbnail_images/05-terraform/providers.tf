@@ -12,14 +12,12 @@ terraform {
     bucket       = "aws-hands-on-tfstate-725211237961"
     key          = "02b-s3_trigger_to_create_thumbnail_images/terraform.tfstate"
     region       = "eu-west-1"
-    profile      = "developer"
     use_lockfile = true
   }
 }
 
 provider "aws" {
-  region  = var.region
-  profile = "developer"
+  region  = var.region  
 
   default_tags {
     tags = {

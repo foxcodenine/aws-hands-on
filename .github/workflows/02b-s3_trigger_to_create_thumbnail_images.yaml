@@ -1,0 +1,87 @@
+name: 02b-s3_trigger_to_create_thumbnail_images
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options:
+          - "apply"
+          - "destroy"
+concurrency: 
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    if: ${{ inputs.action != 'destroy' }} 
+
+    defaults:
+      run:
+        working-directory: "02b-s3_trigger_to_create_thumbnail_images/04-golang"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: 02b-s3_trigger_to_create_thumbnail_images/04-golang/go.mod
+          cache-dependency-path: 02b-s3_trigger_to_create_thumbnail_images/04-golang/go.sum
+
+      - name: Testing
+        run: go test ./... --cover -v
+
+  apply:
+    runs-on: ubuntu-latest
+
+    if: ${{ inputs.action == 'apply' && github.ref == 'refs/heads/main' }}
+    needs: test
+
+    defaults:
+      run:
+        working-directory: "02b-s3_trigger_to_create_thumbnail_images"
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: 02b-s3_trigger_to_create_thumbnail_images/04-golang/go.mod
+          cache-dependency-path: 02b-s3_trigger_to_create_thumbnail_images/04-golang/go.sum
+
+      - name: Build go
+        run: GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o ../05-terraform/bootstrap ./cmd/app
+        working-directory: 02b-s3_trigger_to_create_thumbnail_images/04-golang
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::725211237961:role/aws-hands-on-github-actions-apply
+          aws-region: eu-west-1
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+  
+      - name: Check formatting
+        run: terraform fmt -check
+        working-directory: 02b-s3_trigger_to_create_thumbnail_images/05-terraform
+
+      - name: Init
+        run: terraform init 
+        working-directory: 02b-s3_trigger_to_create_thumbnail_images/05-terraform
+
+      - name: Validate
+        run: terraform validate
+        working-directory: 02b-s3_trigger_to_create_thumbnail_images/05-terraform
+
+      - name: Apply
+        run: terraform apply -auto-approve -no-color
+        working-directory: 02b-s3_trigger_to_create_thumbnail_images/05-terraform
