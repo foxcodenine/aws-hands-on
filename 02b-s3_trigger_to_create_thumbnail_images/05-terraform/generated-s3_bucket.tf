@@ -5,7 +5,7 @@
 resource "aws_s3_bucket" "source" {
   bucket              = "aws-hands-on-725211237961-source"
   bucket_namespace    = "global"
-  force_destroy       = false
+  force_destroy       = true
   object_lock_enabled = false
   region              = "eu-west-1"
   tags = {

@@ -203,6 +203,20 @@ resource "aws_iam_role_policy" "apply_write" {
           "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-hands-on-*",
           "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/aws-hands-on-*"
         ]
+      },
+      {
+        # S3 bucket ARNs carry no account id, so "*" can't be scoped the same
+        # way as the IAM statement above - the aws-hands-on-* name prefix is
+        # the only boundary available. The state bucket also matches this
+        # prefix; its own bucket policy (see AGENTS.md) denies s3:DeleteBucket
+        # regardless of what this role is allowed to do.
+        "Sid" : "ManageTutorialS3Buckets",
+        "Effect" : "Allow",
+        "Action" : ["s3:*"],
+        "Resource" : [
+          "arn:aws:s3:::aws-hands-on-*",
+          "arn:aws:s3:::aws-hands-on-*/*"
+        ]
       }
     ]
   })
