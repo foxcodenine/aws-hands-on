@@ -9,9 +9,9 @@ terraform {
   }
 
   backend "s3" {
-    bucket = "aws-hands-on-tfstate-725211237961"
-    key    = "02-trigger_a_lambda_function_with_s3/terraform.tfstate"
-    region = "eu-west-1"
+    bucket       = "aws-hands-on-tfstate-725211237961"
+    key          = "02-trigger_a_lambda_function_with_s3/terraform.tfstate"
+    region       = "eu-west-1"
     profile      = "developer"
     use_lockfile = true
   }
