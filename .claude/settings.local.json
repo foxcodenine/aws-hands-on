@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(go build *)",
+      "Bash(go vet *)",
+      "Bash(mkdir -p 00-setup/github-oidc/terraform)",
+      "Bash(cp 00-setup/remote-state-aws-buket/terraform/provider.tf 00-setup/github-oidc/terraform/provider.tf)",
+      "Bash(cp 00-setup/remote-state-aws-buket/terraform/data.tf 00-setup/github-oidc/terraform/data.tf)",
+      "Bash(terraform fmt *)",
+      "Bash(terraform validate *)",
+      "Bash(python3 -c \"import json; d=json.load\\(open\\('terraform.tfstate.backup'\\)\\); print\\('serial',d['serial'],'resources:',len\\(d.get\\('resources',[]\\)\\)\\)\")",
+      "Bash(AWS_PROFILE=developer aws s3 ls s3://aws-hands-on-tfstate-725211237961/04-invoke_a_lambda_function_with_api_gateway/)",
+      "Bash(export AWS_PROFILE=developer)",
+      "Bash(terraform state *)"
+    ]
+  }
+}

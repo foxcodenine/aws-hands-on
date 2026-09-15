@@ -32,7 +32,10 @@ image upload → source bucket → Lambda (resize) → resized bucket
 - [x] Go version — full Terraform config in `05-terraform` that imports the
       same two buckets back into state, builds/zips the binary, and deploys
       the function; tested with a real upload
-- [ ] Maybe a GitHub Actions pipeline, like tutorial 05's
+- [x] GitHub Actions pipeline (`.github/workflows/02b-…yaml`) — manual
+      `workflow_dispatch` on `main`, reusing tutorial 05's OIDC roles. Pick
+      `apply` (test → build → apply) or `destroy`
+- [ ] Push trigger and a smoke test — see [next steps](docs/next-steps.md)
 
 ## What tripped me up
 

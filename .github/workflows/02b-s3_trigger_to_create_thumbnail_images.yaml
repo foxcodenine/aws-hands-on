@@ -8,14 +8,14 @@ on:
         options:
           - "apply"
           - "destroy"
-concurrency: 
+concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    if: ${{ inputs.action != 'destroy' }} 
+    if: ${{ inputs.action != 'destroy' }}
 
     defaults:
       run:
@@ -69,13 +69,13 @@ jobs:
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v4
-  
+
       - name: Check formatting
         run: terraform fmt -check
         working-directory: 02b-s3_trigger_to_create_thumbnail_images/05-terraform
 
       - name: Init
-        run: terraform init 
+        run: terraform init
         working-directory: 02b-s3_trigger_to_create_thumbnail_images/05-terraform
 
       - name: Validate
@@ -85,3 +85,43 @@ jobs:
       - name: Apply
         run: terraform apply -auto-approve -no-color
         working-directory: 02b-s3_trigger_to_create_thumbnail_images/05-terraform
+
+  destroy:
+    runs-on: ubuntu-latest
+    if: ${{ inputs.action == 'destroy' && github.ref == 'refs/heads/main' }}
+
+    defaults:
+      run:
+        working-directory: "02b-s3_trigger_to_create_thumbnail_images/05-terraform"
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Placeholder binary for archive_file
+        run: touch bootstrap
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::725211237961:role/aws-hands-on-github-actions-apply
+          aws-region: eu-west-1
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+
+      - name: Check formatting
+        run: terraform fmt -check
+
+      - name: Init
+        run: terraform init
+
+      - name: Validate
+        run: terraform validate
+
+      - name: Destroy
+        run: terraform destroy -auto-approve -no-color
