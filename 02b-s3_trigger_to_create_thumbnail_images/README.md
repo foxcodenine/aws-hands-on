@@ -53,3 +53,13 @@ image upload → source bucket → Lambda (resize) → resized bucket
 - **`PermanentRedirect` in Node** — the S3 client was hardcoded to
   `us-east-1`, but the bucket lives in `eu-west-1`. Fixed by matching the
   region.
+- **`destroy` denied on `s3:PutBucketNotification` / `s3:DeleteBucket`** — the
+  GitHub Actions apply role (`aws-hands-on-github-actions-apply`) only had
+  `lambda:*`, `dynamodb:*`, `apigateway:*`, `logs:*` on the tutorial
+  resources. 02b was the first tutorial whose apply role has to touch S3
+  buckets directly, so the gap had never been hit. Fixed by adding an `s3:*`
+  statement scoped to the `aws-hands-on-*` bucket name prefix in
+  `00-setup/github-oidc/terraform/iam-apply.tf`.
+- **`BucketNotEmpty` on destroy** — both buckets were left at Terraform's
+  `force_destroy = false` default from the generated import file. Set to
+  `true` on both, matching 02a's bucket.

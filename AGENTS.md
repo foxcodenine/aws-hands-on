@@ -46,6 +46,9 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 - Give the message as **bare text**, not wrapped in a `git commit -m "…"`
   command. I paste it into my own `-m '…'`, so a full command ends up nested
   inside the quotes and becomes the commit message.
+- No `Co-Authored-By` or `Claude-Session` (or any other attribution) lines,
+  ever — not in the proposed message, not added by any tool. This is a
+  learning repo of my own work; a tool is not a co-author.
 
 ## Preferences
 
