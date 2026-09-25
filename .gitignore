@@ -29,6 +29,10 @@ output.json
 *.tfvars
 !*.tfvars.example
 
+# Python build artifacts
+__pycache__/
+*.pyc
+
 # OS
 .DS_Store
 Thumbs.db
