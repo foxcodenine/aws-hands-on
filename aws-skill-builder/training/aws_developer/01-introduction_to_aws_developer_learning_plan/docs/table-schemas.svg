@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <rect width="960" height="540" fill="#f7fafc"/>
+
+  <text x="40" y="40" font-size="20" font-weight="700" fill="#1a202c">DynamoDB tables for the learning plan</text>
+  <text x="40" y="62" font-size="13" fill="#4a5568">eu-west-1 · all PAY_PER_REQUEST · every key attribute is a string (S)</text>
+
+  <text x="40" y="98" font-size="13" font-weight="600" fill="#2b6cb0">Linked by customer_id</text>
+
+  <!-- Orders -->
+  <rect x="40" y="110" width="240" height="90" rx="8" fill="#ffffff" stroke="#cbd5e0"/>
+  <rect x="40" y="110" width="240" height="34" rx="8" fill="#2b6cb0"/>
+  <rect x="40" y="130" width="240" height="14" fill="#2b6cb0"/>
+  <text x="54" y="132" font-size="14" font-weight="700" fill="#ffffff">Orders</text>
+  <line x1="40" y1="172" x2="280" y2="172" stroke="#e2e8f0"/>
+  <text x="54" y="163" font-size="13" font-family="ui-monospace, Menlo, Consolas, monospace" fill="#1a202c">customer_id</text>
+  <rect x="190" y="149" width="30" height="18" rx="4" fill="#fef3c7"/>
+  <text x="205" y="162" font-size="11" font-weight="700" text-anchor="middle" fill="#92400e">PK</text>
+  <text x="264" y="163" font-size="13" text-anchor="end" fill="#4a5568">S</text>
+  <text x="54" y="191" font-size="13" font-family="ui-monospace, Menlo, Consolas, monospace" fill="#1a202c">order_id</text>
+  <rect x="190" y="177" width="30" height="18" rx="4" fill="#dbeafe"/>
+  <text x="205" y="190" font-size="11" font-weight="700" text-anchor="middle" fill="#1e40af">SK</text>
+  <text x="264" y="191" font-size="13" text-anchor="end" fill="#4a5568">S</text>
+
+  <!-- Customers -->
+  <rect x="360" y="110" width="240" height="62" rx="8" fill="#ffffff" stroke="#cbd5e0"/>
+  <rect x="360" y="110" width="240" height="34" rx="8" fill="#2b6cb0"/>
+  <rect x="360" y="130" width="240" height="14" fill="#2b6cb0"/>
+  <text x="374" y="132" font-size="14" font-weight="700" fill="#ffffff">Customers</text>
+  <text x="374" y="163" font-size="13" font-family="ui-monospace, Menlo, Consolas, monospace" fill="#1a202c">customer_id</text>
+  <rect x="510" y="149" width="30" height="18" rx="4" fill="#fef3c7"/>
+  <text x="525" y="162" font-size="11" font-weight="700" text-anchor="middle" fill="#92400e">PK</text>
+  <text x="584" y="163" font-size="13" text-anchor="end" fill="#4a5568">S</text>
+
+  <!-- CustomerAnalytics -->
+  <rect x="680" y="110" width="240" height="62" rx="8" fill="#ffffff" stroke="#cbd5e0"/>
+  <rect x="680" y="110" width="240" height="34" rx="8" fill="#2b6cb0"/>
+  <rect x="680" y="130" width="240" height="14" fill="#2b6cb0"/>
+  <text x="694" y="132" font-size="14" font-weight="700" fill="#ffffff">CustomerAnalytics</text>
+  <text x="694" y="163" font-size="13" font-family="ui-monospace, Menlo, Consolas, monospace" fill="#1a202c">customer_id</text>
+  <rect x="830" y="149" width="30" height="18" rx="4" fill="#fef3c7"/>
+  <text x="845" y="162" font-size="11" font-weight="700" text-anchor="middle" fill="#92400e">PK</text>
+  <text x="904" y="163" font-size="13" text-anchor="end" fill="#4a5568">S</text>
+
+  <!-- customer_id links (dashed: not enforced by DynamoDB) -->
+  <line x1="280" y1="158" x2="360" y2="158" stroke="#2b6cb0" stroke-width="2" stroke-dasharray="5 4"/>
+  <circle cx="280" cy="158" r="3" fill="#2b6cb0"/>
+  <circle cx="360" cy="158" r="3" fill="#2b6cb0"/>
+  <text x="320" y="150" font-size="11" font-weight="600" text-anchor="middle" fill="#2b6cb0">many : 1</text>
+  <text x="320" y="176" font-size="11" text-anchor="middle" fill="#4a5568">customer_id</text>
+
+  <line x1="600" y1="158" x2="680" y2="158" stroke="#2b6cb0" stroke-width="2" stroke-dasharray="5 4"/>
+  <circle cx="600" cy="158" r="3" fill="#2b6cb0"/>
+  <circle cx="680" cy="158" r="3" fill="#2b6cb0"/>
+  <text x="640" y="150" font-size="11" font-weight="600" text-anchor="middle" fill="#2b6cb0">1 : 1</text>
+  <text x="640" y="176" font-size="11" text-anchor="middle" fill="#4a5568">customer_id</text>
+
+  <text x="40" y="256" font-size="13" font-weight="600" fill="#4a5568">Standalone tables</text>
+
+  <!-- Products -->
+  <rect x="40" y="268" width="300" height="114" rx="8" fill="#ffffff" stroke="#cbd5e0"/>
+  <rect x="40" y="268" width="300" height="34" rx="8" fill="#4a5568"/>
+  <rect x="40" y="288" width="300" height="14" fill="#4a5568"/>
+  <text x="54" y="290" font-size="14" font-weight="700" fill="#ffffff">Products</text>
+  <line x1="40" y1="330" x2="340" y2="330" stroke="#e2e8f0"/>
+  <line x1="40" y1="358" x2="340" y2="358" stroke="#e2e8f0"/>
+  <text x="54" y="321" font-size="13" font-family="ui-monospace, Menlo, Consolas, monospace" fill="#1a202c">id</text>
+  <rect x="190" y="307" width="30" height="18" rx="4" fill="#fef3c7"/>
+  <text x="205" y="320" font-size="11" font-weight="700" text-anchor="middle" fill="#92400e">PK</text>
+  <text x="324" y="321" font-size="13" text-anchor="end" fill="#4a5568">S</text>
+  <text x="54" y="349" font-size="13" font-family="ui-monospace, Menlo, Consolas, monospace" fill="#1a202c">category</text>
+  <rect x="190" y="335" width="34" height="18" rx="4" fill="#dcfce7"/>
+  <text x="207" y="348" font-size="11" font-weight="700" text-anchor="middle" fill="#166534">GSI</text>
+  <text x="324" y="349" font-size="13" text-anchor="end" fill="#4a5568">S</text>
+  <text x="54" y="375" font-size="11" font-family="ui-monospace, Menlo, Consolas, monospace" fill="#4a5568">index: category-index (ALL)</text>
+
+  <!-- AnalyticsEvents -->
+  <rect x="400" y="268" width="240" height="62" rx="8" fill="#ffffff" stroke="#cbd5e0"/>
+  <rect x="400" y="268" width="240" height="34" rx="8" fill="#4a5568"/>
+  <rect x="400" y="288" width="240" height="14" fill="#4a5568"/>
+  <text x="414" y="290" font-size="14" font-weight="700" fill="#ffffff">AnalyticsEvents</text>
+  <text x="414" y="321" font-size="13" font-family="ui-monospace, Menlo, Consolas, monospace" fill="#1a202c">event_id</text>
+  <rect x="550" y="307" width="30" height="18" rx="4" fill="#fef3c7"/>
+  <text x="565" y="320" font-size="11" font-weight="700" text-anchor="middle" fill="#92400e">PK</text>
+  <text x="624" y="321" font-size="13" text-anchor="end" fill="#4a5568">S</text>
+
+  <text x="40" y="430" font-size="13" font-weight="700" fill="#1a202c">Legend</text>
+
+  <rect x="40" y="442" width="30" height="18" rx="4" fill="#fef3c7"/>
+  <text x="55" y="455" font-size="11" font-weight="700" text-anchor="middle" fill="#92400e">PK</text>
+  <text x="78" y="455" font-size="12" fill="#4a5568">partition key (HASH)</text>
+
+  <rect x="250" y="442" width="30" height="18" rx="4" fill="#dbeafe"/>
+  <text x="265" y="455" font-size="11" font-weight="700" text-anchor="middle" fill="#1e40af">SK</text>
+  <text x="288" y="455" font-size="12" fill="#4a5568">sort key (RANGE)</text>
+
+  <rect x="430" y="442" width="34" height="18" rx="4" fill="#dcfce7"/>
+  <text x="447" y="455" font-size="11" font-weight="700" text-anchor="middle" fill="#166534">GSI</text>
+  <text x="472" y="455" font-size="12" fill="#4a5568">global secondary index key</text>
+
+  <line x1="660" y1="451" x2="700" y2="451" stroke="#2b6cb0" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="708" y="455" font-size="12" fill="#4a5568">shared customer_id</text>
+
+  <text x="40" y="492" font-size="12" fill="#4a5568">DynamoDB has no foreign keys or joins. The dashed links are a convention the application keeps consistent,</text>
+  <text x="40" y="510" font-size="12" fill="#4a5568">not something the tables enforce.</text>
+</svg>
