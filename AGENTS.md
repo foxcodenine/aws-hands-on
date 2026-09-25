@@ -4,9 +4,11 @@
 
 Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, …). Each folder is self-contained with its own source code, deploy scripts, and notes.
 
+`aws-skill-builder/` is the one unnumbered folder: my notes from AWS Skill Builder courses, with the courses' own sample code, kept to read, not to run. It has its own `AGENTS.md`. My real implementation of that coursework is `06-`.
+
 ## Conventions
 
-- Folders are numbered in order, `01-` to `05-` so far; the next one is `06-`.
+- Folders are numbered in order, `01-` to `06-` so far; the next one is `07-`.
 - `README.md` stays at the tutorial root.
 - Tutorial docs live in `docs/`, unnumbered by default.
 - `docs/steps/` with `01-` prefixes is only for a walkthrough that must be followed in order — the reader has to do step 01 before step 02.
@@ -37,6 +39,15 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 - The pipeline is documented in `05-multi_lambda_crud_with_api_gateway/README.md` — the four jobs, the IAM roles, and the supporting setup. OIDC itself is explained in `00-setup/github-oidc/README.md`.
 - What is still planned: `05-multi_lambda_crud_with_api_gateway/docs/next-steps.md`. That file is to-do only; finished work moves into the README.
 - `02b-s3_trigger_to_create_thumbnail_images` also has a workflow, reusing the same two OIDC roles. It's still in progress — see `02b-s3_trigger_to_create_thumbnail_images/docs/next-steps.md`.
+
+## 06 — Online store's product catalog API
+
+- My real implementation of the Skill Builder *AWS Developer* plan, in Go and Terraform (GitHub Actions from phase 5). The course notes and the course's own code stay in `aws-skill-builder/`. The plan and progress live in `06-online_store_product_catalog_api/docs/plan.md`.
+- Built one small step at a time. Here Claude writes the code — an exception to the Preferences rule below — and explains each step. Keep it simple and follow 05's layout.
+- I run every Terraform command myself here, including `init`, `validate` and `plan`. Give me the commands and the output to expect.
+- Every `go mod init`, `go get` and `go mod tidy` gets recorded in `docs/go-setup.md`.
+- Dev only until phase 5. Destroy at the end of every session.
+- `providers.tf` sets `profile = "developer"`. It comes out when CI arrives in phase 5, as it did in 05.
 
 ## Git
 
