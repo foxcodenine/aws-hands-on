@@ -12,7 +12,7 @@ import (
 
 // The in-memory catalog is the test data: prod_001 exists, prod_999 doesn't.
 func newHandler() ProductHandler {
-	return NewProductHandler(repository.NewProductRepository())
+	return NewProductHandler(repository.NewMemoryProductRepository())
 }
 
 // ---------------------------------------------------------------------
@@ -35,8 +35,8 @@ func TestGetReturns200WithTheProduct(t *testing.T) {
 	if err := json.Unmarshal([]byte(resp.Body), &product); err != nil {
 		t.Fatalf("body is not a product: %v", err)
 	}
-	if product.Name != "Wireless Headphones" {
-		t.Errorf("Name = %q, want %q", product.Name, "Wireless Headphones")
+	if product.Title != "Wireless Headphones" {
+		t.Errorf("Title = %q, want %q", product.Title, "Wireless Headphones")
 	}
 }
 

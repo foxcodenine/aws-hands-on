@@ -2,22 +2,33 @@
 package api
 
 import (
-	"06-online_store_product_catalog_api/internal/repository"
+	"06-online_store_product_catalog_api/internal/models"
 	"context"
 	"net/http"
 
 	"github.com/aws/aws-lambda-go/events"
 )
 
-// ProductHandler has one method per route. Each Lambda in cmd/ builds it once
-// at cold start, then points lambda.Start at the one method its route needs.
-type ProductHandler struct {
-	Repo *repository.ProductRepository
+// ProductStore is what the handlers need from wherever the products live. Both
+// the in-memory repository (the tests) and the DynamoDB one (the Lambdas) have
+// these three methods, so the handlers work with either without knowing which.
+type ProductStore interface {
+	GetProduct(ctx context.Context, id string) (models.Product, bool, error)
+	GetAllProducts(ctx context.Context) ([]models.Product, error)
+	GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error)
 }
 
 // ---------------------------------------------------------------------
 
-func NewProductHandler(repo *repository.ProductRepository) ProductHandler {
+// ProductHandler has one method per route. Each Lambda in cmd/ builds it once
+// at cold start, then points lambda.Start at the one method its route needs.
+type ProductHandler struct {
+	Repo ProductStore
+}
+
+// ---------------------------------------------------------------------
+
+func NewProductHandler(repo ProductStore) ProductHandler {
 	return ProductHandler{Repo: repo}
 }
 
@@ -33,8 +44,12 @@ func (h *ProductHandler) Get(ctx context.Context, req events.APIGatewayProxyRequ
 		return reject(http.StatusBadRequest, "Product ID required")
 	}
 
-	// Step 2: look the product up.
-	product, ok := h.Repo.GetProduct(id)
+	// Step 2: look the product up. "Not found" (ok is false) and "the lookup
+	// failed" (err) are different answers, so they're checked separately.
+	product, ok, err := h.Repo.GetProduct(ctx, id)
+	if err != nil {
+		return fail("failed to get product", err)
+	}
 	if !ok {
 		return reject(http.StatusNotFound, "Product not found")
 	}
@@ -51,11 +66,20 @@ func (h *ProductHandler) Query(ctx context.Context, req events.APIGatewayProxyRe
 	// missing ?category= reads as "", the same as a missing path parameter.
 	category := req.QueryStringParameters["category"]
 
+	var products []models.Product
+	var err error
+
 	if category == "" {
-		return respond(http.StatusOK, h.Repo.GetAllProducts())
+		products, err = h.Repo.GetAllProducts(ctx)
+	} else {
+		products, err = h.Repo.GetProductsByCategory(ctx, category)
 	}
 
-	return respond(http.StatusOK, h.Repo.GetProductsByCategory(category))
+	if err != nil {
+		return fail("failed to list products", err)
+	}
+
+	return respond(http.StatusOK, products)
 }
 
 // ---------------------------------------------------------------------

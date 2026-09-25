@@ -123,16 +123,16 @@ Two of the module's Python topics don't carry over to Go: converting prices betw
 
 ##### Part A — Go, on my machine only
 
-- [ ] **1. The stored product.** The model becomes the product as the course stores it, done once for both modules: `title` instead of `name` (the course renames it because `name` is a reserved word in DynamoDB expressions), plus `description` and the four audit fields `created_at`, `created_by`, `updated_at`, `updated_by`. Add `dynamodbav` tags, and update the in-memory catalog and the tests.
+- [x] **1. The stored product.** The model becomes the product as the course stores it, done once for both modules: `title` instead of `name` (the course renames it because `name` is a reserved word in DynamoDB expressions), plus `description` and the four audit fields `created_at`, `created_by`, `updated_at`, `updated_by`. Add `dynamodbav` tags, and update the in-memory catalog and the tests.
   *Check:* `go test ./...` passes. *New:* DynamoDB reserved words.
 
-- [ ] **2. A small interface for the handlers.** `ProductHandler` depends on an interface with the three read methods, now taking a `ctx` and returning an `error`, since a database call can fail. The in-memory repository satisfies it, so the tests keep using it.
+- [x] **2. A small interface for the handlers.** `ProductHandler` depends on an interface with the three read methods, now taking a `ctx` and returning an `error`, since a database call can fail. The in-memory repository satisfies it, so the tests keep using it.
   *Check:* `go test ./...` passes. *New.*
 
-- [ ] **3. DynamoDB repository.** The DynamoDB client (from 05's `internal/db`) and a DynamoDB version of the three methods: `GetItem` by id, `Scan` for all products (as the course does — fine for three items, never for a real catalog), and `Query` on `category-index`. The table name comes from `TABLE_NAME`.
+- [x] **3. DynamoDB repository.** The DynamoDB client (from 05's `internal/db`) and a DynamoDB version of the three methods: `GetItem` by id, `Scan` for all products (as the course does — fine for three items, never for a real catalog), and `Query` on `category-index`. The table name comes from `PRODUCTS_TABLE`. Named `ProductRepository` (and the in-memory one `MemoryProductRepository`), so later tables can have their own, like `OrderRepository`.
   *Check:* `go vet ./...` runs clean. *Seen in 05; new:* querying a GSI.
 
-- [ ] **4. 500 for errors.** Now that a call can fail, 05's `fail` helper logs the real error and sends the caller a plain "Internal server error". (The course's own handler puts the exception text in the response; its demo warns against exactly that.) The `main()` → `run()` split comes back, because creating the client can fail at startup.
+- [x] **4. 500 for errors.** Now that a call can fail, 05's `fail` helper logs the real error and sends the caller a plain "Internal server error". (The course's own handler puts the exception text in the response; its demo warns against exactly that.) The `main()` → `run()` split comes back, because creating the client can fail at startup.
   *Check:* `go build ./...` runs clean. *Seen in 05.*
 
 ##### Part B — Terraform, and deploy
@@ -140,7 +140,7 @@ Two of the module's Python topics don't carry over to Go: converting prices betw
 - [ ] **5. Products table.** `aws-hands-on-06-dev-products` in Terraform: `id` (string) as the partition key, a `category-index` GSI on `category`, on-demand billing.
   *Check:* `terraform plan` shows the table and its index. *Seen in 05; new:* the GSI.
 
-- [ ] **6. Connect the Lambdas to the table.** `TABLE_NAME` as an environment variable, and read permissions (`GetItem`, `Query`, `Scan`) on the table *and* its indexes.
+- [ ] **6. Connect the Lambdas to the table.** `PRODUCTS_TABLE` as an environment variable, and read permissions (`GetItem`, `Query`, `Scan`) on the table *and* its indexes.
   *Check:* `terraform plan` shows the policy and the updated functions. *Seen in 05.*
 
 - [ ] **7. Seed script.** `scripts/seed-products.sh` puts the three products into the table. The table goes with every `destroy`, so this runs after every `apply`.

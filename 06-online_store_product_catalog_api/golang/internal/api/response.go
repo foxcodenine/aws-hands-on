@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"log/slog"
+	"net/http"
 
 	"github.com/aws/aws-lambda-go/events"
 )
@@ -44,4 +45,16 @@ func reject(status int, msg string) (events.APIGatewayProxyResponse, error) {
 	slog.Warn(msg, "status", status)
 
 	return respond(status, map[string]string{"error": msg})
+}
+
+// ---------------------------------------------------------------------
+
+// fail is for 500: something on our side broke. The real error goes to
+// CloudWatch; the caller only gets a plain message, so internal details (table
+// names, AWS error text) never leak into a response.
+func fail(msg string, err error) (events.APIGatewayProxyResponse, error) {
+
+	slog.Error(msg, "err", err)
+
+	return respond(http.StatusInternalServerError, map[string]string{"error": "Internal server error"})
 }

@@ -1,12 +1,23 @@
 package models
 
-// Product is one item in the catalog.
+// Product is one item in the catalog, as the course stores it in DynamoDB.
 //
-// The json tags set the field names in API responses, so they match the course:
-// {"id": "prod_001", "name": "Wireless Headphones", "price": 199.99, "category": "Electronics"}
+// Two sets of tags, because two different things read this struct: the
+// dynamodbav tags name the attributes in the table, the json tags name the
+// fields in API responses. They match here, but neither reads the other.
+//
+// "title", not "name": name is a reserved word in DynamoDB expressions.
 type Product struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	Price    float64 `json:"price"`
-	Category string  `json:"category"`
+	ID          string  `dynamodbav:"id" json:"id"`
+	Title       string  `dynamodbav:"title" json:"title"`
+	Category    string  `dynamodbav:"category" json:"category"`
+	Description string  `dynamodbav:"description" json:"description"`
+	Price       float64 `dynamodbav:"price" json:"price"`
+
+	// Audit fields: ISO 8601 timestamps, and who made the change. Filled in when
+	// a product is written (module 2); omitempty leaves them out until then.
+	CreatedAt string `dynamodbav:"created_at,omitempty" json:"created_at,omitempty"`
+	CreatedBy string `dynamodbav:"created_by,omitempty" json:"created_by,omitempty"`
+	UpdatedAt string `dynamodbav:"updated_at,omitempty" json:"updated_at,omitempty"`
+	UpdatedBy string `dynamodbav:"updated_by,omitempty" json:"updated_by,omitempty"`
 }

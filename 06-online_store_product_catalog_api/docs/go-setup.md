@@ -7,3 +7,10 @@ go get github.com/aws/aws-lambda-go@v1.54.0
 
 # Mark dependencies as direct once the code imports them
 go mod tidy
+
+# Install the AWS SDK v2 modules for DynamoDB (same versions as 05)
+go get github.com/aws/aws-sdk-go-v2@v1.43.0
+go get github.com/aws/aws-sdk-go-v2/config@v1.32.31
+go get github.com/aws/aws-sdk-go-v2/service/dynamodb@v1.62.0
+go get github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue@v1.20.54
+go mod tidy
