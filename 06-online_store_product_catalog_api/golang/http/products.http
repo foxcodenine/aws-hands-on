@@ -1,6 +1,6 @@
 # The URL changes every time the API is recreated. After each terraform apply,
 # paste the new one from: terraform output -raw api_url
-@baseUrl = https://t3ldym301d.execute-api.eu-west-1.amazonaws.com/dev
+@baseUrl = https://iiobmhrr4c.execute-api.eu-west-1.amazonaws.com/dev
 
 # ----------------------------------------------------------------------------------------------------------------------
 ### List all products - expect 200 and all three

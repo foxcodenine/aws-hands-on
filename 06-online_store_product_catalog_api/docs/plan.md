@@ -27,6 +27,7 @@ Follows `05`'s layout, kept smaller, and grows as the phases add things:
     http/products.http        requests for trying the API by hand
     build.sh
   terraform/                  the infrastructure
+  scripts/                    seed-products.sh: puts the three products into the table
   docs/                       this plan and my notes
 ```
 
@@ -140,13 +141,13 @@ Two of the module's Python topics don't carry over to Go: converting prices betw
 - [x] **5. Products table.** `aws-hands-on-06-dev-products` in Terraform: `id` (string) as the partition key, a `category-index` GSI on `category`, on-demand billing.
   *Check:* `terraform plan` shows the table and its index. *Seen in 05; new:* the GSI.
 
-- [ ] **6. Connect the Lambdas to the table.** `PRODUCTS_TABLE` as an environment variable, and read permissions (`GetItem`, `Query`, `Scan`) on the table *and* its indexes.
+- [x] **6. Connect the Lambdas to the table.** `PRODUCTS_TABLE` as an environment variable, and read permissions (`GetItem`, `Query`, `Scan`) on the table *and* its indexes.
   *Check:* `terraform plan` shows the policy and the updated functions. *Seen in 05.*
 
-- [ ] **7. Seed script.** `scripts/seed-products.sh` puts the three products into the table. The table goes with every `destroy`, so this runs after every `apply`.
+- [x] **7. Seed script.** `scripts/seed-products.sh` puts the three products into the table. The table goes with every `destroy`, so this runs after every `apply`.
   *Check:* `aws dynamodb scan` shows three items.
 
-- [ ] **8. Deploy.** `./build.sh`, `terraform apply`, then the seed script.
+- [x] **8. Deploy.** `./build.sh`, `terraform apply`, then the seed script.
   *Check:* the `GET` requests in `products.http` return the same products as in lesson 3 — now from DynamoDB, with `title`.
 
 #### Module 2 — Implementing Data Operations
@@ -184,6 +185,28 @@ The course validates with Pydantic, a Python library. Go has no direct equivalen
 - [ ] **16. Notes and clean-up.** Add lesson 4 to the README (what I built, what tripped me up), then `terraform destroy`.
   *Check:* the URL no longer answers.
 
+### Interlude — A pipeline for 06
+
+Not a course lesson: every other tutorial here has its own workflow, and on a real job CI comes first, not last. So 06 gets one now, shaped like 05's and 02b's. Every push checks the code and runs `terraform plan` with the read-only role; applying and destroying are manual buttons on `main`, with the apply role. Phase 5 then extends it rather than starting from nothing.
+
+- [ ] **1. No named profile.** Remove `profile = "developer"` from `providers.tf` (as 05 did), and the `AWS_PROFILE` export from `seed-products.sh`: CI runners have no named profile, so both would fail there. Locally, `export AWS_PROFILE=developer` before Terraform or the seed script instead.
+  *Check:* with the export, `terraform plan` still works locally. *Seen in 05.*
+
+- [ ] **2. Workflow and the test job.** `.github/workflows/06-online_store_product_catalog_api.yaml`, running on every push that touches the 06 folder or the workflow itself (a `paths:` filter): `go vet`, `go test` and `./build.sh`.
+  *Check:* a push shows a green run in the Actions tab. *Seen in 05.*
+
+- [ ] **3. The plan job.** On every push too: `terraform fmt -check`, `init`, `validate` and `plan`, with the read-only OIDC role. It builds the binaries first, because `archive_file` zips them during `plan`.
+  *Check:* the job's plan output matches what I see locally. *Seen in 05.*
+
+- [ ] **4. The apply button.** A `workflow_dispatch` with a choice of **apply** or **destroy**. **apply**: build, `terraform apply`, then the seed script, with the apply role, on `main` only. Before the first run, check the apply role's policy in `00-setup/github-oidc` covers every 06 resource: IAM names starting `aws-hands-on-`, DynamoDB, Lambda, API Gateway and logs.
+  *Check:* after the button, the `GET` requests in `products.http` answer. *Seen in 02b.*
+
+- [ ] **5. The destroy button.** **destroy**: `terraform destroy` with the apply role — the end-of-session clean-up without a terminal.
+  *Check:* the URL no longer answers. *Seen in 02b.*
+
+- [ ] **6. Notes.** A short pipeline section in the README, and the places that still say "pipeline in phase 5": the root `README.md` and the 06 section of `AGENTS.md`.
+  *Check:* nothing in the repo still describes 06 without a pipeline.
+
 ### Later in phase 1
 
 - Basic API security with API keys.
@@ -219,7 +242,7 @@ Cognito, IAM roles for access control, Secrets Manager, KMS encryption, and audi
 
 The course uses AWS CDK and CodePipeline. I do the same ideas with Terraform and GitHub Actions, and the course's CDK code stays in the lesson notes to read:
 
-- A deploy pipeline in GitHub Actions, reusing the repo's OIDC roles (see `05`).
+- Build on the pipeline from the interlude after lesson 4.
 - Dev and prod as separate environments, and promoting from one to the other.
 - Blue-green deployments.
 
