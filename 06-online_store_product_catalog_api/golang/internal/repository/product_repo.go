@@ -19,6 +19,14 @@ const categoryIndex = "category-index"
 // The handler turns it into 409 Conflict.
 var ErrProductExists = errors.New("product already exists")
 
+// ErrProductNotFound means an update found no product with that id. The handler
+// turns it into 404 Not Found.
+var ErrProductNotFound = errors.New("product not found")
+
+// ErrVersionConflict means someone else updated the product since the client
+// read it. The handler turns it into 409 Conflict.
+var ErrVersionConflict = errors.New("product was modified by another user")
+
 // ProductRepository reads the catalog from the Products table - the Go version
 // of the course's products_db.py.
 type ProductRepository struct {
@@ -158,6 +166,81 @@ func (r *ProductRepository) InsertProduct(ctx context.Context, product models.Pr
 	}
 
 	return nil
+}
+
+// ---------------------------------------------------------------------
+
+// UpdateProduct changes an existing product - the course's
+// update_product_with_version. product holds the id, the new values,
+// updated_at/updated_by, and the version the client read. It returns the
+// product as stored after the update.
+func (r *ProductRepository) UpdateProduct(ctx context.Context, product models.Product) (models.Product, error) {
+
+	// Step 1: the new values. Each :name in the expressions below is a
+	// placeholder, filled in from this map.
+	values, err := attributevalue.MarshalMap(map[string]any{
+		":title":            product.Title,
+		":category":         product.Category,
+		":description":      product.Description,
+		":price":            product.Price,
+		":updated_at":       product.UpdatedAt,
+		":updated_by":       product.UpdatedBy,
+		":expected_version": product.Version,
+		":new_version":      product.Version + 1,
+	})
+
+	if err != nil {
+		return models.Product{}, fmt.Errorf("prepare product %s: %w", product.ID, err)
+	}
+
+	// Step 2: the update. SET changes only the attributes it names, so
+	// created_at and created_by stay as they were. The condition only lets it
+	// through if the product exists AND is still at the version the client read.
+	input := &dynamodb.UpdateItemInput{
+		TableName: aws.String(r.tableName),
+		Key: map[string]types.AttributeValue{
+			"id": &types.AttributeValueMemberS{Value: product.ID},
+		},
+		UpdateExpression: aws.String("SET title = :title, category = :category, " +
+			"description = :description, price = :price, " +
+			"updated_at = :updated_at, updated_by = :updated_by, " +
+			"version = :new_version"),
+		ConditionExpression:       aws.String("attribute_exists(id) AND version = :expected_version"),
+		ExpressionAttributeValues: values,
+
+		// Return the whole product as it is after the update.
+		ReturnValues: types.ReturnValueAllNew,
+	}
+
+	out, err := r.client.UpdateItem(ctx, input)
+
+	// Step 3: a refused condition means one of two things - no such product,
+	// or a different version. One lookup tells them apart.
+	var conditionFailed *types.ConditionalCheckFailedException
+
+	if errors.As(err, &conditionFailed) {
+		_, exists, _ := r.GetProduct(ctx, product.ID)
+
+		if !exists {
+			return models.Product{}, ErrProductNotFound
+		}
+
+		return models.Product{}, ErrVersionConflict
+	}
+
+	if err != nil {
+		return models.Product{}, fmt.Errorf("update product %s: %w", product.ID, err)
+	}
+
+	// Step 4: DynamoDB item -> Go struct.
+	var updated models.Product
+	err = attributevalue.UnmarshalMap(out.Attributes, &updated)
+
+	if err != nil {
+		return models.Product{}, fmt.Errorf("read product %s: %w", product.ID, err)
+	}
+
+	return updated, nil
 }
 
 // ---------------------------------------------------------------------

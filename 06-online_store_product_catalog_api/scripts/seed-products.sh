@@ -30,6 +30,7 @@ put_product '{
   "title":       {"S": "Wireless Headphones"},
   "category":    {"S": "Electronics"},
   "price":       {"N": "199.99"},
+  "version":     {"N": "1"},
   "description": {"S": "Over-ear headphones with active noise cancellation"}
 }'
 
@@ -38,6 +39,7 @@ put_product '{
   "title":       {"S": "USB-C Cable"},
   "category":    {"S": "Electronics"},
   "price":       {"N": "12.99"},
+  "version":     {"N": "1"},
   "description": {"S": "Two meter braided charging cable"}
 }'
 
@@ -46,6 +48,7 @@ put_product '{
   "title":       {"S": "Ceramic Mug"},
   "category":    {"S": "Home"},
   "price":       {"N": "8.49"},
+  "version":     {"N": "1"},
   "description": {"S": "Twelve ounce stoneware mug"}
 }'
 

@@ -165,10 +165,10 @@ The course validates with Pydantic, a Python library. Go has no direct equivalen
 - [x] **10. Real `POST`.** Parse the JSON body (400 if it isn't JSON), reject a client-sent `id` (400), validate (400 with the field messages), generate a UUID, fill in the audit fields — the user ARN from the request context, or `unknown` — and `PutItem` with `attribute_not_exists(id)`, so a clash gives 409 instead of an overwrite. Answer 201 with the stored product.
   *Check:* `go build ./...` runs clean. *Seen in 05; new:* the conditional write, and 201.
 
-- [ ] **11. Real `PUT`.** Validate the body, then `UpdateItem` with `SET` on the four fields plus `updated_at`/`updated_by`, and `attribute_exists(id)`, so a missing product gives 404 instead of being created. `ReturnValues: ALL_NEW` returns the product as stored, with 200. `created_at`/`created_by` are never touched.
+- [x] **11. Real `PUT`.** Validate the body, then `UpdateItem` with `SET` on the four fields plus `updated_at`/`updated_by`, and `attribute_exists(id)`, so a missing product gives 404 instead of being created. `ReturnValues: ALL_NEW` returns the product as stored, with 200. `created_at`/`created_by` are never touched.
   *Check:* `go build ./...` runs clean. *Seen in 05.*
 
-- [ ] **12. (Optional) Optimistic locking.** A `version` number on each product. `PUT` sends the version it read, and the update only succeeds if the product is still at that version; otherwise 409 "modified by another user". The course only describes this, and leaves it out of its own code.
+- [x] **12. (Optional) Optimistic locking.** A `version` number on each product. `PUT` sends the version it read, and the update only succeeds if the product is still at that version; otherwise 409 "modified by another user". The course only describes this, and leaves it out of its own code.
   *Check:* two `PUT`s with the same old version: the second gets 409. *New.*
 
 ##### Part D — Terraform, deploy, and finish
@@ -176,7 +176,7 @@ The course validates with Pydantic, a Python library. Go has no direct equivalen
 - [ ] **13. Least-privilege roles.** Split the one Lambda role in two, like the course's `grant_read_data` and `grant_read_write_data`: a read role (`GetItem`, `Query`, `Scan`) for the read Lambdas, and a read-write role (plus `PutItem`, `UpdateItem`) for `insert_product` and `update_product`.
   *Check:* `terraform plan` shows the two roles, and each function on the right one. *New:* a role per kind of Lambda.
 
-- [ ] **14. Deploy and try the writes.** `./build.sh`, `terraform apply`, the seed script, then new requests in `products.http`: a valid `POST` (201), the course's bad example (400 with four field messages), a `POST` with an `id` (400), a `PUT` on an existing product (200) and on a missing one (404), and a `GET` of the new product.
+- [ ] **14. Deploy and try the writes.** `./build.sh`, `terraform apply`, the seed script, then new requests in `products.http`: a valid `POST` (201), the course's bad example (400 with four field messages), a `POST` with an `id` (400), a `PUT` with the current version (200), the same `PUT` again with the now-stale version (409), one with no version (400), one on a missing product (404), and a `GET` of the new product. The seed script gives every product `version: 1`.
   *Check:* every request answers as listed.
 
 - [ ] **15. Minimal tests.** Only the validation: a valid input passes, and the course's bad example fails on exactly four fields: title, category, description and price. (The course shows three, but its example leaves out description, which its own schema requires.)

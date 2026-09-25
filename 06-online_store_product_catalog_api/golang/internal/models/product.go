@@ -14,6 +14,10 @@ type Product struct {
 	Description string  `dynamodbav:"description" json:"description"`
 	Price       float64 `dynamodbav:"price" json:"price"`
 
+	// Starts at 1 and goes up by one on every update. A PUT must send the
+	// version it read, so two people can't silently overwrite each other.
+	Version int `dynamodbav:"version" json:"version"`
+
 	// Audit fields: ISO 8601 timestamps, and who made the change. Filled in when
 	// a product is written (module 2); omitempty leaves them out until then.
 	CreatedAt string `dynamodbav:"created_at,omitempty" json:"created_at,omitempty"`

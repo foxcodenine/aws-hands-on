@@ -23,6 +23,7 @@ type ProductStore interface {
 	GetAllProducts(ctx context.Context) ([]models.Product, error)
 	GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error)
 	InsertProduct(ctx context.Context, product models.Product) error
+	UpdateProduct(ctx context.Context, product models.Product) (models.Product, error)
 }
 
 // ---------------------------------------------------------------------
@@ -139,6 +140,7 @@ func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyR
 		Category:    input.Category,
 		Description: input.Description,
 		Price:       input.Price,
+		Version:     1,
 		CreatedAt:   now,
 		CreatedBy:   caller,
 		UpdatedAt:   now,
@@ -177,10 +179,64 @@ func callerARN(req events.APIGatewayProxyRequest) string {
 
 // ---------------------------------------------------------------------
 
-// Update serves PUT /products/{id}. A placeholder, like Insert.
+// Update serves PUT /products/{id}: check the body, then change that product.
 func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
-	return respond(http.StatusNotImplemented, map[string]string{
-		"error":   "NotImplementedError",
-		"message": "PUT /products/{id} is implemented in the data module of this learning plan",
-	})
+
+	// Step 1: the id comes from the URL, not the body.
+	id := req.PathParameters["id"]
+
+	if id == "" {
+		return reject(http.StatusBadRequest, "Product ID required")
+	}
+
+	// Step 2: read the four fields and check the course's rules - the same
+	// checks as a POST.
+	var input models.ProductInput
+	err := json.Unmarshal([]byte(req.Body), &input)
+
+	if err != nil {
+		return reject(http.StatusBadRequest, "Invalid JSON")
+	}
+
+	problems := input.Validate()
+
+	if len(problems) > 0 {
+		return reject(http.StatusBadRequest, "Validation failed: "+strings.Join(problems, ", "))
+	}
+
+	// Step 3: the version the client last read. Without it, the update can't
+	// tell whether someone else changed the product in the meantime.
+	if input.Version < 1 {
+		return reject(http.StatusBadRequest, "version is required: send the version you last read")
+	}
+
+	// Step 4: the new values, plus who changed it and when.
+	product := models.Product{
+		ID:          id,
+		Title:       input.Title,
+		Category:    input.Category,
+		Description: input.Description,
+		Price:       input.Price,
+		Version:     input.Version,
+		UpdatedAt:   time.Now().UTC().Format(time.RFC3339),
+		UpdatedBy:   callerARN(req),
+	}
+
+	// Step 5: store it. A PUT never creates a product, so a missing id is 404;
+	// a stale version is 409, and the client should reload and try again.
+	updated, err := h.Repo.UpdateProduct(ctx, product)
+
+	if errors.Is(err, repository.ErrProductNotFound) {
+		return reject(http.StatusNotFound, "Product not found")
+	}
+
+	if errors.Is(err, repository.ErrVersionConflict) {
+		return reject(http.StatusConflict, "Product was modified by another user. Please refresh and try again.")
+	}
+
+	if err != nil {
+		return fail("failed to update product", err)
+	}
+
+	return respond(http.StatusOK, updated)
 }

@@ -20,11 +20,11 @@ type MemoryProductRepository struct {
 func NewMemoryProductRepository() *MemoryProductRepository {
 	return &MemoryProductRepository{
 		products: []models.Product{
-			{ID: "prod_001", Title: "Wireless Headphones", Category: "Electronics", Price: 199.99,
+			{ID: "prod_001", Title: "Wireless Headphones", Category: "Electronics", Price: 199.99, Version: 1,
 				Description: "Over-ear headphones with active noise cancellation"},
-			{ID: "prod_002", Title: "USB-C Cable", Category: "Electronics", Price: 12.99,
+			{ID: "prod_002", Title: "USB-C Cable", Category: "Electronics", Price: 12.99, Version: 1,
 				Description: "Two meter braided charging cable"},
-			{ID: "prod_003", Title: "Ceramic Mug", Category: "Home", Price: 8.49,
+			{ID: "prod_003", Title: "Ceramic Mug", Category: "Home", Price: 8.49, Version: 1,
 				Description: "Twelve ounce stoneware mug"},
 		},
 	}
@@ -83,6 +83,36 @@ func (r *MemoryProductRepository) InsertProduct(ctx context.Context, product mod
 	r.products = append(r.products, product)
 
 	return nil
+}
+
+// ---------------------------------------------------------------------
+
+// UpdateProduct replaces an existing product's values - the same rules as the
+// DynamoDB version: ErrProductNotFound for a missing id, ErrVersionConflict for
+// a stale version.
+func (r *MemoryProductRepository) UpdateProduct(ctx context.Context, product models.Product) (models.Product, error) {
+	for i, existing := range r.products {
+
+		if existing.ID != product.ID {
+			continue
+		}
+
+		// Step 1: the client must have read the current version.
+		if existing.Version != product.Version {
+			return models.Product{}, ErrVersionConflict
+		}
+
+		// Step 2: keep when and by whom it was created, and move the version on.
+		product.CreatedAt = existing.CreatedAt
+		product.CreatedBy = existing.CreatedBy
+		product.Version = existing.Version + 1
+
+		r.products[i] = product
+
+		return product, nil
+	}
+
+	return models.Product{}, ErrProductNotFound
 }
 
 // ---------------------------------------------------------------------

@@ -17,6 +17,9 @@ type ProductInput struct {
 	Category    string  `json:"category"`
 	Description string  `json:"description"`
 	Price       float64 `json:"price"`
+
+	// Only for a PUT: the version the client last read. A POST ignores it.
+	Version int `json:"version"`
 }
 
 // ---------------------------------------------------------------------
