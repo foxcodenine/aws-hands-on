@@ -1,0 +1,4 @@
+{
+  "statusCode": 400,
+  "body": "Validation failed: title: ensure this value has at least 1 characters, category: Invalid category: InvalidCategory. Must be one of ['Electronics', 'Audio', 'Computers', 'Accessories', 'Home'], price: Price must be greater than zero"
+}

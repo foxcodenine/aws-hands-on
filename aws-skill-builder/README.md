@@ -14,6 +14,7 @@ My notes and the courses' own sample code from [AWS Skill Builder](https://skill
 | AWS Developer | 01 | [Introduction to AWS Developer Learning Plan](./training/aws_developer/01-introduction_to_aws_developer_learning_plan/) | Five DynamoDB tables and an S3 bucket, created with the CLI (`scripts/`) and then adopted into Terraform (`terraform/`). Table diagram in `docs/table-schemas.svg`. Destroyed on 2026-09-24; the code stays as notes, and 06 rebuilds each resource when a lesson needs it |
 | AWS Developer | 02 | [Introduction to Being an AWS Developer](./training/aws_developer/02-introduction_to_being_an_aws_developer/) | A boto3 script (`sample_code/list_buckets.py`) that lists S3 buckets with error handling for missing/partial credentials and AWS client errors |
 | AWS Developer | 03 | [Building Your First Serverless API](./training/aws_developer/03-building_your_first_serverless_api/) | Done. The course's code for its three modules in `sample_code/`: Lambda handlers (path, query and body data, responses, error handling), REST and CORS (the OPTIONS handler), and the CDK project it deploys. Built for real in [06](../06-online_store_product_catalog_api/) |
+| AWS Developer | 04 | [Adding Data to Your API](./training/aws_developer/04-adding_data_to_your_api/) | In progress |
 
 ## Working in a lesson
 
