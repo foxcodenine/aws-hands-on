@@ -109,12 +109,83 @@ Each step adds the handler in `golang/` and its Lambda and route in `terraform/`
 - [x] **14. Notes and clean-up.** A short `README.md` (what I built, what tripped me up), then `terraform destroy`.
   *Check:* the URL no longer answers.
 
+### Lesson 4 — Adding data to your API
+
+The course's version: [`aws-skill-builder/.../04-adding_data_to_your_api`](../../aws-skill-builder/training/aws_developer/04-adding_data_to_your_api/sample_code/).
+
+Two modules: *DynamoDB Fundamentals* moves the reads to a real `Products` table, and *Implementing Data Operations* makes `POST` and `PUT` write to it, with validation. The in-memory catalog stays as test data.
+
+#### Module 1 — DynamoDB Fundamentals
+
+The reads (`GET /products`, `GET /products/{id}`) move from the in-memory catalog to a real `Products` table. Writes stay 501 until module 2.
+
+Two of the module's Python topics don't carry over to Go: converting prices between `Decimal` and JSON (the Go SDK turns a `float64` into a DynamoDB number and back by itself), and boto3's "resource vs client" choice (the Go SDK only has a client). The three layers the module ends with — handlers, database operations, response helpers — are what 06 already has: `api`, `repository` and `api/response.go`.
+
+##### Part A — Go, on my machine only
+
+- [ ] **1. The stored product.** The model becomes the product as the course stores it, done once for both modules: `title` instead of `name` (the course renames it because `name` is a reserved word in DynamoDB expressions), plus `description` and the four audit fields `created_at`, `created_by`, `updated_at`, `updated_by`. Add `dynamodbav` tags, and update the in-memory catalog and the tests.
+  *Check:* `go test ./...` passes. *New:* DynamoDB reserved words.
+
+- [ ] **2. A small interface for the handlers.** `ProductHandler` depends on an interface with the three read methods, now taking a `ctx` and returning an `error`, since a database call can fail. The in-memory repository satisfies it, so the tests keep using it.
+  *Check:* `go test ./...` passes. *New.*
+
+- [ ] **3. DynamoDB repository.** The DynamoDB client (from 05's `internal/db`) and a DynamoDB version of the three methods: `GetItem` by id, `Scan` for all products (as the course does — fine for three items, never for a real catalog), and `Query` on `category-index`. The table name comes from `TABLE_NAME`.
+  *Check:* `go vet ./...` runs clean. *Seen in 05; new:* querying a GSI.
+
+- [ ] **4. 500 for errors.** Now that a call can fail, 05's `fail` helper logs the real error and sends the caller a plain "Internal server error". (The course's own handler puts the exception text in the response; its demo warns against exactly that.) The `main()` → `run()` split comes back, because creating the client can fail at startup.
+  *Check:* `go build ./...` runs clean. *Seen in 05.*
+
+##### Part B — Terraform, and deploy
+
+- [ ] **5. Products table.** `aws-hands-on-06-dev-products` in Terraform: `id` (string) as the partition key, a `category-index` GSI on `category`, on-demand billing.
+  *Check:* `terraform plan` shows the table and its index. *Seen in 05; new:* the GSI.
+
+- [ ] **6. Connect the Lambdas to the table.** `TABLE_NAME` as an environment variable, and read permissions (`GetItem`, `Query`, `Scan`) on the table *and* its indexes.
+  *Check:* `terraform plan` shows the policy and the updated functions. *Seen in 05.*
+
+- [ ] **7. Seed script.** `scripts/seed-products.sh` puts the three products into the table. The table goes with every `destroy`, so this runs after every `apply`.
+  *Check:* `aws dynamodb scan` shows three items.
+
+- [ ] **8. Deploy.** `./build.sh`, `terraform apply`, then the seed script.
+  *Check:* the `GET` requests in `products.http` return the same products as in lesson 3 — now from DynamoDB, with `title`.
+
+#### Module 2 — Implementing Data Operations
+
+`POST` and `PUT` stop returning 501 and write to the table, with input validation. The reads were already done in module 1.
+
+The course validates with Pydantic, a Python library. Go has no direct equivalent built in; for four fields, a plain `Validate` method is simpler to read than a validation library. The course's Powertools parser and its CDK stack have no counterpart here either: the Terraform from module 1 covers the table, and step 13 covers the permissions.
+
+##### Part C — Writes, on my machine only
+
+- [ ] **9. Input and validation.** A `ProductInput` struct (`title`, `category`, `description`, `price`) and a `Validate` method returning one message per bad field, following the course's rules: title 1–200 characters, description 1–1000, price above zero, and category one of `Electronics`, `Audio`, `Computers`, `Accessories`, `Home`.
+  The course's own seed data has "Home Goods", which isn't in that list: I decide at this step whether to add it or re-seed the mug as "Home".
+  *Check:* `go vet ./...` runs clean. *New.*
+
+- [ ] **10. Real `POST`.** Parse the JSON body (400 if it isn't JSON), reject a client-sent `id` (400), validate (400 with the field messages), generate a UUID, fill in the audit fields — the user ARN from the request context, or `unknown` — and `PutItem` with `attribute_not_exists(id)`, so a clash gives 409 instead of an overwrite. Answer 201 with the stored product.
+  *Check:* `go build ./...` runs clean. *Seen in 05; new:* the conditional write, and 201.
+
+- [ ] **11. Real `PUT`.** Validate the body, then `UpdateItem` with `SET` on the four fields plus `updated_at`/`updated_by`, and `attribute_exists(id)`, so a missing product gives 404 instead of being created. `ReturnValues: ALL_NEW` returns the product as stored, with 200. `created_at`/`created_by` are never touched.
+  *Check:* `go build ./...` runs clean. *Seen in 05.*
+
+- [ ] **12. (Optional) Optimistic locking.** A `version` number on each product. `PUT` sends the version it read, and the update only succeeds if the product is still at that version; otherwise 409 "modified by another user". The course only describes this, and leaves it out of its own code.
+  *Check:* two `PUT`s with the same old version: the second gets 409. *New.*
+
+##### Part D — Terraform, deploy, and finish
+
+- [ ] **13. Least-privilege roles.** Split the one Lambda role in two, like the course's `grant_read_data` and `grant_read_write_data`: a read role (`GetItem`, `Query`, `Scan`) for the read Lambdas, and a read-write role (plus `PutItem`, `UpdateItem`) for `insert_product` and `update_product`.
+  *Check:* `terraform plan` shows the two roles, and each function on the right one. *New:* a role per kind of Lambda.
+
+- [ ] **14. Deploy and try the writes.** `./build.sh`, `terraform apply`, the seed script, then new requests in `products.http`: a valid `POST` (201), the course's bad example (400 with three field messages), a `POST` with an `id` (400), a `PUT` on an existing product (200) and on a missing one (404), and a `GET` of the new product.
+  *Check:* every request answers as listed.
+
+- [ ] **15. Minimal tests.** Only the validation: a valid input passes, and the course's bad example fails on exactly the three fields it names.
+  *Check:* `go test ./...` passes.
+
+- [ ] **16. Notes and clean-up.** Add lesson 4 to the README (what I built, what tripped me up), then `terraform destroy`.
+  *Check:* the URL no longer answers.
+
 ### Later in phase 1
 
-Planned in detail when I reach each lesson. From the course overview:
-
-- DynamoDB table design for the product catalog, replacing the in-memory data. The handlers keep a small interface, so the in-memory catalog can stay as test data.
-- Real `POST` and `PUT`: 201 Created, validation, 400 for bad input.
 - Basic API security with API keys.
 
 ### Resources from the course's setup
@@ -123,7 +194,7 @@ Each gets added here, in Terraform, when its lesson arrives.
 
 | Resource | Used by later lessons for |
 |---|---|
-| `Products` table | the product catalog (later in phase 1) |
+| `Products` table | the product catalog (lesson 4) |
 | `Customers` table | data masking |
 | `Orders` table | authorization |
 | `AnalyticsEvents` table | event-driven workflows |
