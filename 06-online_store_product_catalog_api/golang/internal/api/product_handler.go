@@ -3,19 +3,26 @@ package api
 
 import (
 	"06-online_store_product_catalog_api/internal/models"
+	"06-online_store_product_catalog_api/internal/repository"
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/aws/aws-lambda-go/events"
+	"github.com/google/uuid"
 )
 
 // ProductStore is what the handlers need from wherever the products live. Both
 // the in-memory repository (the tests) and the DynamoDB one (the Lambdas) have
-// these three methods, so the handlers work with either without knowing which.
+// these methods, so the handlers work with either without knowing which.
 type ProductStore interface {
 	GetProduct(ctx context.Context, id string) (models.Product, bool, error)
 	GetAllProducts(ctx context.Context) ([]models.Product, error)
 	GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error)
+	InsertProduct(ctx context.Context, product models.Product) error
 }
 
 // ---------------------------------------------------------------------
@@ -40,6 +47,7 @@ func (h *ProductHandler) Get(ctx context.Context, req events.APIGatewayProxyRequ
 	// Step 1: the id comes from the URL. This key must match the {id}
 	// placeholder in the API Gateway route.
 	id := req.PathParameters["id"]
+
 	if id == "" {
 		return reject(http.StatusBadRequest, "Product ID required")
 	}
@@ -47,9 +55,11 @@ func (h *ProductHandler) Get(ctx context.Context, req events.APIGatewayProxyRequ
 	// Step 2: look the product up. "Not found" (ok is false) and "the lookup
 	// failed" (err) are different answers, so they're checked separately.
 	product, ok, err := h.Repo.GetProduct(ctx, id)
+
 	if err != nil {
 		return fail("failed to get product", err)
 	}
+
 	if !ok {
 		return reject(http.StatusNotFound, "Product not found")
 	}
@@ -84,14 +94,85 @@ func (h *ProductHandler) Query(ctx context.Context, req events.APIGatewayProxyRe
 
 // ---------------------------------------------------------------------
 
-// Insert serves POST /products. A placeholder, exactly as in the course:
-// creating products needs real storage, which comes with DynamoDB in a later
-// lesson. 501 Not Implemented says "not built yet", not "you sent it wrong".
+// Insert serves POST /products: check the body, then store it as a new product.
 func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
-	return respond(http.StatusNotImplemented, map[string]string{
-		"error":   "NotImplementedError",
-		"message": "POST /products is implemented in the data module of this learning plan",
-	})
+
+	// Step 1: the body must be valid JSON.
+	var body map[string]any
+	err := json.Unmarshal([]byte(req.Body), &body)
+
+	if err != nil {
+		return reject(http.StatusBadRequest, "Invalid JSON")
+	}
+
+	// Step 2: the client may not choose the id - the server does.
+	_, hasID := body["id"]
+
+	if hasID {
+		return reject(http.StatusBadRequest, "Product id is not allowed")
+	}
+
+	// Step 3: read the four fields we accept, and check the course's rules.
+	// This can still fail where step 1 didn't: a field of the wrong type, like
+	// "price": "cheap", is valid JSON but can't go into a float64.
+	var input models.ProductInput
+	err = json.Unmarshal([]byte(req.Body), &input)
+
+	if err != nil {
+		return reject(http.StatusBadRequest, "Invalid JSON")
+	}
+
+	problems := input.Validate()
+
+	if len(problems) > 0 {
+		return reject(http.StatusBadRequest, "Validation failed: "+strings.Join(problems, ", "))
+	}
+
+	// Step 4: build the product. The id and the audit fields come from the
+	// server, never from the client.
+	now := time.Now().UTC().Format(time.RFC3339)
+	caller := callerARN(req)
+
+	product := models.Product{
+		ID:          uuid.NewString(),
+		Title:       input.Title,
+		Category:    input.Category,
+		Description: input.Description,
+		Price:       input.Price,
+		CreatedAt:   now,
+		CreatedBy:   caller,
+		UpdatedAt:   now,
+		UpdatedBy:   caller,
+	}
+
+	// Step 5: store it. If the id is somehow taken already, the product is
+	// refused, not written over the old one.
+	err = h.Repo.InsertProduct(ctx, product)
+
+	if errors.Is(err, repository.ErrProductExists) {
+		return reject(http.StatusConflict, "Product already exists")
+	}
+
+	if err != nil {
+		return fail("failed to insert product", err)
+	}
+
+	// 201 Created, not 200: a new product exists now.
+	return respond(http.StatusCreated, product)
+}
+
+// ---------------------------------------------------------------------
+
+// callerARN is who sent the request, for the audit fields. The API has no
+// authorization yet, so API Gateway doesn't know - the course's "unknown".
+func callerARN(req events.APIGatewayProxyRequest) string {
+	arn := req.RequestContext.Identity.UserArn
+
+	if arn == "" {
+		return "unknown"
+	}
+
+	return arn
 }
 
 // ---------------------------------------------------------------------

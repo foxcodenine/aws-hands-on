@@ -44,7 +44,7 @@ put_product '{
 put_product '{
   "id":          {"S": "prod_003"},
   "title":       {"S": "Ceramic Mug"},
-  "category":    {"S": "Home Goods"},
+  "category":    {"S": "Home"},
   "price":       {"N": "8.49"},
   "description": {"S": "Twelve ounce stoneware mug"}
 }'

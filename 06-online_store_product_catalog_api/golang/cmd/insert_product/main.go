@@ -24,24 +24,30 @@ func main() {
 }
 
 func run() error {
+	// Step 1: JSON logs for CloudWatch.
 	logging.Setup()
 
-	// Set by Terraform. Checked here so a missing value fails at startup, with a
-	// clear message, rather than on every request.
+	// Step 2: which table to use. Set by Terraform; checked here so a missing
+	// value fails at startup with a clear message, not on every request.
 	tableName := os.Getenv("PRODUCTS_TABLE")
+
 	if tableName == "" {
 		return errors.New("PRODUCTS_TABLE is not set")
 	}
 
+	// Step 3: the DynamoDB client, and the handler that uses it.
 	client, err := db.NewClient(context.Background())
+
 	if err != nil {
 		return err
 	}
 
-	handler := api.NewProductHandler(repository.NewProductRepository(client, tableName))
+	repo := repository.NewProductRepository(client, tableName)
+	handler := api.NewProductHandler(repo)
 
-	// Blocks for the life of the execution environment, so nothing after this
-	// line runs until Lambda shuts the container down.
+	// Step 4: hand requests to the handler. This blocks for the life of the
+	// execution environment, so nothing after it runs until Lambda shuts the
+	// container down.
 	lambda.Start(handler.Insert)
 
 	return nil

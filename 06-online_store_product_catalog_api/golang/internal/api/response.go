@@ -12,6 +12,7 @@ import (
 // the CORS headers, and the body as JSON. A nil body sends an empty string,
 // which 204 No Content needs.
 func respond(status int, body any) (events.APIGatewayProxyResponse, error) {
+	// Step 1: the status code and the headers every response carries.
 	resp := events.APIGatewayProxyResponse{
 		StatusCode: status,
 		Headers: map[string]string{
@@ -22,16 +23,20 @@ func respond(status int, body any) (events.APIGatewayProxyResponse, error) {
 		},
 	}
 
+	// Step 2: no body - send it as it is, with an empty body.
 	if body == nil {
 		return resp, nil
 	}
 
+	// Step 3: the body as JSON.
 	b, err := json.Marshal(body)
+
 	if err != nil {
 		return events.APIGatewayProxyResponse{StatusCode: 500}, err
 	}
 
 	resp.Body = string(b)
+
 	return resp, nil
 }
 

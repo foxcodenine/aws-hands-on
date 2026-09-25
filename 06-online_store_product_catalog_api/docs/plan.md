@@ -158,11 +158,11 @@ The course validates with Pydantic, a Python library. Go has no direct equivalen
 
 ##### Part C — Writes, on my machine only
 
-- [ ] **9. Input and validation.** A `ProductInput` struct (`title`, `category`, `description`, `price`) and a `Validate` method returning one message per bad field, following the course's rules: title 1–200 characters, description 1–1000, price above zero, and category one of `Electronics`, `Audio`, `Computers`, `Accessories`, `Home`.
-  The course's own seed data has "Home Goods", which isn't in that list: I decide at this step whether to add it or re-seed the mug as "Home".
+- [x] **9. Input and validation.** A `ProductInput` struct (`title`, `category`, `description`, `price`) and a `Validate` method returning one message per bad field, following the course's rules: title 1–200 characters, description 1–1000, price above zero, and category one of `Electronics`, `Audio`, `Computers`, `Accessories`, `Home`.
+  The course's own seed data puts the mug in "Home Goods", which isn't in that list, so 06 re-seeds it as "Home".
   *Check:* `go vet ./...` runs clean. *New.*
 
-- [ ] **10. Real `POST`.** Parse the JSON body (400 if it isn't JSON), reject a client-sent `id` (400), validate (400 with the field messages), generate a UUID, fill in the audit fields — the user ARN from the request context, or `unknown` — and `PutItem` with `attribute_not_exists(id)`, so a clash gives 409 instead of an overwrite. Answer 201 with the stored product.
+- [x] **10. Real `POST`.** Parse the JSON body (400 if it isn't JSON), reject a client-sent `id` (400), validate (400 with the field messages), generate a UUID, fill in the audit fields — the user ARN from the request context, or `unknown` — and `PutItem` with `attribute_not_exists(id)`, so a clash gives 409 instead of an overwrite. Answer 201 with the stored product.
   *Check:* `go build ./...` runs clean. *Seen in 05; new:* the conditional write, and 201.
 
 - [ ] **11. Real `PUT`.** Validate the body, then `UpdateItem` with `SET` on the four fields plus `updated_at`/`updated_by`, and `attribute_exists(id)`, so a missing product gives 404 instead of being created. `ReturnValues: ALL_NEW` returns the product as stored, with 200. `created_at`/`created_by` are never touched.
@@ -176,10 +176,10 @@ The course validates with Pydantic, a Python library. Go has no direct equivalen
 - [ ] **13. Least-privilege roles.** Split the one Lambda role in two, like the course's `grant_read_data` and `grant_read_write_data`: a read role (`GetItem`, `Query`, `Scan`) for the read Lambdas, and a read-write role (plus `PutItem`, `UpdateItem`) for `insert_product` and `update_product`.
   *Check:* `terraform plan` shows the two roles, and each function on the right one. *New:* a role per kind of Lambda.
 
-- [ ] **14. Deploy and try the writes.** `./build.sh`, `terraform apply`, the seed script, then new requests in `products.http`: a valid `POST` (201), the course's bad example (400 with three field messages), a `POST` with an `id` (400), a `PUT` on an existing product (200) and on a missing one (404), and a `GET` of the new product.
+- [ ] **14. Deploy and try the writes.** `./build.sh`, `terraform apply`, the seed script, then new requests in `products.http`: a valid `POST` (201), the course's bad example (400 with four field messages), a `POST` with an `id` (400), a `PUT` on an existing product (200) and on a missing one (404), and a `GET` of the new product.
   *Check:* every request answers as listed.
 
-- [ ] **15. Minimal tests.** Only the validation: a valid input passes, and the course's bad example fails on exactly the three fields it names.
+- [ ] **15. Minimal tests.** Only the validation: a valid input passes, and the course's bad example fails on exactly four fields: title, category, description and price. (The course shows three, but its example leaves out description, which its own schema requires.)
   *Check:* `go test ./...` passes.
 
 - [ ] **16. Notes and clean-up.** Add lesson 4 to the README (what I built, what tripped me up), then `terraform destroy`.

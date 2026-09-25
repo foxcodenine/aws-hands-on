@@ -14,3 +14,6 @@ go get github.com/aws/aws-sdk-go-v2/config@v1.32.31
 go get github.com/aws/aws-sdk-go-v2/service/dynamodb@v1.62.0
 go get github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue@v1.20.54
 go mod tidy
+
+# Install uuid, for new product ids (same version as 05)
+go get github.com/google/uuid@v1.6.0

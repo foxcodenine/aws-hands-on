@@ -24,7 +24,7 @@ func NewMemoryProductRepository() *MemoryProductRepository {
 				Description: "Over-ear headphones with active noise cancellation"},
 			{ID: "prod_002", Title: "USB-C Cable", Category: "Electronics", Price: 12.99,
 				Description: "Two meter braided charging cable"},
-			{ID: "prod_003", Title: "Ceramic Mug", Category: "Home Goods", Price: 8.49,
+			{ID: "prod_003", Title: "Ceramic Mug", Category: "Home", Price: 8.49,
 				Description: "Twelve ounce stoneware mug"},
 		},
 	}
@@ -65,6 +65,24 @@ func (r *MemoryProductRepository) GetProductsByCategory(ctx context.Context, cat
 		}
 	}
 	return matches, nil
+}
+
+// ---------------------------------------------------------------------
+
+// InsertProduct adds a product, or returns ErrProductExists if the id is taken -
+// the same rule as the DynamoDB version.
+func (r *MemoryProductRepository) InsertProduct(ctx context.Context, product models.Product) error {
+	// Step 1: refuse an id that's already taken.
+	_, exists, _ := r.GetProduct(ctx, product.ID)
+
+	if exists {
+		return ErrProductExists
+	}
+
+	// Step 2: add it.
+	r.products = append(r.products, product)
+
+	return nil
 }
 
 // ---------------------------------------------------------------------
