@@ -43,4 +43,12 @@ resource "aws_lambda_function" "functions" {
 
   # redeploys the function whenever the zipped code actually changes
   source_code_hash = data.archive_file.functions[each.key].output_base64sha256
+
+  # How main.go learns which table to use, instead of hardcoding it. Set on every
+  # function for simplicity; options just ignores it.
+  environment {
+    variables = {
+      PRODUCTS_TABLE = aws_dynamodb_table.products.name
+    }
+  }
 }

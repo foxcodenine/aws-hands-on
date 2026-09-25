@@ -137,7 +137,7 @@ Two of the module's Python topics don't carry over to Go: converting prices betw
 
 ##### Part B — Terraform, and deploy
 
-- [ ] **5. Products table.** `aws-hands-on-06-dev-products` in Terraform: `id` (string) as the partition key, a `category-index` GSI on `category`, on-demand billing.
+- [x] **5. Products table.** `aws-hands-on-06-dev-products` in Terraform: `id` (string) as the partition key, a `category-index` GSI on `category`, on-demand billing.
   *Check:* `terraform plan` shows the table and its index. *Seen in 05; new:* the GSI.
 
 - [ ] **6. Connect the Lambdas to the table.** `PRODUCTS_TABLE` as an environment variable, and read permissions (`GetItem`, `Query`, `Scan`) on the table *and* its indexes.
