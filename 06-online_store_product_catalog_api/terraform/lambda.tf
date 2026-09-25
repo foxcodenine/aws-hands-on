@@ -1,0 +1,46 @@
+# Terraform zips the binaries but never compiles them, so build first:
+#
+#   cd 06-online_store_product_catalog_api/golang && ./build.sh
+
+# --- Lambda functions -----------------------------------------------------------------------------
+
+locals {
+  # One entry per folder in golang/cmd/. Adding a Lambda means adding a cmd/
+  # folder and one line here.
+  functions = [
+    "get_product",
+    "query_products",
+    "options",
+    "insert_product",
+    "update_product",
+  ]
+}
+
+# for_each turns one block into one per function, keyed by name. Referring to a
+# single one looks like: aws_lambda_function.functions["get_product"].
+data "archive_file" "functions" {
+  for_each = toset(local.functions)
+
+  type        = "zip"
+  source_file = "${path.module}/../golang/build/${each.key}/bootstrap"
+  output_path = "${path.module}/../golang/build/${each.key}.zip"
+}
+
+resource "aws_lambda_function" "functions" {
+  for_each = toset(local.functions)
+
+  # e.g. aws-hands-on-06-dev-get_product
+  function_name = "${local.name}-${each.key}"
+
+  # the role from iam.tf - what the function is allowed to do while running
+  role = aws_iam_role.lambda.arn
+
+  # custom runtime for compiled Go: Lambda runs the file called "bootstrap"
+  runtime = "provided.al2023"
+  handler = "bootstrap"
+
+  filename = data.archive_file.functions[each.key].output_path
+
+  # redeploys the function whenever the zipped code actually changes
+  source_code_hash = data.archive_file.functions[each.key].output_base64sha256
+}

@@ -1,0 +1,51 @@
+# The URL changes every time the API is recreated. After each terraform apply,
+# paste the new one from: terraform output -raw api_url
+@baseUrl = https://t3ldym301d.execute-api.eu-west-1.amazonaws.com/dev
+
+# ----------------------------------------------------------------------------------------------------------------------
+### List all products - expect 200 and all three
+GET {{baseUrl}}/products
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Filter by category - expect 200 and the two Electronics products
+GET {{baseUrl}}/products?category=Electronics
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Filter by a category with no products - expect 200 and [] (not null)
+GET {{baseUrl}}/products?category=Toys
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Get one product - expect 200
+GET {{baseUrl}}/products/prod_001
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Get a product that doesn't exist - expect 404 {"error": "Product not found"}
+GET {{baseUrl}}/products/prod_999
+
+# ----------------------------------------------------------------------------------------------------------------------
+### CORS preflight on /products - expect 200, the access-control-* headers, and an empty body
+OPTIONS {{baseUrl}}/products
+
+# ----------------------------------------------------------------------------------------------------------------------
+### CORS preflight on /products/{id} - the same options Lambda answers here too
+OPTIONS {{baseUrl}}/products/prod_001
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Create a product - expect 501 Not Implemented until DynamoDB arrives
+POST {{baseUrl}}/products
+Content-Type: application/json
+
+{
+  "name": "New Product",
+  "price": 99.99
+}
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Update a product - expect 501 Not Implemented until DynamoDB arrives
+PUT {{baseUrl}}/products/prod_001
+Content-Type: application/json
+
+{
+  "name": "Updated Product",
+  "price": 149.99
+}
