@@ -134,4 +134,23 @@ jobs:
       
     - name: curl https://www.example.com/
       id: code
-      run: response=$(curl --silent --output /dev/null --write-out "%{http_code}" https://www.example.com/); echo "response=$response" 
+      run: | 
+        URL=$(terraform output -raw api_url)
+
+        response=$(curl --silent --output /dev/null --write-out "%{http_code}" $URL/products); 
+        echo "response=$response" 
+      
+        if [ $response -ne 200 ]; then
+          exit 1
+        else
+          echo "smoke test 1 pass"
+        fi
+
+        response=$(curl --silent --output /dev/null --write-out "%{http_code}" $URL/products/prod_999; 
+        echo "response=$response" 
+      
+        if [ $response -ne 404 ]; then
+          exit 1
+        else
+          echo "smoke test 2 pass"
+        fi
