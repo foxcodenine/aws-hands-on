@@ -95,7 +95,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: 06-online_store_product_catalog_api/terraform-apply
+        working-directory: 06-online_store_product_catalog_api
 
     permissions:
       id-token: write
@@ -120,9 +120,11 @@ jobs:
     - name: Setup Terraform
       uses: hashicorp/setup-terraform@v4
     - name: Init
-      run: terraform init          
+      run: terraform init
+      working-directory: 06-online_store_product_catalog_api/terraform          
     - name: apply
       run: terraform apply -auto-approve
+      working-directory: 06-online_store_product_catalog_api/terraform
 
     - name: seed
       run: ./seed-products.sh
