@@ -132,25 +132,26 @@ jobs:
       run: ./seed-products.sh
       working-directory: 06-online_store_product_catalog_api/scripts
       
-    - name: curl https://www.example.com/
-      id: code
-      run: | 
+    - name: Smoke test
+      working-directory: 06-online_store_product_catalog_api/terraform
+      run: |
         URL=$(terraform output -raw api_url)
+        echo "Testing $URL"
 
-        response=$(curl --silent --output /dev/null --write-out "%{http_code}" $URL/products); 
-        echo "response=$response" 
-      
-        if [ $response -ne 200 ]; then
+        # 1. The list answers 200. Retries cover the seconds API Gateway needs after a deploy.
+        curl --fail --silent --show-error --retry 5 --retry-delay 5 --retry-all-errors "$URL/products"
+        echo " -> smoke test 1 pass"
+
+        # 2. A seeded product answers 200, so the Lambda can read the table.
+        curl --fail --silent --show-error "$URL/products/prod_001"
+        echo " -> smoke test 2 pass"
+
+        # 3. A missing product answers 404, not 500.
+        status=$(curl --silent --output /dev/null --write-out "%{http_code}" "$URL/products/prod_999")
+        echo "prod_999 answered $status"
+
+        if [ "$status" -ne 404 ]; then
           exit 1
-        else
-          echo "smoke test 1 pass"
         fi
 
-        response=$(curl --silent --output /dev/null --write-out "%{http_code}" $URL/products/prod_999; 
-        echo "response=$response" 
-      
-        if [ $response -ne 404 ]; then
-          exit 1
-        else
-          echo "smoke test 2 pass"
-        fi
+        echo "smoke test 3 pass"
