@@ -9,17 +9,17 @@ terraform {
   }
 
   backend "s3" {
-    bucket       = "aws-hands-on-tfstate-725211237961"
-    key          = "06-online_store_product_catalog_api/terraform.tfstate"
-    region       = "eu-west-1"
-    profile      = "developer"
+    bucket = "aws-hands-on-tfstate-725211237961"
+    key    = "06-online_store_product_catalog_api/terraform.tfstate"
+    region = "eu-west-1"
+    # profile      = "developer"
     use_lockfile = true
   }
 }
 
 provider "aws" {
-  region  = "eu-west-1"
-  profile = "developer"
+  region = "eu-west-1"
+  # profile = "developer"
 
   default_tags {
     tags = {

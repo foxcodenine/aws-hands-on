@@ -1,0 +1,47 @@
+name: 06-online_store_product_catalog_api
+
+on:
+  push:
+    paths:
+      - '06-online_store_product_catalog_api/**'
+      - '.github/workflows/06-online_store_product_catalog_api.yaml'
+
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options:
+          - "apply"
+          - "destroy"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false 
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    if: ${{ inputs.action != 'destroy' }}
+
+    defaults:
+      run:
+        working-directory: 06-online_store_product_catalog_api/golang
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: 06-online_store_product_catalog_api/golang/go.mod
+          cache-dependency-path: 06-online_store_product_catalog_api/golang/go.sum
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./... -race -cover -v
+
+      - name: Build
+        run: ./build.sh

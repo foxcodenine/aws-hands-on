@@ -182,7 +182,7 @@ The course validates with Pydantic, a Python library. Go has no direct equivalen
 - [x] **15. Minimal tests.** Only the validation: a valid input passes, and the course's bad example fails on exactly four fields: title, category, description and price. (The course shows three, but its example leaves out description, which its own schema requires.)
   *Check:* `go test ./...` passes.
 
-- [ ] **16. Notes and clean-up.** Add lesson 4 to the README (what I built, what tripped me up), then `terraform destroy`.
+- [x] **16. Notes and clean-up.** Add lesson 4 to the README (what I built, what tripped me up), then `terraform destroy`.
   *Check:* the URL no longer answers.
 
 ### Interlude — A pipeline for 06

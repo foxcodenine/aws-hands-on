@@ -12,7 +12,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-export AWS_PROFILE=developer
+# export AWS_PROFILE=developer
 export AWS_REGION=eu-west-1
 export AWS_PAGER=""
 
