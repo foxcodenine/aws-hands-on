@@ -155,3 +155,45 @@ jobs:
         fi
 
         echo "smoke test 3 pass"
+
+  destroy:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'destroy'
+
+    defaults:
+      run:
+        working-directory: 06-online_store_product_catalog_api/terraform
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Setup Go
+      uses: actions/setup-go@v7
+      with:
+          go-version-file: 06-online_store_product_catalog_api/golang/go.mod
+          cache-dependency-path: 06-online_store_product_catalog_api/golang/go.sum
+
+    # The config still reads the binaries through archive_file, even to destroy.
+    - name: Build go
+      run: ./build.sh
+      working-directory: 06-online_store_product_catalog_api/golang
+
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v6
+      with:
+        role-to-assume: arn:aws:iam::725211237961:role/aws-hands-on-github-actions-apply
+        aws-region: eu-west-1
+
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v4
+
+    - name: Init
+      run: terraform init
+
+    - name: Destroy
+      run: terraform destroy -auto-approve
