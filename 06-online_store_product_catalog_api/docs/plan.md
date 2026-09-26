@@ -189,25 +189,25 @@ The course validates with Pydantic, a Python library. Go has no direct equivalen
 
 Not a course lesson: every other tutorial here has its own workflow, and on a real job CI comes first, not last. So 06 gets one now, shaped like 05's and 02b's. Every push checks the code and runs `terraform plan` with the read-only role; applying and destroying are manual buttons on `main`, with the apply role. Phase 5 then extends it rather than starting from nothing.
 
-- [ ] **1. No named profile.** Remove `profile = "developer"` from `providers.tf` (as 05 did), and the `AWS_PROFILE` export from `seed-products.sh`: CI runners have no named profile, so both would fail there. Locally, `export AWS_PROFILE=developer` before Terraform or the seed script instead.
+- [x] **1. No named profile.** Remove `profile = "developer"` from `providers.tf` (as 05 did), and the `AWS_PROFILE` export from `seed-products.sh`: CI runners have no named profile, so both would fail there. Locally, `export AWS_PROFILE=developer` before Terraform or the seed script instead.
   *Check:* with the export, `terraform plan` still works locally. *Seen in 05.*
 
-- [ ] **2. Workflow and the test job.** `.github/workflows/06-online_store_product_catalog_api.yaml`, running on every push that touches the 06 folder or the workflow itself (a `paths:` filter): `go vet`, `go test` and `./build.sh`.
+- [x] **2. Workflow and the test job.** `.github/workflows/06-online_store_product_catalog_api.yaml`, running on every push that touches the 06 folder or the workflow itself (a `paths:` filter): `go vet`, `go test` and `./build.sh`.
   *Check:* a push shows a green run in the Actions tab. *Seen in 05.*
 
-- [ ] **3. The plan job.** On every push too: `terraform fmt -check`, `init`, `validate` and `plan`, with the read-only OIDC role. It builds the binaries first, because `archive_file` zips them during `plan`.
+- [x] **3. The plan job.** On every push too: `terraform fmt -check`, `init`, `validate` and `plan`, with the read-only OIDC role. It builds the binaries first, because `archive_file` zips them during `plan`.
   *Check:* the job's plan output matches what I see locally. *Seen in 05.*
 
-- [ ] **4. The apply button.** A `workflow_dispatch` with a choice of **apply** or **destroy**. **apply**: build, `terraform apply`, then the seed script, with the apply role, on `main` only. Before the first run, check the apply role's policy in `00-setup/github-oidc` covers every 06 resource: IAM names starting `aws-hands-on-`, DynamoDB, Lambda, API Gateway and logs.
+- [x] **4. The apply button.** A `workflow_dispatch` with a choice of **apply** or **destroy**. **apply**: build, `terraform apply`, then the seed script, with the apply role, on `main` only. Before the first run, check the apply role's policy in `00-setup/github-oidc` covers every 06 resource: IAM names starting `aws-hands-on-`, DynamoDB, Lambda, API Gateway and logs.
   *Check:* after the button, the `GET` requests in `products.http` answer. *Seen in 02b.*
 
 - [ ] **5. Smoke test.** At the end of the apply job, a few real requests to the deployed API: `GET /products` and `GET /products/prod_001` must answer 200 (`curl --fail`), with a few retries for the seconds API Gateway needs after a deploy. If they don't, the job goes red — so "Apply complete" can't hide a broken API, like a Lambda without permission to read the table.
   *Check:* a normal run is green; with the `PRODUCTS_TABLE` variable briefly removed from `lambda.tf`, the job goes red. *New.*
 
-- [ ] **6. The destroy button.** **destroy**: `terraform destroy` with the apply role — the end-of-session clean-up without a terminal.
+- [x] **6. The destroy button.** **destroy**: `terraform destroy` with the apply role — the end-of-session clean-up without a terminal.
   *Check:* the URL no longer answers. *Seen in 02b.*
 
-- [ ] **7. Notes.** A short pipeline section in the README, and the places that still say "pipeline in phase 5": the root `README.md` and the 06 section of `AGENTS.md`.
+- [x] **7. Notes.** A short pipeline section in the README, and the places that still say "pipeline in phase 5": the root `README.md` and the 06 section of `AGENTS.md`.
   *Check:* nothing in the repo still describes 06 without a pipeline.
 
 ### Later in phase 1

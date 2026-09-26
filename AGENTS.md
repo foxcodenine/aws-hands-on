@@ -39,15 +39,16 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 - The pipeline is documented in `05-multi_lambda_crud_with_api_gateway/README.md` — the four jobs, the IAM roles, and the supporting setup. OIDC itself is explained in `00-setup/github-oidc/README.md`.
 - What is still planned: `05-multi_lambda_crud_with_api_gateway/docs/next-steps.md`. That file is to-do only; finished work moves into the README.
 - `02b-s3_trigger_to_create_thumbnail_images` also has a workflow, reusing the same two OIDC roles. It's still in progress — see `02b-s3_trigger_to_create_thumbnail_images/docs/next-steps.md`.
+- `06-online_store_product_catalog_api` has a workflow too, same two roles: test and plan on push; apply (build, apply, seed, smoke test) and destroy are `workflow_dispatch` choices on `main`. Documented in its README.
 
 ## 06 — Online store's product catalog API
 
-- My real implementation of the Skill Builder *AWS Developer* plan, in Go and Terraform (GitHub Actions from phase 5). The course notes and the course's own code stay in `aws-skill-builder/`. The plan and progress live in `06-online_store_product_catalog_api/docs/plan.md`.
+- My real implementation of the Skill Builder *AWS Developer* plan, in Go and Terraform, with its own GitHub Actions workflow. The course notes and the course's own code stay in `aws-skill-builder/`. The plan and progress live in `06-online_store_product_catalog_api/docs/plan.md`.
 - Built one small step at a time. Here Claude writes the code — an exception to the Preferences rule below — and explains each step. Keep it simple and follow 05's layout.
 - I run every Terraform command myself here, including `init`, `validate` and `plan`. Give me the commands and the output to expect.
 - Every `go mod init`, `go get` and `go mod tidy` gets recorded in `docs/go-setup.md`.
 - Dev only until phase 5. Destroy at the end of every session.
-- `providers.tf` sets `profile = "developer"`. It comes out when CI arrives in phase 5, as it did in 05.
+- `providers.tf` has `profile` commented out, as in 05: CI runners have no named profile. Locally, `export AWS_PROFILE=developer` before Terraform or the seed script. Do not uncomment it.
 
 ## Git
 

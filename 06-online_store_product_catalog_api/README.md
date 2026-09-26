@@ -32,18 +32,34 @@ DynamoDB: aws-hands-on-06-dev-products (id key, category-index GSI)
 - `scripts/seed-products.sh` — puts the course's three products into the table
 - `docs/` — [`plan.md`](./docs/plan.md) and [`go-setup.md`](./docs/go-setup.md)
 
-## Deploy
+## Pipeline
 
-Build first: Terraform zips the binaries but never compiles them.
+`.github/workflows/06-online_store_product_catalog_api.yaml`, four jobs:
+
+| Job | Runs on | Does |
+|---|---|---|
+| `test` | every push touching 06 | `go vet`, `go test`, `./build.sh` |
+| `plan` | after `test` | build, then `terraform fmt -check`, `init`, `validate`, `plan` with the read-only role |
+| `apply` | the Run workflow button on `main`, **apply** | build, `terraform apply`, seed, then a smoke test, with the apply role |
+| `destroy` | the Run workflow button on `main`, **destroy** | build, `terraform destroy`, with the apply role |
+
+A push never changes AWS. The two roles and the OIDC setup are in [`00-setup/github-oidc`](../00-setup/github-oidc/).
+
+The smoke test calls the deployed API: `GET /products` and `GET /products/prod_001` must answer 200, and `GET /products/prod_999` must answer 404. "Apply complete" only means AWS accepted the resources; this checks the API actually works.
+
+## Deploy by hand
+
+Build first: Terraform zips the binaries but never compiles them. Nothing names the `developer` profile any more (CI has none), so I export it first.
 
 ```bash
+export AWS_PROFILE=developer
 cd golang && ./build.sh
 cd ../terraform && terraform apply
 ../scripts/seed-products.sh      # the table is empty after every apply
 terraform output -raw api_url    # paste into @baseUrl in products.http
 ```
 
-When I stop for the day: `terraform destroy`. Later phases add services that bill by the hour.
+When I stop for the day: the **destroy** button, or `terraform destroy`. Later phases add services that bill by the hour.
 
 ## Test the Go code
 
@@ -69,3 +85,12 @@ Lesson 4:
 - **Querying an index needs its own permission.** `?category=` queries `category-index`, and IAM checks that against `.../table/<name>/index/*`, not the table's ARN.
 - **DynamoDB matches exactly.** The in-memory catalog ignored case, the table doesn't, so the tests passed on data that behaved differently in AWS. I made the in-memory version exact too.
 - **The course isn't always consistent with itself.** Its seed data puts the mug in "Home Goods", which its own category rules reject (so the mug is "Home" here), and its bad-request example shows three errors where its schema gives four.
+
+The pipeline:
+
+- **`uses:` steps ignore `defaults.run.working-directory`.** It only applies to `run:` steps, so setup-go needs full paths from the repo root. I changed them to `./go.mod` and the job looked in the wrong folder.
+- **A job's `if:` needs three checks.** My first apply job copied the test job's `if:`, which is true on every push, so every push would have deployed. It has to check the event (the button), the branch (`main`) and the chosen action.
+- **setup-terraform wraps `terraform` by default,** and the wrapper adds its own lines to the output. That's harmless in a log, but `TABLE=$(terraform output -raw ...)` captures them too. `terraform_wrapper: false` fixes it.
+- **curl's exit code 3 means a bad URL.** My smoke test ran `terraform output` from the wrong folder, got an empty URL, and curl was asked to fetch just `/products`.
+- **curl only retries some failures.** Right after a deploy API Gateway answers 403 for a few seconds, and curl doesn't retry a 403 unless it's given `--fail --retry-all-errors`.
+- **Destroy still needs the build.** Terraform reads the whole config first, and `archive_file` fails without the binaries.
