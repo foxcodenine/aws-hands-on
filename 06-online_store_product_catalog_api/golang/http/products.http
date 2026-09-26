@@ -30,22 +30,99 @@ OPTIONS {{baseUrl}}/products
 ### CORS preflight on /products/{id} - the same options Lambda answers here too
 OPTIONS {{baseUrl}}/products/prod_001
 
+# ======================================================================================================================
+# Writes. Run them in order: the PUTs expect the mug to be at version 1, so after
+# running them once, re-run ./scripts/seed-products.sh to start again.
+# ======================================================================================================================
+
 # ----------------------------------------------------------------------------------------------------------------------
-### Create a product - expect 501 Not Implemented until DynamoDB arrives
+### Create a product - expect 201, with a new id, version 1 and the audit fields
+# @name createProduct
 POST {{baseUrl}}/products
 Content-Type: application/json
 
 {
-  "name": "New Product",
-  "price": 99.99
+  "title": "Wireless Mouse",
+  "category": "Electronics",
+  "description": "Two-button wireless mouse",
+  "price": 29.99
 }
 
 # ----------------------------------------------------------------------------------------------------------------------
-### Update a product - expect 501 Not Implemented until DynamoDB arrives
-PUT {{baseUrl}}/products/prod_001
+### Get the product just created - expect 200 (uses the id from the POST above)
+GET {{baseUrl}}/products/{{createProduct.response.body.$.id}}
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Create with the course's bad example - expect 400 and four field messages
+POST {{baseUrl}}/products
 Content-Type: application/json
 
 {
-  "name": "Updated Product",
-  "price": 149.99
+  "title": "",
+  "category": "InvalidCategory",
+  "price": -10
+}
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Create with our own id - expect 400 "Product id is not allowed"
+POST {{baseUrl}}/products
+Content-Type: application/json
+
+{
+  "id": "prod_001",
+  "title": "Wireless Mouse",
+  "category": "Electronics",
+  "description": "Two-button wireless mouse",
+  "price": 29.99
+}
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Update the mug with the current version - expect 200 and version 2
+PUT {{baseUrl}}/products/prod_003
+Content-Type: application/json
+
+{
+  "title": "Ceramic Mug",
+  "category": "Home",
+  "description": "Twelve ounce stoneware mug",
+  "price": 9.49,
+  "version": 1
+}
+
+# ----------------------------------------------------------------------------------------------------------------------
+### The same update again, now with a stale version - expect 409 "modified by another user"
+PUT {{baseUrl}}/products/prod_003
+Content-Type: application/json
+
+{
+  "title": "Ceramic Mug",
+  "category": "Home",
+  "description": "Twelve ounce stoneware mug",
+  "price": 10.49,
+  "version": 1
+}
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Update without a version - expect 400 "version is required"
+PUT {{baseUrl}}/products/prod_003
+Content-Type: application/json
+
+{
+  "title": "Ceramic Mug",
+  "category": "Home",
+  "description": "Twelve ounce stoneware mug",
+  "price": 10.49
+}
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Update a product that doesn't exist - expect 404 "Product not found"
+PUT {{baseUrl}}/products/prod_999
+Content-Type: application/json
+
+{
+  "title": "Nothing",
+  "category": "Home",
+  "description": "No such product",
+  "price": 1.00,
+  "version": 1
 }
