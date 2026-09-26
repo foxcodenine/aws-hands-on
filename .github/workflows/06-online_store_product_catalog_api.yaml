@@ -89,7 +89,7 @@ jobs:
       
   apply:
     runs-on: ubuntu-latest
-    if: ${{ inputs.action != 'destroy' }}
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'apply'
 
     needs: [test, plan]
 
@@ -115,10 +115,12 @@ jobs:
     - name: Configure AWS credentials
       uses: aws-actions/configure-aws-credentials@v6
       with:
-        role-to-assume: arn:aws:iam::725211237961:role/aws-hands-on-github-actions
+        role-to-assume: arn:aws:iam::725211237961:role/aws-hands-on-github-actions-apply
         aws-region: eu-west-1
     - name: Setup Terraform
       uses: hashicorp/setup-terraform@v4
+      with:
+        terraform_wrapper: false
     - name: Init
       run: terraform init
       working-directory: 06-online_store_product_catalog_api/terraform          
@@ -128,7 +130,7 @@ jobs:
 
     - name: seed
       run: ./seed-products.sh
-      working-directory: 06-online_store_product_catalog_api/golang/scripts
+      working-directory: 06-online_store_product_catalog_api/scripts
       
     - name: curl https://www.example.com/
       id: code
