@@ -36,7 +36,6 @@ jobs:
         with:
           go-version-file: 06-online_store_product_catalog_api/golang/go.mod
           cache-dependency-path: 06-online_store_product_catalog_api/golang/go.sum
-
       - name: Vet
         run: go vet ./...
 
@@ -45,3 +44,47 @@ jobs:
 
       - name: Build
         run: ./build.sh
+
+  plan:
+
+    runs-on: ubuntu-latest
+    if: ${{ inputs.action != 'destroy' }}
+
+    needs: [test]
+
+    defaults:
+      run:
+        working-directory: 06-online_store_product_catalog_api/terraform
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+    - name: Setup Go
+      uses: actions/setup-go@v7
+      with:
+          go-version-file: 06-online_store_product_catalog_api/golang/go.mod
+          cache-dependency-path: 06-online_store_product_catalog_api/golang/go.sum
+    - name: Build go
+      run: ./build.sh
+      working-directory: 06-online_store_product_catalog_api/golang
+
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v6
+      with:
+        role-to-assume: arn:aws:iam::725211237961:role/aws-hands-on-github-actions
+        aws-region: eu-west-1
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v4
+    - name: Check formatting
+      run: terraform fmt -check
+    - name: Init
+      run: terraform init      
+    - name: Validate
+      run: terraform validate      
+    - name: plan
+      run: terraform plan 
+      
