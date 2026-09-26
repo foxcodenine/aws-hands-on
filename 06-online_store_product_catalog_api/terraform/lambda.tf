@@ -14,6 +14,13 @@ locals {
     "insert_product",
     "update_product",
   ]
+
+  # The Lambdas that write to the table. They get the write role from iam.tf;
+  # every other Lambda gets the read role.
+  writers = [
+    "insert_product",
+    "update_product",
+  ]
 }
 
 # for_each turns one block into one per function, keyed by name. Referring to a
@@ -32,8 +39,10 @@ resource "aws_lambda_function" "functions" {
   # e.g. aws-hands-on-06-dev-get_product
   function_name = "${local.name}-${each.key}"
 
-  # the role from iam.tf - what the function is allowed to do while running
-  role = aws_iam_role.lambda.arn
+  # The role from iam.tf - what the function is allowed to do while running.
+  # If this function is in the writers list (insert_product, update_product),
+  # it gets the write role; otherwise it gets the read role.
+  role = contains(local.writers, each.key) ? aws_iam_role.lambda_writer.arn : aws_iam_role.lambda.arn
 
   # custom runtime for compiled Go: Lambda runs the file called "bootstrap"
   runtime = "provided.al2023"
