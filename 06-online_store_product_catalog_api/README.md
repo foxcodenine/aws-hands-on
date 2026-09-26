@@ -38,7 +38,7 @@ DynamoDB: aws-hands-on-06-dev-products (id key, category-index GSI)
 
 | Job | Runs on | Does |
 |---|---|---|
-| `test` | every push touching 06 | `go vet`, `go test`, `./build.sh` |
+| `test` | every push touching 06 | `go vet`, a `gofmt` check, `go test`, `./build.sh` |
 | `plan` | after `test` | build, then `terraform fmt -check`, `init`, `validate`, `plan` with the read-only role |
 | `apply` | the Run workflow button on `main`, **apply** | build, `terraform apply`, seed, then a smoke test, with the apply role |
 | `destroy` | the Run workflow button on `main`, **destroy** | build, `terraform destroy`, with the apply role |
