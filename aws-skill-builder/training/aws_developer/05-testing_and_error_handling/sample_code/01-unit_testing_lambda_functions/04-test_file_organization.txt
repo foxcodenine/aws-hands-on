@@ -1,0 +1,14 @@
+# Test files mirror the Lambda code, split into unit and integration
+
+project/
+├── lambda_code/
+│   ├── get_product.py
+│   ├── insert_product.py
+│   └── products_db.py
+└── tests/
+    ├── unit/
+    │   ├── test_get_product.py
+    │   ├── test_insert_product.py
+    │   └── test_products_db.py
+    └── integration/
+        └── test_api_integration.py

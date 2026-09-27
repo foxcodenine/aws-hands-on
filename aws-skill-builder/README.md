@@ -15,6 +15,7 @@ My notes and the courses' own sample code from [AWS Skill Builder](https://skill
 | AWS Developer | 02 | [Introduction to Being an AWS Developer](./training/aws_developer/02-introduction_to_being_an_aws_developer/) | A boto3 script (`sample_code/list_buckets.py`) that lists S3 buckets with error handling for missing/partial credentials and AWS client errors |
 | AWS Developer | 03 | [Building Your First Serverless API](./training/aws_developer/03-building_your_first_serverless_api/) | Done. The course's code for its three modules in `sample_code/`: Lambda handlers (path, query and body data, responses, error handling), REST and CORS (the OPTIONS handler), and the CDK project it deploys. Built for real in [06](../06-online_store_product_catalog_api/) |
 | AWS Developer | 04 | [Adding Data to Your API](./training/aws_developer/04-adding_data_to_your_api/) | Done. The course's code for its two modules in `sample_code/`: DynamoDB fundamentals (table design, boto3, the three layers) and data operations (Pydantic validation, create, read, update, optimistic locking, the CDK grants). Built for real in [06](../06-online_store_product_catalog_api/) |
+| AWS Developer | 05 | [Testing and Error Handling](./training/aws_developer/05-testing_and_error_handling/) | In progress. Module 1's code in `sample_code/`: test events, pytest and unittest.mock handler tests, an event factory, moto for DynamoDB, and SAM CLI for running locally |
 
 ## Working in a lesson
 

@@ -30,7 +30,7 @@ DynamoDB: aws-hands-on-06-dev-products (id key, category-index GSI)
 - `golang/http/products.http` — requests for trying the deployed API by hand
 - `terraform/` — the table, the read and write roles, the Lambdas, and the API Gateway wiring
 - `scripts/seed-products.sh` — puts the course's three products into the table
-- `docs/` — [`plan.md`](./docs/plan.md) and [`go-setup.md`](./docs/go-setup.md)
+- `docs/` — [`plan.md`](./docs/plan.md), [`go-setup.md`](./docs/go-setup.md), and `notes/` for what I learn along the way ([testing](./docs/notes/testing.md))
 
 ## Pipeline
 
