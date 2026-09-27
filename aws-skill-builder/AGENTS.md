@@ -2,6 +2,8 @@
 
 Notes from my [AWS Skill Builder](https://skillbuilder.aws/learn) courses, with the courses' own sample code, kept to **read, not to run**. My real implementation of the AWS Developer plan, in Go and Terraform, is `../06-online_store_product_catalog_api/`.
 
+What to do when I paste a new lesson (samples here, then a plan and the build in 06) is in `../AGENTS.md`, under "How a new lesson goes". Where I left off is at the end of that file.
+
 The repo-wide rules in `../AGENTS.md` still apply here: never run `git commit`/`push`, never run `terraform apply`/`destroy`, and propose commit messages as bare text with no `Co-Authored-By`/`Claude-Session` lines. This file only adds what is specific to this folder.
 
 ## Layout

@@ -210,6 +210,57 @@ Not a course lesson: every other tutorial here has its own workflow, and on a re
 - [x] **7. Notes.** A short pipeline section in the README, and the places that still say "pipeline in phase 5": the root `README.md` and the 06 section of `AGENTS.md`.
   *Check:* nothing in the repo still describes 06 without a pipeline.
 
+### Lesson 5 — Testing and error handling
+
+The course's *Testing and Error Handling*, two modules. What I learnt from module 1 is in [`notes/testing.md`](./notes/testing.md). The course's Python code is in `aws-skill-builder/training/aws_developer/05-testing_and_error_handling/`.
+
+#### Module 1 — Unit Testing Lambda Functions
+
+**Proposed, not agreed yet.** Still to decide: is this the right plan, and who writes Part A. The suggestion is that I write Part A, directing Claude the way the course's AI demo does: I name the cases, Claude writes the tests, I review them with the three questions from the notes. Claude writes and explains Part B.
+
+##### Part A — Unit tests, on my machine only
+
+- [ ] **1. Event helpers.** Small functions in the handler tests that build a request, the Go version of the course's event factory: `getEvent(id)`, `postEvent(body)`, `putEvent(id, body)`, `queryEvent(category)`.
+  *Check:* the existing `Get` tests use them and still pass. *New.*
+
+- [ ] **2. `Insert` tests.** 201 with a new id and `version` 1; 400 on the course's bad example, and the catalog is unchanged (the Go version of `assert_not_called`).
+  *Check:* `go test ./...` passes.
+
+- [ ] **3. `Update` tests.** 200 with the version bumped; 404 for a missing product; 409 on a stale version; 400 without a version.
+  *Check:* `go test ./...` passes.
+
+- [ ] **4. `Query` tests.** All products; one category; `[]` for an unknown category.
+  *Check:* `go test ./...` passes.
+
+- [ ] **5. CORS on every answer.** One table-driven test: the CORS headers are on 200, 201, 400, 404 and 409, not only on success. A header missing on errors breaks a browser.
+  *Check:* `go test ./...` passes. *New.*
+
+- [ ] **6. Validation as a table.** The course's lists of valid and invalid products, each case run with `t.Run`, Go's version of `subTest`.
+  *Check:* `go test -v` names each case. *New.*
+
+- [ ] **7. The 500 path.** A small `brokenStore` whose methods all return an error. The handler must answer 500 with the generic message, never the real error. A plain struct, not a mock library.
+  *Check:* `go test ./...` passes. *New.*
+
+- [ ] **8. Coverage report.** `go test -coverprofile=cover.out ./...`, then `go tool cover -html=cover.out` to see which lines no test reaches. `cover.out` goes in `.gitignore`.
+  *Check:* the missing lines make sense, and I know why each is untested. *New.*
+
+##### Part B — Integration tests against DynamoDB Local
+
+- [ ] **9. DynamoDB Local.** Amazon's Docker image, and tests for the real `ProductRepository`: the insert and update conditions, the version check, the `category-index` query. The test creates the table with the same keys and index as `dynamodb.tf`. Behind a build tag, so plain `go test` stays fast: `go test -tags integration ./...`.
+  *Check:* with DynamoDB Local running, the integration tests pass; with a typo in a condition expression, they fail. *New.*
+
+- [ ] **10. In CI.** DynamoDB Local as a *service container* in the `test` job, and the integration tests as one more step.
+  *Check:* the `test` job shows the integration step green. *New.*
+
+Left out on purpose:
+- **SAM CLI:** built around SAM templates; 06 is Terraform.
+- **flake8/mypy:** the compiler, `go vet` and `gofmt` already cover them.
+- **`patch.dict(os.environ)`:** Go's `t.Setenv`, not needed, because the table name is passed into `NewProductRepository`.
+
+#### Module 2 — Error Handling and Resilience
+
+Not started: waiting for the lesson text. The course's summary says it covers error patterns that give customers useful feedback, dead-letter queues, and Lambda Destinations for failed runs.
+
 ### Later in phase 1
 
 - Basic API security with API keys.

@@ -44,11 +44,20 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 ## 06 — Online store's product catalog API
 
 - My real implementation of the Skill Builder *AWS Developer* plan, in Go and Terraform, with its own GitHub Actions workflow. The course notes and the course's own code stay in `aws-skill-builder/`. The plan and progress live in `06-online_store_product_catalog_api/docs/plan.md`.
-- Built one small step at a time. Here Claude writes the code — an exception to the Preferences rule below — and explains each step. Keep it simple and follow 05's layout.
-- I run every Terraform command myself here, including `init`, `validate` and `plan`. Give me the commands and the output to expect.
+- Built one small step at a time. By default Claude writes the code — an exception to the Preferences rule below — and explains each step. Keep it simple and follow 05's layout. But I choose per lesson: I wrote the CI interlude myself with Claude guiding (explain the step, I write it, Claude reviews), and I may do the same for other parts. When `plan.md` says who writes a part, follow it.
+- I run every Terraform command myself here, including `init`, `validate` and `plan`. Give me the commands and the output to expect. `terraform fmt` and reading files are fine.
 - Every `go mod init`, `go get` and `go mod tidy` gets recorded in `docs/go-setup.md`.
-- Dev only until phase 5. Destroy at the end of every session.
+- Dev only until phase 5. Destroy at the end of every session: the **destroy** button in Actions, or `terraform destroy` locally.
 - `providers.tf` has `profile` commented out, as in 05: CI runners have no named profile. Locally, `export AWS_PROFILE=developer` before Terraform or the seed script. Do not uncomment it.
+- What I learn goes in `docs/notes/`, one unnumbered file per topic (so far `testing.md`): first person, easy to read, simple, but nothing from the lesson dropped. Each point says how it applies to 06 in Go.
+
+### How a new lesson goes
+
+1. I do the lesson on Skill Builder and paste its text, code and transcripts (the pages are behind my login, so don't try to fetch them).
+2. The course's code goes into `aws-skill-builder/` as read-only samples, following `aws-skill-builder/AGENTS.md`, and the course gets a row in `aws-skill-builder/README.md`.
+3. Claude proposes the lesson as small steps in `plan.md`, mapped from Python/CDK to Go/Terraform/GitHub Actions, with a *Check* for each and **New** / **Seen in 05** marks. I agree it before anything is built.
+4. We build it one step at a time; I deploy with the apply button (or by hand) and test it.
+5. At the end: the README gets what I built and what tripped me up, notes go in `docs/notes/`, and I destroy.
 
 ## Git
 
@@ -67,4 +76,25 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 - Docs written from a first-person learner perspective (what I built, what I learnt, what tripped me up).
 - Keep READMEs short — this is a learning repo, not a product.
 - No unnecessary comments in code; only add one when the why is non-obvious.
-- Do not write tutorial implementation code unless explicitly asked. Prefer reviewing the learner's work, explaining errors, and providing guidance.
+- Do not write tutorial implementation code unless explicitly asked. Prefer reviewing the learner's work, explaining errors, and providing guidance. "Yes", "proceed" or "go ahead" on a plan confirms the direction, not permission to write a new file for me; only "write it", "fix", "do it" and the like are.
+
+## Working with me
+
+- I'm a software developer (about two years of Go, on and off) and newer to cloud. Explain the cloud *why* in plain words — IAM trust policies, OIDC, Terraform state, GitHub Actions job rules — don't assume it has clicked.
+- One issue at a time. Explain it short and simple first, with the exact spot, then wait for a clear go-ahead before editing. A bare number or "next" after a list means "explain that one", not "apply it".
+- Code comments: short, plain words, step comments where they help. Complex comments confuse me more than they help.
+- Go style: one action per line, a blank line between a call and its `if err != nil`, no `if x := …; cond` short forms, `// ----` dividers between functions.
+- Testing in Go (fakes, interfaces for injection, functions as struct fields) is still hard for me. Prefer plain-data test doubles (a struct with an `error` field, or the in-memory repository) over closures, and label Arrange / Act / Assert the first time a pattern appears.
+- When I say "give me a commit message", give the bare message and the files (see Git).
+
+## Where I left off (2026-09-27)
+
+Update this section at the end of each session.
+
+- **06:** phase 1, lessons 3 and 4 are done, deployed, tested and destroyed. The CI interlude is done: test, plan, apply (build, apply, seed, smoke test) and destroy all work from GitHub Actions. The stack is **destroyed** (last run: the destroy button, 37 destroyed).
+- **One open check from the interlude:** `plan.md` step 5 is unticked until I've seen the smoke test go red (comment out `PRODUCTS_TABLE` in `lambda.tf`, apply, expect test 1 to fail, then restore).
+- **Now: course 05, *Testing and Error Handling*.** Module 1 is done on Skill Builder: its samples are in `aws-skill-builder/…/05-testing_and_error_handling/`, my notes in `06-…/docs/notes/testing.md`.
+- **Next step:** agree lesson 5 module 1 in `plan.md` (marked "Proposed, not agreed yet"). Parts A (unit tests) and B (DynamoDB Local, plus a service container in CI). Decide who writes Part A; the suggestion is me, directing Claude like the course's AI demo.
+- **After that:** module 2, *Error Handling and Resilience* — I'll paste it. Then API keys ("Later in phase 1").
+- Before starting: `git status`, and `git pull` on the other machine; `export AWS_PROFILE=developer` and `aws login --profile developer` before any Terraform.
+- Separately, before 06 I was revising the older tutorials in folder order (01, 02a and 02b done). That's paused, not finished.

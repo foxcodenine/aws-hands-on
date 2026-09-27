@@ -1,0 +1,19 @@
+I'm continuing work from another machine. Before doing anything, get up to speed:
+
+1. Read AGENTS.md in full, especially "Working with me", the 06 section with
+   "How a new lesson goes", and "Where I left off" at the end.
+2. Read aws-skill-builder/AGENTS.md and aws-skill-builder/README.md.
+3. In 06-online_store_product_catalog_api, read README.md, docs/plan.md
+   (especially the Interlude and "Lesson 5 — Testing and error handling"),
+   docs/notes/testing.md, and .github/workflows/06-online_store_product_catalog_api.yaml.
+4. Skim the Go code in 06's golang/ folder and the existing *_test.go files,
+   so you know what's already tested.
+5. Run git status and git log --oneline -10.
+
+Don't edit anything and don't run any Terraform or AWS commands yet.
+When you're done, tell me in a few short points:
+- where 06 and the testing course stand
+- what the next step is
+- the rules you'll follow when working with me (git, Terraform, who writes code)
+
+Then we'll decide lesson 5's plan together.
