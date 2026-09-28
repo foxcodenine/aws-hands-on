@@ -196,7 +196,7 @@ The rule: **a test suite I don't understand is a liability**, whoever wrote it. 
 | Tier | Now | Next |
 |---|---|---|
 | Unit | validation (2 tests), response helpers, `Get` (200, 404, 400), category filter | `Insert`, `Update`, `Query`; CORS on every path; the 500 path; validation as a table; coverage report |
-| Integration | none | the repository against DynamoDB Local, also in CI |
-| End-to-end | the smoke test after every apply | — |
+| Integration | none | the repository against DynamoDB Local, in GitHub Actions only (a service container, so no Docker on my machines) |
+| End-to-end | the smoke test after every apply | grows into the end-to-end tests: the happy path of each route, plus a real 404 and 409 |
 
 The plan for this is lesson 5 in [`plan.md`](../plan.md).

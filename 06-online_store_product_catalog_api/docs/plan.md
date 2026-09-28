@@ -8,7 +8,7 @@ My own implementation of the online store's product catalog API from the Skill B
 - I run `./build.sh` and every `terraform apply`/`destroy` myself.
 - **Destroy at the end of every session**, and apply again next time. Later phases add services that bill by the hour even when idle.
 - **Dev only until phase 5**, where the course teaches multi-environment deployment.
-- Code stays simple and easy to read. Only the few tests that earn their place, no coverage target.
+- Code stays simple and easy to read. Tests cover every handler path, and a coverage report shows what's left untested. No fixed target.
 
 **New** marks the parts I haven't done before. **Seen in 05** marks the parts I already did in `05-multi_lambda_crud_with_api_gateway`, so I can look back there if I get stuck.
 
@@ -201,7 +201,7 @@ Not a course lesson: every other tutorial here has its own workflow, and on a re
 - [x] **4. The apply button.** A `workflow_dispatch` with a choice of **apply** or **destroy**. **apply**: build, `terraform apply`, then the seed script, with the apply role, on `main` only. Before the first run, check the apply role's policy in `00-setup/github-oidc` covers every 06 resource: IAM names starting `aws-hands-on-`, DynamoDB, Lambda, API Gateway and logs.
   *Check:* after the button, the `GET` requests in `products.http` answer. *Seen in 02b.*
 
-- [ ] **5. Smoke test.** At the end of the apply job, a few real requests to the deployed API: `GET /products` and `GET /products/prod_001` must answer 200 (`curl --fail`), with a few retries for the seconds API Gateway needs after a deploy. If they don't, the job goes red — so "Apply complete" can't hide a broken API, like a Lambda without permission to read the table.
+- [ ] **5. Smoke test.** At the end of the apply job, a few real requests to the deployed API: `GET /products` and `GET /products/prod_001` must answer 200 (`curl --fail`), with a few retries for the seconds API Gateway needs after a deploy. If they don't, the job goes red — so "Apply complete" can't hide a broken API, like a Lambda without permission to read the table. Lesson 5 grows it into the end-to-end tests (step 11).
   *Check:* a normal run is green; with the `PRODUCTS_TABLE` variable briefly removed from `lambda.tf`, the job goes red. *New.*
 
 - [x] **6. The destroy button.** **destroy**: `terraform destroy` with the apply role — the end-of-session clean-up without a terminal.
@@ -212,13 +212,35 @@ Not a course lesson: every other tutorial here has its own workflow, and on a re
 
 ### Lesson 5 — Testing and error handling
 
-The course's *Testing and Error Handling*, two modules. What I learnt from module 1 is in [`notes/testing.md`](./notes/testing.md). The course's Python code is in `aws-skill-builder/training/aws_developer/05-testing_and_error_handling/`.
+The course's *Testing and Error Handling*, two modules. What I learnt is in [`notes/testing.md`](./notes/testing.md) and [`notes/error-handling.md`](./notes/error-handling.md). The course's Python code is in `aws-skill-builder/training/aws_developer/05-testing_and_error_handling/`.
 
-#### Module 1 — Unit Testing Lambda Functions
+**Still to decide:** who writes the unit tests. The suggestion is that I direct them the way the course's AI demo does: I name the cases, Claude writes the tests, I review them with the three questions from the notes. Claude writes and explains the rest.
 
-**Proposed, not agreed yet.** Still to decide: is this the right plan, and who writes Part A. The suggestion is that I write Part A, directing Claude the way the course's AI demo does: I name the cases, Claude writes the tests, I review them with the three questions from the notes. Claude writes and explains Part B.
+#### Module 1 — Testing, in three tiers
 
-##### Part A — Unit tests, on my machine only
+The testing pyramid from the course: many fast tests at the bottom, a few slow ones at the top. Each tier runs at a different stage:
+
+| Tier | Tests | Runs where | Runs when |
+|---|---|---|---|
+| **Unit** | my Go logic, with the in-memory catalog instead of DynamoDB | my PC and GitHub Actions | `go test ./...`, and every push |
+| **Integration** | the real DynamoDB code, against DynamoDB Local | GitHub Actions only | every push |
+| **End-to-end** | the deployed API, through API Gateway | GitHub Actions only | after every apply |
+
+So locally I only ever run the unit tests. Nothing needs Docker on my machines.
+
+##### Unit tests
+
+The aim is more coverage where unit tests make sense, not 100% everywhere:
+
+| Package | Now | Aim |
+|---|---|---|
+| `internal/api` | 22.5% | high: every handler path |
+| `internal/repository`, in-memory catalog | 7% | decent: the insert and update rules |
+| `internal/models` | 100% | the same, reshaped into a table |
+| `internal/repository`, DynamoDB code | 0% | left to the integration tests |
+| `cmd/*`, `internal/db`, `internal/logging` | 0% | left alone: a few lines of setup, proven by the end-to-end tests |
+
+The unit tests check status codes and the success bodies, and only lightly check error messages. Module 2 changes the error body's shape, so this way they won't need rewriting.
 
 - [ ] **1. Event helpers.** Small functions in the handler tests that build a request, the Go version of the course's event factory: `getEvent(id)`, `postEvent(body)`, `putEvent(id, body)`, `queryEvent(category)`.
   *Check:* the existing `Get` tests use them and still pass. *New.*
@@ -241,25 +263,142 @@ The course's *Testing and Error Handling*, two modules. What I learnt from modul
 - [ ] **7. The 500 path.** A small `brokenStore` whose methods all return an error. The handler must answer 500 with the generic message, never the real error. A plain struct, not a mock library.
   *Check:* `go test ./...` passes. *New.*
 
-- [ ] **8. Coverage report.** `go test -coverprofile=cover.out ./...`, then `go tool cover -html=cover.out` to see which lines no test reaches. `cover.out` goes in `.gitignore`.
-  *Check:* the missing lines make sense, and I know why each is untested. *New.*
+- [ ] **8. Coverage report.** `go test -coverprofile=cover.out ./...`, then `go tool cover -html=cover.out` to see which lines no test reaches. Add `-coverpkg=./...` to also count code that other packages' tests run (the handler tests run the in-memory catalog). `cover.out` goes in `.gitignore`.
+  *Check:* the numbers match the aims above, and I know why each missing line is untested. *New.*
 
-##### Part B — Integration tests against DynamoDB Local
+##### Integration tests
 
-- [ ] **9. DynamoDB Local.** Amazon's Docker image, and tests for the real `ProductRepository`: the insert and update conditions, the version check, the `category-index` query. The test creates the table with the same keys and index as `dynamodb.tf`. Behind a build tag, so plain `go test` stays fast: `go test -tags integration ./...`.
-  *Check:* with DynamoDB Local running, the integration tests pass; with a typo in a condition expression, they fail. *New.*
+Only DynamoDB for now: it's the only service 06's code calls. The tests run the real `ProductRepository` against DynamoDB Local, a copy of DynamoDB that runs in Docker. In GitHub Actions only: GitHub starts it next to the job, so nothing is installed on my machines.
 
-- [ ] **10. In CI.** DynamoDB Local as a *service container* in the `test` job, and the integration tests as one more step.
-  *Check:* the `test` job shows the integration step green. *New.*
+The repository needs no changes: `NewProductRepository(client, tableName)` already takes the client from outside, so the tests just hand it one that points at DynamoDB Local.
+
+- [ ] **9. The DynamoDB tests.** In a file behind a build tag (`//go:build integration`), so plain `go test ./...` skips them. Each test creates the table with the same key and `category-index` as `dynamodb.tf`, and deletes it afterwards. About ten tests:
+
+  | Method | Test | What it proves |
+  |---|---|---|
+  | `GetProduct` | exists → found | the key lookup |
+  | | missing → not found, no error | "missing" isn't a failure |
+  | `GetAllProducts` | seed 3 → 3 back | the Scan |
+  | `GetProductsByCategory` | "Electronics" → only Electronics | the GSI query |
+  | | unknown category → `[]`, not `nil` | empty results |
+  | `InsertProduct` | new → saved and readable | `PutItem` |
+  | | same id twice → `ErrProductExists` | `attribute_not_exists(id)` |
+  | `UpdateProduct` | right version → updated, `version` + 1 | the `SET` expression |
+  | | stale version → `ErrVersionConflict` | the version check |
+  | | missing id → `ErrProductNotFound` | `attribute_exists(id)`, and 404 vs 409 |
+
+  *Check:* comes with step 10, since they only run in CI. *New.*
+
+- [ ] **10. Run them in GitHub Actions.** DynamoDB Local as a *service container* in the `test` job, and `go test -tags integration ./...` as one more step. They need no AWS access, so they run on any branch.
+  *Check:* the `test` job shows the integration step green; with a typo in a condition expression, it goes red. *New.*
+
+##### End-to-end tests
+
+The smoke test from the interlude already calls the deployed API, so it grows into the end-to-end tests. Its three checks stay first, as the quick "is it up?" checks. Then the happy path of each route, plus two error checks worth doing for real.
+
+- [ ] **11. From smoke test to end-to-end tests.** Rename the workflow step `Smoke test` → `End-to-end tests`, and add to it:
+
+  | Request | Expect | New? |
+  |---|---|---|
+  | `GET /products` | 200, a list | already there |
+  | `GET /products/prod_001` | 200 | already there |
+  | `GET /products/prod_999` | 404 | already there |
+  | `GET /products?category=Electronics` | 200, only Electronics | new |
+  | `POST /products` | 201, an id back (saved for the next requests) | new |
+  | `GET /products/{new id}` | 200, the same title: it really was saved | new |
+  | `PUT /products/{new id}` with `version` 1 | 200, `version` is now 2 | new |
+  | the same `PUT` again, `version` 1 | 409: the version check works for real | new |
+  | `OPTIONS /products` | 200, with the CORS headers | new |
+
+  Everything else (validation errors, bad JSON, a missing version) stays in the unit tests, where it's fast. The test product stays in the table (there's no `DELETE` route), which is fine in dev: the table goes with every destroy.
+  *Check:* after the apply button, the step is green and its log shows each check passing. *New.*
+
+- [ ] **12. Move them into a script.** At about ten requests, the bash is easier to read in `scripts/e2e-test.sh`, which the workflow runs. It can also be run by hand against dev.
+  *Check:* the apply job runs the script and stays green. *Seen in 05* (scripts in `scripts/`).
 
 Left out on purpose:
 - **SAM CLI:** built around SAM templates; 06 is Terraform.
 - **flake8/mypy:** the compiler, `go vet` and `gofmt` already cover them.
 - **`patch.dict(os.environ)`:** Go's `t.Setenv`, not needed, because the table name is passed into `NewProductRepository`.
+- **Integration tests against real AWS:** they'd need the apply role, which only works on `main`, and they can leave tables behind. The end-to-end tests already cover real AWS, including IAM.
 
-#### Module 2 — Error Handling and Resilience
+#### Module 2 — Error handling
 
-Not started: waiting for the lesson text. The course's summary says it covers error patterns that give customers useful feedback, dead-letter queues, and Lambda Destinations for failed runs.
+**Proposed, not agreed yet.**
+
+**Where 06 starts from.** The course's first example (`sample_code/02-…/01-synchronous_error_handling.py`) has three parts, and 06 already has all three:
+
+| The course (Python) | 06 today (Go) |
+|---|---|
+| its own error types: `DatabaseConnectionError`, `ValidationError` | **sentinel errors** in the repository: `ErrProductNotFound`, `ErrProductExists`, `ErrVersionConflict` |
+| `except` blocks that turn each error into a status code | the handler's `errors.Is(err, ErrProductNotFound)` → 404 |
+| a last `except Exception` → 500 "Internal server error" | `fail()`: logs the real error, answers a plain 500 |
+
+So this module doesn't start over. It makes the **answers** clearer and the **logs** more useful.
+
+**What waits for phase 2.** API Gateway calls every 06 Lambda and *waits* for the answer, so the caller always sees an error. DLQs and Destinations catch failures from calls nobody waits for (S3 events, SQS messages), and 06 has none of those yet.
+
+**Where each step comes from:**
+
+| Steps | From the course |
+|---|---|
+| 13–16, better error answers | `01-synchronous_error_handling.py`, `02-structured_error_response.py`, and the video's "three parts of a good error response" |
+| 17–18, better logs | the video's logging rules |
+| 19–20, 503 for temporary failures | `01-…`: `DatabaseConnectionError` → 503; and the retries video: the SDK already retries |
+| 21–22, timeout and deploy | where the SDK's retries meet Lambda's time limit (my addition, not in the course) |
+
+##### Better error answers
+
+Today an error answers `{"error": "Product not found"}`: a message only.
+
+- [ ] **13. An error code.** Every error answers `{"error": {"code": …, "message": …}}`. The code is for programs, the message for people. The codes: `bad_request`, `validation_error`, `not_found`, `conflict`, `internal_error`. `reject()` gets a `code` argument, `fail()` always uses `internal_error`, and each `reject` call in the handlers names its code.
+  *Check:* `go test ./...` passes, after updating any test that reads the old `{"error": "…"}` shape. *New.*
+
+- [ ] **14. Validation problems as a list.** Today they're joined into one string (`"Validation failed: title: …, price: …"`), and a client has to cut it apart to find the broken field. Instead: `"details": ["title: …", "price: …"]`, with the message just `"Validation failed"`. A small helper next to `reject()` builds it.
+  *Check:* a unit test: the course's bad example answers 400, code `validation_error`, and four entries in `details`. *New.*
+
+- [ ] **15. The request id in every error.** Lambda gives each call an id; `lambdacontext.FromContext(ctx)` reads it (part of `aws-lambda-go`, so nothing to `go get`). `reject()` and `fail()` take `ctx` and add `"request_id"`, so a customer's complaint can be matched to my logs.
+  *Check:* a unit test with a context from `lambdacontext.NewContext` gets that id back in the body. *New.*
+
+- [ ] **16. Look at them side by side.** One table test that sends a request for each error (400, 404, 409, 500) and prints each body with `t.Log`, so `go test -v` shows them all together.
+  *Check:* every error has the same shape, and none shows internal details (table names, AWS error text).
+
+##### Better logs
+
+- [ ] **17. The request id on every log line.** The WARN lines from `reject()` and the ERROR lines from `fail()` carry `request_id`: the same one the caller got back.
+  *Check:* `go test -v` shows `request_id=…` on the log lines. (Tests print plain text; the Lambdas print JSON, because `logging.Setup()` only runs in `main`.) *New.*
+
+- [ ] **18. Log enough to debug, and nothing personal.** `fail()` lines also name the operation and the product id (`"op": "update_product", "id": "prod_001"`). A quick read of every log call: no request bodies, and nothing personal. (`callerARN` stays out of the logs.)
+  *Check:* each ERROR line answers "which request, doing what, to which product, and what went wrong". *New.*
+
+##### 503 for temporary failures
+
+A 500 says "something broke". A 503 says "busy right now, try again later", which is the truth when DynamoDB is throttling us.
+
+- [ ] **19. The handler side.** A new sentinel `ErrUnavailable` in the repository. The handlers answer it with 503, code `service_unavailable`, "Service temporarily unavailable. Please try again later." Any other error stays 500.
+  *Check:* two unit tests with a store that returns an error: `ErrUnavailable` → 503; any other error → 500. *New.*
+
+- [ ] **20. The repository side.** When DynamoDB is still throttling after the SDK's own retries (`ProvisionedThroughputExceededException`, `ThrottlingException`, `RequestLimitExceeded`), the repository returns `ErrUnavailable`. No retry loop of my own: the SDK already retries, with backoff and jitter.
+  *Check:* the code reads clearly; throttling can't be triggered on purpose in DynamoDB Local or in a small dev table, so this one is checked by reading. *New.*
+
+##### Timeout and deploy
+
+- [ ] **21. An explicit Lambda timeout.** Every function has Lambda's 3-second default today. A slow DynamoDB plus the SDK's retries can run past it; Lambda is stopped, and API Gateway answers with its own error, not mine. Set `timeout = 10` on `aws_lambda_function`, under API Gateway's 29-second limit.
+  *Check:* `terraform plan` shows the 5 functions updated in place, with only `timeout` changing.
+
+- [ ] **22. Deploy and check it for real.** Push, then the apply button.
+  *Check:* the end-to-end tests are green; `GET /products/prod_999` answers the new error shape with a `request_id`; a CloudWatch Logs Insights query `filter request_id = "<that id>"` finds its log line.
+
+Left out on purpose:
+- **Our own retry loop:** the AWS SDK already retries DynamoDB calls with backoff and jitter. 06 has no other downstream calls.
+- **A circuit breaker and graceful degradation:** only one dependency, DynamoDB, and it's essential. Revisit when a non-AWS or optional dependency arrives.
+- **`timestamp`, `suggestions` and context-aware messages:** worth it for a real storefront; the code, the request id and `details` cover what a client needs here.
+- **DLQs, Destinations and alarms:** async only. Phase 2, with SQS, SNS and EventBridge: a failure destination (SNS topic → SQS queue) and a CloudWatch alarm on its depth.
+
+#### Finish the lesson
+
+- [ ] **23. Notes and clean-up.** Add lesson 5 to the README (what I built, what tripped me up), update the "Where 06 is" tables in both notes, then destroy.
+  *Check:* the URL no longer answers.
 
 ### Later in phase 1
 

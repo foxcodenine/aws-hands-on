@@ -87,14 +87,23 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 - Testing in Go (fakes, interfaces for injection, functions as struct fields) is still hard for me. Prefer plain-data test doubles (a struct with an `error` field, or the in-memory repository) over closures, and label Arrange / Act / Assert the first time a pattern appears.
 - When I say "give me a commit message", give the bare message and the files (see Git).
 
-## Where I left off (2026-09-27)
+## Where I left off (2026-09-28)
 
 Update this section at the end of each session.
 
 - **06:** phase 1, lessons 3 and 4 are done, deployed, tested and destroyed. The CI interlude is done: test, plan, apply (build, apply, seed, smoke test) and destroy all work from GitHub Actions. The stack is **destroyed** (last run: the destroy button, 37 destroyed).
 - **One open check from the interlude:** `plan.md` step 5 is unticked until I've seen the smoke test go red (comment out `PRODUCTS_TABLE` in `lambda.tf`, apply, expect test 1 to fail, then restore).
-- **Now: course 05, *Testing and Error Handling*.** Module 1 is done on Skill Builder: its samples are in `aws-skill-builder/…/05-testing_and_error_handling/`, my notes in `06-…/docs/notes/testing.md`.
-- **Next step:** agree lesson 5 module 1 in `plan.md` (marked "Proposed, not agreed yet"). Parts A (unit tests) and B (DynamoDB Local, plus a service container in CI). Decide who writes Part A; the suggestion is me, directing Claude like the course's AI demo.
-- **After that:** module 2, *Error Handling and Resilience* — I'll paste it. Then API keys ("Later in phase 1").
-- Before starting: `git status`, and `git pull` on the other machine; `export AWS_PROFILE=developer` and `aws login --profile developer` before any Terraform.
+- **Course 05, *Testing and Error Handling*, is done on Skill Builder** (both modules). Its samples are in `aws-skill-builder/…/05-testing_and_error_handling/sample_code/`, my notes in `06-…/docs/notes/testing.md` and `06-…/docs/notes/error-handling.md`. Nothing is built for it yet.
+- **The plan is lesson 5 in `plan.md`, 23 steps:**
+  - *Module 1, testing, in three tiers (agreed):* unit tests (steps 1–8, run locally and in CI), integration tests against DynamoDB Local (9–10, **GitHub Actions only**, as a service container, so no Docker on my machines), end-to-end tests grown from the smoke test (11–12: the happy path of each route plus a real 404 and 409, then moved into `scripts/e2e-test.sh`).
+  - *Module 2, error handling (steps 13–22):* better error answers (code, `details` list, request id), better logs (request id, no PII), 503 for temporary DynamoDB failures, an explicit Lambda timeout, then deploy and check. I reviewed it on 2026-09-28 and said to keep it as it is; it still carries the "Proposed, not agreed yet" label, so confirm with me before step 13.
+  - *Step 23* finishes the lesson: README, notes, destroy.
+- **Decided on 2026-09-28:**
+  - Unit tests aim for more coverage where it makes sense, not 100%: `internal/api` high (22.5% today), the in-memory catalog decent, `cmd/`, `db` and `logging` left alone. Baseline: 14.9% overall.
+  - Unit tests check status codes and success bodies, and only lightly check error messages, because module 2 changes the error body.
+  - Jitter and backoff come from the AWS SDK's built-in retries; no retry loop of our own. **No circuit breaker**, and no optional practice one either: 06 only calls DynamoDB. Both stay in "Left out on purpose".
+  - DLQs, Destinations and alarms wait for phase 2 (nothing in 06 is async).
+- **Next step: the unit tests, starting at step 1.** Still to decide: who writes them. Either I direct (I name the cases, Claude writes, I review with the three questions in `notes/testing.md`), or I write them with Claude guiding, like the CI interlude.
+- **After lesson 5:** API keys ("Later in phase 1").
+- **Before starting:** `git status` and `git pull` on the other machine. Before any Terraform: `export AWS_PROFILE=developer` and `aws login --profile developer`.
 - Separately, before 06 I was revising the older tutorials in folder order (01, 02a and 02b done). That's paused, not finished.
