@@ -148,18 +148,23 @@ resource "aws_iam_role_policy" "apply_write" {
     "Version" : "2012-10-17",
     "Statement" : [
       {
-        # The four services the tutorials actually build with.
+        # The services the tutorials actually build with.
         #
         # Broad on purpose: a learning repo adds new resource types often, and a
         # narrower list would mean a failed apply every time. The limit that
         # matters is the one below.
+        #
+        # s3:* on "*" also reaches the tfstate bucket, but that bucket's own
+        # policy denies s3:DeleteBucket regardless of what this role is allowed
+        # - the two layers described in AGENTS.md.
         "Sid" : "ManageTutorialResources",
         "Effect" : "Allow",
         "Action" : [
           "lambda:*",
           "dynamodb:*",
           "apigateway:*",
-          "logs:*"
+          "logs:*",
+          "s3:*"
         ],
         "Resource" : "*"
       },
