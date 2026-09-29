@@ -270,13 +270,17 @@ No dedicated step: steps 2 and 3 already exercise `InsertProduct` and `UpdatePro
 
 ###### `internal/models` — 100%, reshaped into a table
 
-- [ ] **6. Validation as a table.** The course's lists of valid and invalid products, each case run with `t.Run`, Go's version of `subTest`.
+- [x] **6. Validation as a table.** `Validate()` is checked against six example products, in one test with a list of named cases: two good products, three each broken in one way (empty title, negative price, unknown category), and one broken in all four ways at once. Each case is named, so `go test -v` points straight at which product failed.
   *Check:* `go test -v` names each case. *New.*
 
 ###### Wrap-up
 
-- [ ] **8. Coverage report.** `go test -coverprofile=cover.out ./...`, then `go tool cover -html=cover.out` to see which lines no test reaches. Add `-coverpkg=./...` to also count code that other packages' tests run (the handler tests run the in-memory catalog). `cover.out` goes in `.gitignore`.
-  *Check:* the numbers match the aims above, and I know why each missing line is untested. *New.*
+- [ ] **8. Coverage report.** No new tests - a check that nothing got missed, and a way to actually see the gaps instead of just a percentage:
+  - `go test -coverprofile=cover.out -coverpkg=./... ./...`, from `golang/`. The `-coverpkg=./...` matters: without it, code that one package's tests run through another package (the handler tests run the in-memory catalog) doesn't get counted.
+  - `go tool cover -func=cover.out` - a per-function % as plain text.
+  - `go tool cover -html=cover.out -o cover.html`, then open `cover.html` in a browser: every source line, green if a test hit it, red if not.
+  - `cover.out` and `cover.html` go in `.gitignore` - generated files, never committed.
+  *Check:* every red line has a reason - left alone on purpose (like `cmd/*`, proven later by the end-to-end tests), or worth a test to add now. *New.*
 
 ##### Integration tests
 
