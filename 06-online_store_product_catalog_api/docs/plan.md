@@ -275,7 +275,7 @@ No dedicated step: steps 2 and 3 already exercise `InsertProduct` and `UpdatePro
 
 ###### Wrap-up
 
-- [ ] **8. Coverage report.** No new tests - a check that nothing got missed, and a way to actually see the gaps instead of just a percentage:
+- [x] **8. Coverage report.** No new tests - a check that nothing got missed, and a way to actually see the gaps instead of just a percentage:
   - `go test -coverprofile=cover.out -coverpkg=./... ./...`, from `golang/`. The `-coverpkg=./...` matters: without it, code that one package's tests run through another package (the handler tests run the in-memory catalog) doesn't get counted.
   - `go tool cover -func=cover.out` - a per-function % as plain text.
   - `go tool cover -html=cover.out -o cover.html`, then open `cover.html` in a browser: every source line, green if a test hit it, red if not.

@@ -191,11 +191,66 @@ AI can also:
 
 The rule: **a test suite I don't understand is a liability**, whoever wrote it. Check assertions against the business rules, keep the data realistic, and throw away tests that just repeat the implementation.
 
+## Deciding what to test, package by package
+
+Writing 06's unit tests wasn't "test everything" - each package in `golang/` landed in one of four buckets, and the rule for which was always the same question: does this code hold a decision or a rule (Unit), does it only make sense against a real AWS service (Integration), or is it pure wiring with no branches at all (Skip, proven later by End-to-end)?
+
+| Package | Bucket | Why |
+|---|---|---|
+| `internal/api` | Unit | Every handler makes real decisions: which status code, which error, what shape the response takes. |
+| `internal/models` | Unit | `Validate()` is nothing but rules - the whole point of the package. |
+| `internal/repository`, in-memory catalog | Unit (indirectly) | No tests of its own, but `internal/api`'s handler tests use it as their data, so it gets exercised as a side effect. |
+| `internal/repository`, DynamoDB code | Integration | The decision here is DynamoDB's, not mine: whether a condition expression or a GSI query is actually right. Only real DynamoDB, or DynamoDB Local, can answer that. |
+| `internal/db` | Skip | `NewClient` just builds an SDK client from config. Nothing in it to get wrong that a test would catch. |
+| `internal/logging` | Skip | Three lines, no branching: points `slog` at JSON-on-stdout. |
+| `cmd/*` | End-to-end | Thin entrypoints - build a handler, call `lambda.Start`. Proven once the whole thing is deployed and hit for real. |
+
+The one surprising case: the in-memory catalog looked almost untested by itself (5%). That's because `go test -cover`'s normal number only counts a package's *own* test files. Running with `-coverpkg=./...` showed the real figure - 88.9%-100% - because `internal/api`'s handler tests call straight through it. A low per-package number doesn't always mean untested; it can mean tested from somewhere else.
+
+## A plain-data test double: `brokenStore`
+
+Instead of a mock library, `internal/api`'s tests for the failure paths use one small struct:
+
+```go
+type brokenStore struct {
+	Err error
+}
+
+func (s brokenStore) GetProduct(ctx context.Context, id string) (models.Product, bool, error) {
+	return models.Product{}, false, s.Err
+}
+// every other method returns s.Err too
+```
+
+It implements the same `ProductStore` interface the real handlers use, but every method just hands back whatever `Err` it was given. Two different tests reuse it for two different failures, just by changing that one field:
+
+- `brokenStore{Err: errors.New("dial dynamodb: connection refused")}` - any unexpected failure - checks the handler answers 500 with the generic message, never the real error text.
+- `brokenStore{Err: repository.ErrProductExists}` - the one sentinel error the handler specifically knows about - checks it turns into 409, not 500.
+
+No closures, no mock library, no test-double framework - one struct, one field, reused.
+
+## Coverage as a gap-finder, not a score
+
+The percentage on its own told me almost nothing useful. What mattered was opening the actual report and asking, for every untested line: is this fine to leave, or a real gap?
+
+```bash
+go test -coverprofile=cover.out -coverpkg=./... ./...
+go tool cover -func=cover.out                   # per-function %, as text
+go tool cover -html=cover.out -o cover.html      # open in a browser: green/red per line
+```
+
+Running this on 06 after finishing the handler tests found two real gaps the plan itself had never spotted:
+
+- `Options`, the CORS preflight handler, had zero tests - not a missing branch, the whole function.
+- `Insert`'s 409-on-duplicate path had never been exercised, since ids are server-generated UUIDs and a real collision can't be forced by hand without a fake store.
+
+Both got small, targeted tests, not a hunt to raise a number. Everything else that stayed untested (the JSON-marshal-failure branch in `respond`, the "has a real ARN" branch in `callerARN`) got a written reason instead of a test - which is the actual point of this step: not 100%, an explanation for every gap.
+
 ## Where 06 is
 
 | Tier | Now | Next |
 |---|---|---|
-| Unit | validation (2 tests), response helpers, `Get` (200, 404, 400), category filter | `Insert`, `Update`, `Query`; CORS on every path; the 500 path; validation as a table; coverage report |
+| Unit | done: every `internal/api` handler path, including `Options` and `Insert`'s 409, the validation table, and the 500 path via `brokenStore` | — |
 | Integration | none | the repository against DynamoDB Local, in GitHub Actions only (a service container, so no Docker on my machines) |
 | End-to-end | the smoke test after every apply | grows into the end-to-end tests: the happy path of each route, plus a real 404 and 409 |
 

@@ -205,6 +205,24 @@ func TestInsertReturns400OnInvalidInputAndCatalogUnchanged(t *testing.T) {
 
 // ---------------------------------------------------------------------
 
+// Checks that POST returns 409 when the repository says the id already
+// exists. Ids are server-generated, so this is a real collision only if two
+// Lambdas somehow generate the same UUID - rare, but the handler still has to
+// answer it correctly.
+func TestInsertReturns409WhenIDAlreadyExists(t *testing.T) {
+	h := NewProductHandler(brokenStore{Err: repository.ErrProductExists})
+
+	body := `{"title":"Gaming Mouse","category":"Electronics","description":"RGB gaming mouse","price":49.99}`
+
+	resp, _ := h.Insert(context.Background(), postEvent(body))
+
+	if resp.StatusCode != 409 {
+		t.Errorf("StatusCode = %d, want 409", resp.StatusCode)
+	}
+}
+
+// ---------------------------------------------------------------------
+
 // Checks that PUT with the current version updates the product and returns
 // 200, with the version bumped by one.
 func TestUpdateReturns200WithVersionBumped(t *testing.T) {
