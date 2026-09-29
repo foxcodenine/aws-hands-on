@@ -230,6 +230,8 @@ So locally I only ever run the unit tests. Nothing needs Docker on my machines.
 
 ##### Unit tests
 
+Check coverage at any point with `go test ./... -race -cover`, run from `golang/`.
+
 The aim is more coverage where unit tests make sense, not 100% everywhere:
 
 | Package | Now | Aim |
@@ -242,26 +244,36 @@ The aim is more coverage where unit tests make sense, not 100% everywhere:
 
 The unit tests check status codes and the success bodies, and only lightly check error messages. Module 2 changes the error body's shape, so this way they won't need rewriting.
 
-- [ ] **1. Event helpers.** Small functions in the handler tests that build a request, the Go version of the course's event factory: `getEvent(id)`, `postEvent(body)`, `putEvent(id, body)`, `queryEvent(category)`.
+###### `internal/api` — high: every handler path
+
+- [x] **1. Event helpers.** Small functions in the handler tests that build a request, the Go version of the course's event factory: `getEvent(id)`, `postEvent(body)`, `putEvent(id, body)`, `queryEvent(category)`.
   *Check:* the existing `Get` tests use them and still pass. *New.*
 
-- [ ] **2. `Insert` tests.** 201 with a new id and `version` 1; 400 on the course's bad example, and the catalog is unchanged (the Go version of `assert_not_called`).
+- [x] **2. `Insert` tests.** 201 with a new id and `version` 1; 400 on the course's bad example, and the catalog is unchanged (the Go version of `assert_not_called`).
   *Check:* `go test ./...` passes.
 
-- [ ] **3. `Update` tests.** 200 with the version bumped; 404 for a missing product; 409 on a stale version; 400 without a version.
+- [x] **3. `Update` tests.** 200 with the version bumped; 404 for a missing product; 409 on a stale version; 400 without a version.
   *Check:* `go test ./...` passes.
 
-- [ ] **4. `Query` tests.** All products; one category; `[]` for an unknown category.
+- [x] **4. `Query` tests.** All products; one category; `[]` for an unknown category.
   *Check:* `go test ./...` passes.
 
-- [ ] **5. CORS on every answer.** One table-driven test: the CORS headers are on 200, 201, 400, 404 and 409, not only on success. A header missing on errors breaks a browser.
+- [x] **5. CORS on every answer.** One table-driven test: the CORS headers are on 200, 201, 400, 404 and 409, not only on success. A header missing on errors breaks a browser.
   *Check:* `go test ./...` passes. *New.*
+
+- [x] **7. The 500 path.** A small `brokenStore` whose methods all return an error. The handler must answer 500 with the generic message, never the real error. A plain struct, not a mock library.
+  *Check:* `go test ./...` passes. *New.*
+
+###### `internal/repository`, in-memory catalog — decent: the insert and update rules
+
+No dedicated step: steps 2 and 3 already exercise `InsertProduct` and `UpdateProduct` through the handler, since the handler tests use the in-memory catalog as their data.
+
+###### `internal/models` — 100%, reshaped into a table
 
 - [ ] **6. Validation as a table.** The course's lists of valid and invalid products, each case run with `t.Run`, Go's version of `subTest`.
   *Check:* `go test -v` names each case. *New.*
 
-- [ ] **7. The 500 path.** A small `brokenStore` whose methods all return an error. The handler must answer 500 with the generic message, never the real error. A plain struct, not a mock library.
-  *Check:* `go test ./...` passes. *New.*
+###### Wrap-up
 
 - [ ] **8. Coverage report.** `go test -coverprofile=cover.out ./...`, then `go tool cover -html=cover.out` to see which lines no test reaches. Add `-coverpkg=./...` to also count code that other packages' tests run (the handler tests run the in-memory catalog). `cover.out` goes in `.gitignore`.
   *Check:* the numbers match the aims above, and I know why each missing line is untested. *New.*

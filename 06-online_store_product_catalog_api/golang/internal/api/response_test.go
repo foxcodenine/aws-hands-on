@@ -21,6 +21,7 @@ func TestRespondSendsEmptyBodyForNil(t *testing.T) {
 	}
 }
 
+// Checks that reject() wraps the message in the course's {"error": "..."} shape.
 func TestRejectUsesTheErrorShape(t *testing.T) {
 	resp, _ := reject(404, "Product not found")
 
