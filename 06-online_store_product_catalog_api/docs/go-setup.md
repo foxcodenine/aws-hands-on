@@ -17,3 +17,8 @@ go mod tidy
 
 # Install uuid, for new product ids (same version as 05)
 go get github.com/google/uuid@v1.6.0
+
+# aws-sdk-go-v2/credentials was already an indirect dependency; the
+# integration tests import it directly, to give DynamoDB Local a placeholder
+# credentials provider. Mark it direct.
+go mod tidy

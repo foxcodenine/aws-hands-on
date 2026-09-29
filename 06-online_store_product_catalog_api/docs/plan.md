@@ -284,11 +284,18 @@ No dedicated step: steps 2 and 3 already exercise `InsertProduct` and `UpdatePro
 
 ##### Integration tests
 
-Only DynamoDB for now: it's the only service 06's code calls. The tests run the real `ProductRepository` against DynamoDB Local, a copy of DynamoDB that runs in Docker. In GitHub Actions only: GitHub starts it next to the job, so nothing is installed on my machines.
+Unit tests fake the database (the in-memory catalog), so they can never catch a mistake inside the real DynamoDB code - a typo in a condition expression like `attribute_not_exist(id)` instead of `attribute_not_exists(id)` would compile fine, and the unit tests would say nothing, because they never touch a real condition expression. Only something that actually speaks DynamoDB's API can catch that.
 
-The repository needs no changes: `NewProductRepository(client, tableName)` already takes the client from outside, so the tests just hand it one that points at DynamoDB Local.
+That's what these tests do: run the real `ProductRepository` - the actual AWS SDK calls - against **DynamoDB Local**, a copy of DynamoDB that runs in Docker. It runs in GitHub Actions only, as a **service container**: a second container GitHub starts next to the job, reachable at a fixed address, and thrown away when the job ends. Nothing installs on my machines, and no AWS account or credentials are involved - it's a local stand-in for the DynamoDB *API*, not the real service.
 
-- [ ] **9. The DynamoDB tests.** In a file behind a build tag (`//go:build integration`), so plain `go test ./...` skips them. Each test creates the table with the same key and `category-index` as `dynamodb.tf`, and deletes it afterwards. About ten tests:
+The repository needs no changes to make this possible: `NewProductRepository(client, tableName)` already takes its client from outside, so the tests just hand it a client that points at DynamoDB Local instead of AWS.
+
+- [ ] **9. The DynamoDB tests.** A new test file for the real `ProductRepository`:
+  - Its very first line is `//go:build integration` - nothing above it, a blank line below it, then `package repository` as normal. That exact position is what makes Go's tool treat it as an instruction, not a comment for people: "only compile this file if I'm told to include the `integration` tag."
+  - Without the tag - `go test ./...`, what runs locally and everywhere else in CI - Go skips the file completely, as if it doesn't exist.
+  - With the tag - `go test -tags integration ./...` - Go includes it, and its tests run.
+  - DynamoDB Local starts empty, so each test builds its own table first (same `id` key and `category-index` as `dynamodb.tf`), then deletes it when done, so one test's leftover data can't affect another.
+  - About ten tests:
 
   | Method | Test | What it proves |
   |---|---|---|
@@ -303,10 +310,10 @@ The repository needs no changes: `NewProductRepository(client, tableName)` alrea
   | | stale version → `ErrVersionConflict` | the version check |
   | | missing id → `ErrProductNotFound` | `attribute_exists(id)`, and 404 vs 409 |
 
-  *Check:* comes with step 10, since they only run in CI. *New.*
+  *Check:* comes with step 10 - the build tag means these can't run at all until CI passes `-tags integration`. *New.*
 
-- [ ] **10. Run them in GitHub Actions.** DynamoDB Local as a *service container* in the `test` job, and `go test -tags integration ./...` as one more step. They need no AWS access, so they run on any branch.
-  *Check:* the `test` job shows the integration step green; with a typo in a condition expression, it goes red. *New.*
+- [ ] **10. Run them in GitHub Actions.** Two additions to the `test` job's workflow file: DynamoDB Local as a *service container* - an extra container GitHub starts next to the job and throws away afterwards - and one more step, `go test -tags integration ./...`, the only place that tag ever gets passed. This step needs no AWS credentials at all, since DynamoDB Local doesn't check them, so it's safe to run on every push, not just on `main`.
+  *Check:* the `test` job shows the integration step green; breaking a condition expression on purpose (the same kind of typo mentioned above) turns it red - proof these tests would really catch that mistake. *New.*
 
 ##### End-to-end tests
 
