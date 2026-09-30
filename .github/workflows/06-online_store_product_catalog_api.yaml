@@ -158,29 +158,12 @@ jobs:
       run: ./seed-products.sh
       working-directory: 06-online_store_product_catalog_api/scripts
       
-    - name: Smoke test
-      working-directory: 06-online_store_product_catalog_api/terraform
+    - name: End-to-end tests
       run: |
-        URL=$(terraform output -raw api_url)
-        echo "Testing $URL"
-
-        # 1. The list answers 200. Retries cover the seconds API Gateway needs after a deploy.
-        curl --fail --silent --show-error --retry 5 --retry-delay 5 --retry-all-errors "$URL/products"
-        echo " -> smoke test 1 pass"
-
-        # 2. A seeded product answers 200, so the Lambda can read the table.
-        curl --fail --silent --show-error "$URL/products/prod_001"
-        echo " -> smoke test 2 pass"
-
-        # 3. A missing product answers 404, not 500.
-        status=$(curl --silent --output /dev/null --write-out "%{http_code}" "$URL/products/prod_999")
-        echo "prod_999 answered $status"
-
-        if [ "$status" -ne 404 ]; then
-          exit 1
-        fi
-
-        echo "smoke test 3 pass"
+        API_URL=$(terraform -chdir=terraform output -raw api_url)
+        echo "Testing $API_URL"
+        cd golang
+        API_URL="$API_URL" go test -tags e2e ./e2e/... -v
 
   destroy:
     runs-on: ubuntu-latest

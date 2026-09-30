@@ -251,7 +251,7 @@ Both got small, targeted tests, not a hunt to raise a number. Everything else th
 | Tier | Now | Next |
 |---|---|---|
 | Unit | done: every `internal/api` handler path, including `Options` and `Insert`'s 409, the validation table, and the 500 path via `brokenStore` | — |
-| Integration | none | the repository against DynamoDB Local, in GitHub Actions only (a service container, so no Docker on my machines) |
+| Integration | done: the real `ProductRepository` against DynamoDB Local, in GitHub Actions only (a service container, so no Docker on my machines) | — |
 | End-to-end | the smoke test after every apply | grows into the end-to-end tests: the happy path of each route, plus a real 404 and 409 |
 
 The plan for this is lesson 5 in [`plan.md`](../plan.md).

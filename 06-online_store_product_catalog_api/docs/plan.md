@@ -290,7 +290,7 @@ That's what these tests do: run the real `ProductRepository` - the actual AWS SD
 
 The repository needs no changes to make this possible: `NewProductRepository(client, tableName)` already takes its client from outside, so the tests just hand it a client that points at DynamoDB Local instead of AWS.
 
-- [ ] **9. The DynamoDB tests.** A new test file for the real `ProductRepository`:
+- [x] **9. The DynamoDB tests.** A new test file for the real `ProductRepository`:
   - Its very first line is `//go:build integration` - nothing above it, a blank line below it, then `package repository` as normal. That exact position is what makes Go's tool treat it as an instruction, not a comment for people: "only compile this file if I'm told to include the `integration` tag."
   - Without the tag - `go test ./...`, what runs locally and everywhere else in CI - Go skips the file completely, as if it doesn't exist.
   - With the tag - `go test -tags integration ./...` - Go includes it, and its tests run.
@@ -312,14 +312,14 @@ The repository needs no changes to make this possible: `NewProductRepository(cli
 
   *Check:* comes with step 10 - the build tag means these can't run at all until CI passes `-tags integration`. *New.*
 
-- [ ] **10. Run them in GitHub Actions.** Two additions to the `test` job's workflow file: DynamoDB Local as a *service container* - an extra container GitHub starts next to the job and throws away afterwards - and one more step, `go test -tags integration ./...`, the only place that tag ever gets passed. This step needs no AWS credentials at all, since DynamoDB Local doesn't check them, so it's safe to run on every push, not just on `main`.
+- [x] **10. Run them in GitHub Actions.** Two additions to the `test` job's workflow file: DynamoDB Local as a *service container* - an extra container GitHub starts next to the job and throws away afterwards - and one more step, `go test -tags integration ./...`, the only place that tag ever gets passed. This step needs no AWS credentials at all, since DynamoDB Local doesn't check them, so it's safe to run on every push, not just on `main`.
   *Check:* the `test` job shows the integration step green; breaking a condition expression on purpose (the same kind of typo mentioned above) turns it red - proof these tests would really catch that mistake. *New.*
 
 ##### End-to-end tests
 
-The smoke test from the interlude already calls the deployed API, so it grows into the end-to-end tests. Its three checks stay first, as the quick "is it up?" checks. Then the happy path of each route, plus two error checks worth doing for real.
+The smoke test from the interlude already calls the deployed API, so it grows into the end-to-end tests - but in Go, not bash. Chaining requests and pulling values out of a JSON response (the new product's id, its version) is exactly where bash gets unreadable fast, and Go already has `net/http` and `encoding/json` for that. This reuses the same idea as the integration tests: a build tag, `//go:build e2e`, so it's excluded from every other `go test ./...` run and only runs when asked for.
 
-- [ ] **11. From smoke test to end-to-end tests.** Rename the workflow step `Smoke test` → `End-to-end tests`, and add to it:
+- [ ] **11. The end-to-end test file.** A new package, `golang/e2e/e2e_test.go`, tagged `//go:build e2e`. It reads the deployed API's URL from `API_URL` - an environment variable, the same way the integration tests read `DYNAMODB_ENDPOINT` - and calls the real, deployed API over HTTP. Its three checks stay first, the same quick "is it up?" checks the smoke test already did, then the happy path of each route, plus two error checks worth doing for real:
 
   | Request | Expect | New? |
   |---|---|---|
@@ -334,16 +334,17 @@ The smoke test from the interlude already calls the deployed API, so it grows in
   | `OPTIONS /products` | 200, with the CORS headers | new |
 
   Everything else (validation errors, bad JSON, a missing version) stays in the unit tests, where it's fast. The test product stays in the table (there's no `DELETE` route), which is fine in dev: the table goes with every destroy.
-  *Check:* after the apply button, the step is green and its log shows each check passing. *New.*
+  *Check:* `API_URL=<dev URL> go test -tags e2e ./golang/e2e/...` passes, run by hand against the deployed dev API. *New.*
 
-- [ ] **12. Move them into a script.** At about ten requests, the bash is easier to read in `scripts/e2e-test.sh`, which the workflow runs. It can also be run by hand against dev.
-  *Check:* the apply job runs the script and stays green. *Seen in 05* (scripts in `scripts/`).
+- [ ] **12. Run it in GitHub Actions.** Rename the workflow step `Smoke test` → `End-to-end tests`, and replace its `curl` lines with `API_URL=$(terraform output -raw api_url) go test -tags e2e ./golang/e2e/...`. The same "give API Gateway a few seconds after a deploy" idea as the old `curl --retry` flags, but now it's the test's own retry logic instead of a curl option.
+  *Check:* after the apply button, the step is green and its log shows each check passing. *New.*
 
 Left out on purpose:
 - **SAM CLI:** built around SAM templates; 06 is Terraform.
 - **flake8/mypy:** the compiler, `go vet` and `gofmt` already cover them.
 - **`patch.dict(os.environ)`:** Go's `t.Setenv`, not needed, because the table name is passed into `NewProductRepository`.
 - **Integration tests against real AWS:** they'd need the apply role, which only works on `main`, and they can leave tables behind. The end-to-end tests already cover real AWS, including IAM.
+- **A bash script in `scripts/`:** the original plan for this tier - moved to a Go test package instead, once the bash version got hard to read.
 
 #### Module 2 — Error handling
 
