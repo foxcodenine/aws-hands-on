@@ -50,7 +50,7 @@ func (h *ProductHandler) Get(ctx context.Context, req events.APIGatewayProxyRequ
 	id := req.PathParameters["id"]
 
 	if id == "" {
-		return reject(http.StatusBadRequest, "Product ID required")
+		return reject(http.StatusBadRequest, codeBadRequest, "Product ID required")
 	}
 
 	// Step 2: look the product up. "Not found" (ok is false) and "the lookup
@@ -62,7 +62,7 @@ func (h *ProductHandler) Get(ctx context.Context, req events.APIGatewayProxyRequ
 	}
 
 	if !ok {
-		return reject(http.StatusNotFound, "Product not found")
+		return reject(http.StatusNotFound, codeNotFound, "Product not found")
 	}
 
 	return respond(http.StatusOK, product)
@@ -103,14 +103,14 @@ func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyR
 	err := json.Unmarshal([]byte(req.Body), &body)
 
 	if err != nil {
-		return reject(http.StatusBadRequest, "Invalid JSON")
+		return reject(http.StatusBadRequest, codeBadRequest, "Invalid JSON")
 	}
 
 	// Step 2: the client may not choose the id - the server does.
 	_, hasID := body["id"]
 
 	if hasID {
-		return reject(http.StatusBadRequest, "Product id is not allowed")
+		return reject(http.StatusBadRequest, codeBadRequest, "Product id is not allowed")
 	}
 
 	// Step 3: read the four fields we accept, and check the course's rules.
@@ -120,13 +120,13 @@ func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyR
 	err = json.Unmarshal([]byte(req.Body), &input)
 
 	if err != nil {
-		return reject(http.StatusBadRequest, "Invalid JSON")
+		return reject(http.StatusBadRequest, codeBadRequest, "Invalid JSON")
 	}
 
 	problems := input.Validate()
 
 	if len(problems) > 0 {
-		return reject(http.StatusBadRequest, "Validation failed: "+strings.Join(problems, ", "))
+		return reject(http.StatusBadRequest, codeValidationError, "Validation failed: "+strings.Join(problems, ", "))
 	}
 
 	// Step 4: build the product. The id and the audit fields come from the
@@ -152,7 +152,7 @@ func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyR
 	err = h.Repo.InsertProduct(ctx, product)
 
 	if errors.Is(err, repository.ErrProductExists) {
-		return reject(http.StatusConflict, "Product already exists")
+		return reject(http.StatusConflict, codeConflict, "Product already exists")
 	}
 
 	if err != nil {
@@ -186,7 +186,7 @@ func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyR
 	id := req.PathParameters["id"]
 
 	if id == "" {
-		return reject(http.StatusBadRequest, "Product ID required")
+		return reject(http.StatusBadRequest, codeBadRequest, "Product ID required")
 	}
 
 	// Step 2: read the four fields and check the course's rules - the same
@@ -195,19 +195,19 @@ func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyR
 	err := json.Unmarshal([]byte(req.Body), &input)
 
 	if err != nil {
-		return reject(http.StatusBadRequest, "Invalid JSON")
+		return reject(http.StatusBadRequest, codeBadRequest, "Invalid JSON")
 	}
 
 	problems := input.Validate()
 
 	if len(problems) > 0 {
-		return reject(http.StatusBadRequest, "Validation failed: "+strings.Join(problems, ", "))
+		return reject(http.StatusBadRequest, codeValidationError, "Validation failed: "+strings.Join(problems, ", "))
 	}
 
 	// Step 3: the version the client last read. Without it, the update can't
 	// tell whether someone else changed the product in the meantime.
 	if input.Version < 1 {
-		return reject(http.StatusBadRequest, "version is required: send the version you last read")
+		return reject(http.StatusBadRequest, codeBadRequest, "version is required: send the version you last read")
 	}
 
 	// Step 4: the new values, plus who changed it and when.
@@ -227,11 +227,11 @@ func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyR
 	updated, err := h.Repo.UpdateProduct(ctx, product)
 
 	if errors.Is(err, repository.ErrProductNotFound) {
-		return reject(http.StatusNotFound, "Product not found")
+		return reject(http.StatusNotFound, codeNotFound, "Product not found")
 	}
 
 	if errors.Is(err, repository.ErrVersionConflict) {
-		return reject(http.StatusConflict, "Product was modified by another user. Please refresh and try again.")
+		return reject(http.StatusConflict, codeConflict, "Product was modified by another user. Please refresh and try again.")
 	}
 
 	if err != nil {

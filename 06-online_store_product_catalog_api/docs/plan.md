@@ -319,7 +319,7 @@ The repository needs no changes to make this possible: `NewProductRepository(cli
 
 The smoke test from the interlude already calls the deployed API, so it grows into the end-to-end tests - but in Go, not bash. Chaining requests and pulling values out of a JSON response (the new product's id, its version) is exactly where bash gets unreadable fast, and Go already has `net/http` and `encoding/json` for that. This reuses the same idea as the integration tests: a build tag, `//go:build e2e`, so it's excluded from every other `go test ./...` run and only runs when asked for.
 
-- [ ] **11. The end-to-end test file.** A new package, `golang/e2e/e2e_test.go`, tagged `//go:build e2e`. It reads the deployed API's URL from `API_URL` - an environment variable, the same way the integration tests read `DYNAMODB_ENDPOINT` - and calls the real, deployed API over HTTP. Its three checks stay first, the same quick "is it up?" checks the smoke test already did, then the happy path of each route, plus two error checks worth doing for real:
+- [x] **11. The end-to-end test file.** A new package, `golang/e2e/e2e_test.go`, tagged `//go:build e2e`. It reads the deployed API's URL from `API_URL` - an environment variable, the same way the integration tests read `DYNAMODB_ENDPOINT` - and calls the real, deployed API over HTTP. Its three checks stay first, the same quick "is it up?" checks the smoke test already did, then the happy path of each route, plus two error checks worth doing for real:
 
   | Request | Expect | New? |
   |---|---|---|
@@ -336,7 +336,7 @@ The smoke test from the interlude already calls the deployed API, so it grows in
   Everything else (validation errors, bad JSON, a missing version) stays in the unit tests, where it's fast. The test product stays in the table (there's no `DELETE` route), which is fine in dev: the table goes with every destroy.
   *Check:* `API_URL=<dev URL> go test -tags e2e ./golang/e2e/...` passes, run by hand against the deployed dev API. *New.*
 
-- [ ] **12. Run it in GitHub Actions.** Rename the workflow step `Smoke test` → `End-to-end tests`, and replace its `curl` lines with `API_URL=$(terraform output -raw api_url) go test -tags e2e ./golang/e2e/...`. The same "give API Gateway a few seconds after a deploy" idea as the old `curl --retry` flags, but now it's the test's own retry logic instead of a curl option.
+- [x] **12. Run it in GitHub Actions.** Rename the workflow step `Smoke test` → `End-to-end tests`, and replace its `curl` lines with `API_URL=$(terraform output -raw api_url) go test -tags e2e ./golang/e2e/...`. The same "give API Gateway a few seconds after a deploy" idea as the old `curl --retry` flags, but now it's the test's own retry logic instead of a curl option.
   *Check:* after the apply button, the step is green and its log shows each check passing. *New.*
 
 Left out on purpose:
@@ -348,7 +348,7 @@ Left out on purpose:
 
 #### Module 2 — Error handling
 
-**Proposed, not agreed yet.**
+**Agreed, 2026-10-01** - scope checked against the course's own code and confirmed (see the note under "What waits for phase 2" below).
 
 **Where 06 starts from.** The course's first example (`sample_code/02-…/01-synchronous_error_handling.py`) has three parts, and 06 already has all three:
 
@@ -361,6 +361,8 @@ Left out on purpose:
 So this module doesn't start over. It makes the **answers** clearer and the **logs** more useful.
 
 **What waits for phase 2.** API Gateway calls every 06 Lambda and *waits* for the answer, so the caller always sees an error. DLQs and Destinations catch failures from calls nobody waits for (S3 events, SQS messages), and 06 has none of those yet.
+
+**Checked against the course's own scope (2026-10-01):** the course's sample code also builds a DLQ, Destinations, a retry policy manager, and a circuit breaker - these aren't things the course itself skips. 06 still leaves them out, on purpose: a DLQ and Destinations need an async trigger to catch anything, and every 06 Lambda is still called synchronously; a circuit breaker needs an optional dependency to degrade from, and 06 has exactly one, DynamoDB, which is essential for every request. Building any of them now would be code with nothing real to exercise it. Revisit in phase 2, once SQS/SNS/EventBridge and a real optional dependency (like the cache) exist.
 
 **Where each step comes from:**
 
@@ -375,7 +377,7 @@ So this module doesn't start over. It makes the **answers** clearer and the **lo
 
 Today an error answers `{"error": "Product not found"}`: a message only.
 
-- [ ] **13. An error code.** Every error answers `{"error": {"code": …, "message": …}}`. The code is for programs, the message for people. The codes: `bad_request`, `validation_error`, `not_found`, `conflict`, `internal_error`. `reject()` gets a `code` argument, `fail()` always uses `internal_error`, and each `reject` call in the handlers names its code.
+- [x] **13. An error code.** Every error answers `{"error": {"code": …, "message": …}}`. The code is for programs, the message for people. The codes: `bad_request`, `validation_error`, `not_found`, `conflict`, `internal_error`. `reject()` gets a `code` argument, `fail()` always uses `internal_error`, and each `reject` call in the handlers names its code.
   *Check:* `go test ./...` passes, after updating any test that reads the old `{"error": "…"}` shape. *New.*
 
 - [ ] **14. Validation problems as a list.** Today they're joined into one string (`"Validation failed: title: …, price: …"`), and a client has to cut it apart to find the broken field. Instead: `"details": ["title: …", "price: …"]`, with the message just `"Validation failed"`. A small helper next to `reject()` builds it.

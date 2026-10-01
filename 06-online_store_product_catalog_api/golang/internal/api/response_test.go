@@ -23,11 +23,11 @@ func TestRespondSendsEmptyBodyForNil(t *testing.T) {
 	}
 }
 
-// Checks that reject() wraps the message in the course's {"error": "..."} shape.
+// Checks that reject() wraps the code and message in {"error": {...}}.
 func TestRejectUsesTheErrorShape(t *testing.T) {
-	resp, _ := reject(404, "Product not found")
+	resp, _ := reject(404, codeNotFound, "Product not found")
 
-	want := `{"error":"Product not found"}`
+	want := `{"error":{"code":"not_found","message":"Product not found"}}`
 	if resp.Body != want {
 		t.Errorf("Body = %s, want %s", resp.Body, want)
 	}

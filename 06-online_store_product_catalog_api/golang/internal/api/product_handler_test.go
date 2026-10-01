@@ -445,7 +445,7 @@ func TestFailHidesTheRealErrorBehindA500(t *testing.T) {
 				t.Fatalf("StatusCode = %d, want 500", c.resp.StatusCode)
 			}
 
-			want := `{"error":"Internal server error"}`
+			want := `{"error":{"code":"internal_error","message":"Internal server error"}}`
 			if c.resp.Body != want {
 				t.Errorf("Body = %s, want %s", c.resp.Body, want)
 			}

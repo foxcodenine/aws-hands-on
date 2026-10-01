@@ -42,14 +42,31 @@ func respond(status int, body any) (events.APIGatewayProxyResponse, error) {
 
 // ---------------------------------------------------------------------
 
+// The error codes every response uses. code is for a program to check
+// (never changes wording); message next to it is for a person to read.
+const (
+	codeBadRequest      = "bad_request"
+	codeValidationError = "validation_error"
+	codeNotFound        = "not_found"
+	codeConflict        = "conflict"
+	codeInternalError   = "internal_error"
+)
+
+// ---------------------------------------------------------------------
+
 // reject is for 4xx: the caller sent something we won't accept. Nothing is
-// broken on our side, so it logs at WARN, and answers in the course's error
-// shape: {"error": "Product not found"}.
-func reject(status int, msg string) (events.APIGatewayProxyResponse, error) {
+// broken on our side, so it logs at WARN, and answers:
+// {"error": {"code": "not_found", "message": "Product not found"}}.
+func reject(status int, code, msg string) (events.APIGatewayProxyResponse, error) {
 
-	slog.Warn(msg, "status", status)
+	slog.Warn(msg, "status", status, "code", code)
 
-	return respond(status, map[string]string{"error": msg})
+	return respond(status, map[string]any{
+		"error": map[string]string{
+			"code":    code,
+			"message": msg,
+		},
+	})
 }
 
 // ---------------------------------------------------------------------
@@ -61,5 +78,10 @@ func fail(msg string, err error) (events.APIGatewayProxyResponse, error) {
 
 	slog.Error(msg, "err", err)
 
-	return respond(http.StatusInternalServerError, map[string]string{"error": "Internal server error"})
+	return respond(http.StatusInternalServerError, map[string]any{
+		"error": map[string]string{
+			"code":    codeInternalError,
+			"message": "Internal server error",
+		},
+	})
 }
