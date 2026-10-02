@@ -386,7 +386,7 @@ Today an error answers `{"error": "Product not found"}`: a message only.
 - [x] **15. The request id in every error.** Lambda gives each call an id; `lambdacontext.FromContext(ctx)` reads it (part of `aws-lambda-go`, so nothing to `go get`). `reject()` and `fail()` take `ctx` and add `"request_id"`, so a customer's complaint can be matched to my logs.
   *Check:* a unit test with a context from `lambdacontext.NewContext` gets that id back in the body. *New.*
 
-- [ ] **16. Look at them side by side.** One table test that sends a request for each error (400, 404, 409, 500) and prints each body with `t.Log`, so `go test -v` shows them all together.
+- [x] **16. Look at them side by side.** One table test that sends a request for each error (400, 404, 409, 500) and prints each body with `t.Log`, so `go test -v` shows them all together.
   *Check:* every error has the same shape, and none shows internal details (table names, AWS error text).
 
 ##### Better logs
@@ -404,12 +404,12 @@ A 500 says "something broke". A 503 says "busy right now, try again later", whic
 - [x] **19. The handler side.** A new sentinel `ErrUnavailable` in the repository. The handlers answer it with 503, code `service_unavailable`, "Service temporarily unavailable. Please try again later." Any other error stays 500.
   *Check:* two unit tests with a store that returns an error: `ErrUnavailable` → 503; any other error → 500. *New.*
 
-- [ ] **20. The repository side.** When DynamoDB is still throttling after the SDK's own retries (`ProvisionedThroughputExceededException`, `ThrottlingException`, `RequestLimitExceeded`), the repository returns `ErrUnavailable`. No retry loop of my own: the SDK already retries, with backoff and jitter.
+- [x] **20. The repository side.** When DynamoDB is still throttling after the SDK's own retries (`ProvisionedThroughputExceededException`, `ThrottlingException`, `RequestLimitExceeded`), the repository returns `ErrUnavailable`. No retry loop of my own: the SDK already retries, with backoff and jitter.
   *Check:* the code reads clearly; throttling can't be triggered on purpose in DynamoDB Local or in a small dev table, so this one is checked by reading. *New.*
 
 ##### Timeout and deploy
 
-- [ ] **21. An explicit Lambda timeout.** Every function has Lambda's 3-second default today. A slow DynamoDB plus the SDK's retries can run past it; Lambda is stopped, and API Gateway answers with its own error, not mine. Set `timeout = 10` on `aws_lambda_function`, under API Gateway's 29-second limit.
+- [x] **21. An explicit Lambda timeout.** Every function has Lambda's 3-second default today. A slow DynamoDB plus the SDK's retries can run past it; Lambda is stopped, and API Gateway answers with its own error, not mine. Set `timeout = 10` on `aws_lambda_function`, under API Gateway's 29-second limit.
   *Check:* `terraform plan` shows the 5 functions updated in place, with only `timeout` changing.
 
 - [ ] **22. Deploy and check it for real.** Push, then the apply button.

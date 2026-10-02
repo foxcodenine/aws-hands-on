@@ -44,6 +44,10 @@ resource "aws_lambda_function" "functions" {
   # it gets the write role; otherwise it gets the read role.
   role = contains(local.writers, each.key) ? aws_iam_role.lambda_writer.arn : aws_iam_role.lambda.arn
 
+  # Lambda's default is 3 seconds; the SDK's retries need more room. Stays under
+  # API Gateway's 29-second limit.
+  timeout = 10
+
   # custom runtime for compiled Go: Lambda runs the file called "bootstrap"
   runtime = "provided.al2023"
   handler = "bootstrap"
