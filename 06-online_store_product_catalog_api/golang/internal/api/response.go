@@ -1,8 +1,10 @@
 package api
 
 import (
+	"06-online_store_product_catalog_api/internal/repository"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -47,11 +49,12 @@ func respond(status int, body any) (events.APIGatewayProxyResponse, error) {
 // The error codes every response uses. code is for a program to check
 // (never changes wording); message next to it is for a person to read.
 const (
-	codeBadRequest      = "bad_request"
-	codeValidationError = "validation_error"
-	codeNotFound        = "not_found"
-	codeConflict        = "conflict"
-	codeInternalError   = "internal_error"
+	codeBadRequest         = "bad_request"
+	codeValidationError    = "validation_error"
+	codeNotFound           = "not_found"
+	codeConflict           = "conflict"
+	codeInternalError      = "internal_error"
+	codeServiceUnavailable = "service_unavailable"
 )
 
 // ---------------------------------------------------------------------
@@ -118,14 +121,24 @@ func rejectValidation(ctx context.Context, problems []string) (events.APIGateway
 
 // ---------------------------------------------------------------------
 
-// fail is for 500: something on our side broke. The real error goes to
-// CloudWatch; the caller only gets a plain message, so internal details (table
-// names, AWS error text) never leak into a response.
+// fail is for errors on our side: 503 when DynamoDB is only busy, 500 when
+// something broke. The real error goes to CloudWatch; the caller only gets a
+// plain message, so internal details (table names, AWS error text) never leak
+// into a response.
 //
 // The log line answers: which request (request_id), doing what (op), to which
 // product (id, "" when the call isn't about one product), and what went wrong
 // (err).
 func fail(ctx context.Context, op, id string, err error) (events.APIGatewayProxyResponse, error) {
+
+	// Busy clears up on its own: 503 "try again later", and only a WARN, so
+	// ERROR stays for things that are really broken.
+	if errors.Is(err, repository.ErrUnavailable) {
+
+		slog.Warn(op+" unavailable", "op", op, "id", id, "err", err, "request_id", requestID(ctx))
+
+		return respond(http.StatusServiceUnavailable, map[string]any{"error": errorBody(ctx, codeServiceUnavailable, "Service temporarily unavailable. Please try again later.")})
+	}
 
 	slog.Error(op+" failed", "op", op, "id", id, "err", err, "request_id", requestID(ctx))
 

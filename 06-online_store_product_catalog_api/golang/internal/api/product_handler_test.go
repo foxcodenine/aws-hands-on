@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -527,6 +528,49 @@ func TestFailHidesTheRealErrorBehindA500(t *testing.T) {
 
 // ---------------------------------------------------------------------
 
+// Checks that when DynamoDB is only busy, every handler answers 503 "try again
+// later" instead of 500 - and still hides the real error. The store wraps
+// ErrUnavailable around AWS's own text, the way the repository will, so this
+// also checks errors.Is finds it inside.
+func TestFailReturns503WhenUnavailable(t *testing.T) {
+	awsErr := fmt.Errorf("%w: ThrottlingException: table products-dev", repository.ErrUnavailable)
+	h := NewProductHandler(brokenStore{Err: awsErr})
+
+	insertBody := `{"title":"Gaming Mouse","category":"Electronics","description":"RGB gaming mouse","price":49.99}`
+	updateBody := `{"title":"Wireless Headphones","category":"Electronics","description":"Over-ear headphones with active noise cancellation","price":179.99,"version":1}`
+
+	getResp, _ := h.Get(context.Background(), getEvent("prod_001"))
+	queryResp, _ := h.Query(context.Background(), queryEvent(""))
+	insertResp, _ := h.Insert(context.Background(), postEvent(insertBody))
+	updateResp, _ := h.Update(context.Background(), putEvent("prod_001", updateBody))
+
+	cases := []struct {
+		name string
+		resp events.APIGatewayProxyResponse
+	}{
+		{"Get", getResp},
+		{"Query", queryResp},
+		{"Insert", insertResp},
+		{"Update", updateResp},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+
+			if c.resp.StatusCode != 503 {
+				t.Fatalf("StatusCode = %d, want 503", c.resp.StatusCode)
+			}
+
+			want := `{"error":{"code":"service_unavailable","message":"Service temporarily unavailable. Please try again later."}}`
+			if c.resp.Body != want {
+				t.Errorf("Body = %s, want %s", c.resp.Body, want)
+			}
+		})
+	}
+}
+
+// ---------------------------------------------------------------------
+
 // Checks that every kind of error answers in the same shape - code, message,
 // request id - so a client parses one shape, not five. Each body is printed
 // with t.Log, so `go test -v -run TestErrorsShareOneShape ./internal/api/`
@@ -556,6 +600,9 @@ func TestErrorsShareOneShape(t *testing.T) {
 
 	internal, _ := broken.Get(ctx, getEvent("prod_001"))
 
+	busy := NewProductHandler(brokenStore{Err: repository.ErrUnavailable})
+	unavailable, _ := busy.Get(ctx, getEvent("prod_001"))
+
 	cases := []struct {
 		name     string
 		resp     events.APIGatewayProxyResponse
@@ -567,6 +614,7 @@ func TestErrorsShareOneShape(t *testing.T) {
 		{"404 not found", notFound, 404, codeNotFound},
 		{"409 conflict", conflict, 409, codeConflict},
 		{"500 internal", internal, 500, codeInternalError},
+		{"503 unavailable", unavailable, 503, codeServiceUnavailable},
 	}
 
 	for _, c := range cases {

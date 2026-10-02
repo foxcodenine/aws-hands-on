@@ -401,7 +401,7 @@ Today an error answers `{"error": "Product not found"}`: a message only.
 
 A 500 says "something broke". A 503 says "busy right now, try again later", which is the truth when DynamoDB is throttling us.
 
-- [ ] **19. The handler side.** A new sentinel `ErrUnavailable` in the repository. The handlers answer it with 503, code `service_unavailable`, "Service temporarily unavailable. Please try again later." Any other error stays 500.
+- [x] **19. The handler side.** A new sentinel `ErrUnavailable` in the repository. The handlers answer it with 503, code `service_unavailable`, "Service temporarily unavailable. Please try again later." Any other error stays 500.
   *Check:* two unit tests with a store that returns an error: `ErrUnavailable` → 503; any other error → 500. *New.*
 
 - [ ] **20. The repository side.** When DynamoDB is still throttling after the SDK's own retries (`ProvisionedThroughputExceededException`, `ThrottlingException`, `RequestLimitExceeded`), the repository returns `ErrUnavailable`. No retry loop of my own: the SDK already retries, with backoff and jitter.

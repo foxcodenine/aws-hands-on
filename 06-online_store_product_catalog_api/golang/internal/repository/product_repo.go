@@ -27,6 +27,11 @@ var ErrProductNotFound = errors.New("product not found")
 // read it. The handler turns it into 409 Conflict.
 var ErrVersionConflict = errors.New("product was modified by another user")
 
+// ErrUnavailable means DynamoDB is busy (throttling us) even after the SDK's
+// own retries. It clears up on its own, so the handler turns it into 503
+// Service Unavailable - "try again later" - instead of 500.
+var ErrUnavailable = errors.New("service temporarily unavailable")
+
 // ProductRepository reads the catalog from the Products table - the Go version
 // of the course's products_db.py.
 type ProductRepository struct {
