@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -126,7 +125,7 @@ func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyR
 	problems := input.Validate()
 
 	if len(problems) > 0 {
-		return reject(http.StatusBadRequest, codeValidationError, "Validation failed: "+strings.Join(problems, ", "))
+		return rejectValidation(problems)
 	}
 
 	// Step 4: build the product. The id and the audit fields come from the
@@ -201,7 +200,7 @@ func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyR
 	problems := input.Validate()
 
 	if len(problems) > 0 {
-		return reject(http.StatusBadRequest, codeValidationError, "Validation failed: "+strings.Join(problems, ", "))
+		return rejectValidation(problems)
 	}
 
 	// Step 3: the version the client last read. Without it, the update can't

@@ -207,6 +207,41 @@ func TestInsertReturns400OnInvalidInputAndCatalogUnchanged(t *testing.T) {
 
 // ---------------------------------------------------------------------
 
+// Checks that POST's validation failure answers 400, code validation_error,
+// and one details entry per broken field - not one message squashed together.
+func TestInsertReturns400WithValidationDetails(t *testing.T) {
+	h := newHandler()
+
+	body := `{"title":"","category":"InvalidCategory","price":-10}`
+
+	resp, _ := h.Insert(context.Background(), postEvent(body))
+
+	if resp.StatusCode != 400 {
+		t.Fatalf("StatusCode = %d, want 400", resp.StatusCode)
+	}
+
+	var parsed struct {
+		Error struct {
+			Code    string   `json:"code"`
+			Message string   `json:"message"`
+			Details []string `json:"details"`
+		} `json:"error"`
+	}
+
+	if err := json.Unmarshal([]byte(resp.Body), &parsed); err != nil {
+		t.Fatalf("body is not the error shape: %v", err)
+	}
+
+	if parsed.Error.Code != "validation_error" {
+		t.Errorf("Code = %q, want %q", parsed.Error.Code, "validation_error")
+	}
+	if len(parsed.Error.Details) != 4 {
+		t.Errorf("got %d details, want 4: %v", len(parsed.Error.Details), parsed.Error.Details)
+	}
+}
+
+// ---------------------------------------------------------------------
+
 // Checks that POST returns 409 when the repository says the id already
 // exists. Ids are server-generated, so this is a real collision only if two
 // Lambdas somehow generate the same UUID - rare, but the handler still has to

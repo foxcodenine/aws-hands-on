@@ -71,6 +71,24 @@ func reject(status int, code, msg string) (events.APIGatewayProxyResponse, error
 
 // ---------------------------------------------------------------------
 
+// rejectValidation is reject's cousin for a failed Validate(): the message
+// stays short and fixed, and the broken fields go in details, one entry each,
+// instead of being joined into one string a client would have to cut apart.
+func rejectValidation(problems []string) (events.APIGatewayProxyResponse, error) {
+
+	slog.Warn("Validation failed", "status", http.StatusBadRequest, "code", codeValidationError, "problems", problems)
+
+	return respond(http.StatusBadRequest, map[string]any{
+		"error": map[string]any{
+			"code":    codeValidationError,
+			"message": "Validation failed",
+			"details": problems,
+		},
+	})
+}
+
+// ---------------------------------------------------------------------
+
 // fail is for 500: something on our side broke. The real error goes to
 // CloudWatch; the caller only gets a plain message, so internal details (table
 // names, AWS error text) never leak into a response.
