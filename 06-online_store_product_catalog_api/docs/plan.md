@@ -383,7 +383,7 @@ Today an error answers `{"error": "Product not found"}`: a message only.
 - [x] **14. Validation problems as a list.** Today they're joined into one string (`"Validation failed: title: …, price: …"`), and a client has to cut it apart to find the broken field. Instead: `"details": ["title: …", "price: …"]`, with the message just `"Validation failed"`. A small helper next to `reject()` builds it.
   *Check:* a unit test: the course's bad example answers 400, code `validation_error`, and four entries in `details`. *New.*
 
-- [ ] **15. The request id in every error.** Lambda gives each call an id; `lambdacontext.FromContext(ctx)` reads it (part of `aws-lambda-go`, so nothing to `go get`). `reject()` and `fail()` take `ctx` and add `"request_id"`, so a customer's complaint can be matched to my logs.
+- [x] **15. The request id in every error.** Lambda gives each call an id; `lambdacontext.FromContext(ctx)` reads it (part of `aws-lambda-go`, so nothing to `go get`). `reject()` and `fail()` take `ctx` and add `"request_id"`, so a customer's complaint can be matched to my logs.
   *Check:* a unit test with a context from `lambdacontext.NewContext` gets that id back in the body. *New.*
 
 - [ ] **16. Look at them side by side.** One table test that sends a request for each error (400, 404, 409, 500) and prints each body with `t.Log`, so `go test -v` shows them all together.

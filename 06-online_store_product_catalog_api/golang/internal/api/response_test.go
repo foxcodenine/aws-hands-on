@@ -2,7 +2,10 @@
 
 package api
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // Without this header a browser refuses to hand the response to the page's
 // JavaScript, even though the request itself succeeded.
@@ -25,7 +28,7 @@ func TestRespondSendsEmptyBodyForNil(t *testing.T) {
 
 // Checks that reject() wraps the code and message in {"error": {...}}.
 func TestRejectUsesTheErrorShape(t *testing.T) {
-	resp, _ := reject(404, codeNotFound, "Product not found")
+	resp, _ := reject(context.Background(), 404, codeNotFound, "Product not found")
 
 	want := `{"error":{"code":"not_found","message":"Product not found"}}`
 	if resp.Body != want {

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/aws/aws-lambda-go/events"
+	"github.com/aws/aws-lambda-go/lambdacontext"
 )
 
 // ---------------------------------------------------------------------
@@ -138,6 +139,39 @@ func TestGetReturns404WhenProductMissing(t *testing.T) {
 
 // ---------------------------------------------------------------------
 
+// Checks that an error answer carries Lambda's request id, so a customer can
+// quote it and I can find that call in CloudWatch.
+func TestGetErrorIncludesRequestID(t *testing.T) {
+	// Arrange: a context holding a request id, the way the Lambda runtime
+	// hands one to the handler. context.Background() alone has none.
+	h := newHandler()
+	ctx := lambdacontext.NewContext(context.Background(), &lambdacontext.LambdaContext{
+		AwsRequestID: "test-request-123",
+	})
+
+	// Act: a missing product, so the answer is an error.
+	resp, _ := h.Get(ctx, getEvent("prod_999"))
+
+	// Assert: the same id comes back in the error body.
+	var parsed struct {
+		Error struct {
+			RequestID string `json:"request_id"`
+		} `json:"error"`
+	}
+
+	err := json.Unmarshal([]byte(resp.Body), &parsed)
+
+	if err != nil {
+		t.Fatalf("body is not the error shape: %v", err)
+	}
+
+	if parsed.Error.RequestID != "test-request-123" {
+		t.Errorf("request_id = %q, want %q", parsed.Error.RequestID, "test-request-123")
+	}
+}
+
+// ---------------------------------------------------------------------
+
 // Checks that GET with no id in the path returns 400. This is also what a
 // misconfigured route looks like, since PathParameters["id"] would be missing
 // the same way.
@@ -228,7 +262,9 @@ func TestInsertReturns400WithValidationDetails(t *testing.T) {
 		} `json:"error"`
 	}
 
-	if err := json.Unmarshal([]byte(resp.Body), &parsed); err != nil {
+	err := json.Unmarshal([]byte(resp.Body), &parsed)
+
+	if err != nil {
 		t.Fatalf("body is not the error shape: %v", err)
 	}
 

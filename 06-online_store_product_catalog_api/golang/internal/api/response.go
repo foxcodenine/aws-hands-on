@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 
 	"github.com/aws/aws-lambda-go/events"
+	"github.com/aws/aws-lambda-go/lambdacontext"
 )
 
 // respond is the Go version of the course's create_response: a status code,
@@ -54,19 +56,49 @@ const (
 
 // ---------------------------------------------------------------------
 
+// requestID is the id Lambda gives this call - the same id CloudWatch shows on
+// the call's START, END and REPORT lines. Outside Lambda (in the tests) there
+// is none, so it returns "".
+func requestID(ctx context.Context) string {
+	lc, ok := lambdacontext.FromContext(ctx)
+
+	if !ok {
+		return ""
+	}
+
+	return lc.AwsRequestID
+}
+
+// ---------------------------------------------------------------------
+
+// errorBody is the "error" object every error answer shares: the code, the
+// message, and the request id, so a customer can quote it and I can find the
+// call in CloudWatch. Without an id, request_id is left out, not made up.
+func errorBody(ctx context.Context, code, msg string) map[string]any {
+	body := map[string]any{
+		"code":    code,
+		"message": msg,
+	}
+
+	id := requestID(ctx)
+
+	if id != "" {
+		body["request_id"] = id
+	}
+
+	return body
+}
+
+// ---------------------------------------------------------------------
+
 // reject is for 4xx: the caller sent something we won't accept. Nothing is
 // broken on our side, so it logs at WARN, and answers:
-// {"error": {"code": "not_found", "message": "Product not found"}}.
-func reject(status int, code, msg string) (events.APIGatewayProxyResponse, error) {
+// {"error": {"code": "not_found", "message": "Product not found", "request_id": "..."}}.
+func reject(ctx context.Context, status int, code, msg string) (events.APIGatewayProxyResponse, error) {
 
 	slog.Warn(msg, "status", status, "code", code)
 
-	return respond(status, map[string]any{
-		"error": map[string]string{
-			"code":    code,
-			"message": msg,
-		},
-	})
+	return respond(status, map[string]any{"error": errorBody(ctx, code, msg)})
 }
 
 // ---------------------------------------------------------------------
@@ -74,17 +106,14 @@ func reject(status int, code, msg string) (events.APIGatewayProxyResponse, error
 // rejectValidation is reject's cousin for a failed Validate(): the message
 // stays short and fixed, and the broken fields go in details, one entry each,
 // instead of being joined into one string a client would have to cut apart.
-func rejectValidation(problems []string) (events.APIGatewayProxyResponse, error) {
+func rejectValidation(ctx context.Context, problems []string) (events.APIGatewayProxyResponse, error) {
 
 	slog.Warn("Validation failed", "status", http.StatusBadRequest, "code", codeValidationError, "problems", problems)
 
-	return respond(http.StatusBadRequest, map[string]any{
-		"error": map[string]any{
-			"code":    codeValidationError,
-			"message": "Validation failed",
-			"details": problems,
-		},
-	})
+	body := errorBody(ctx, codeValidationError, "Validation failed")
+	body["details"] = problems
+
+	return respond(http.StatusBadRequest, map[string]any{"error": body})
 }
 
 // ---------------------------------------------------------------------
@@ -92,14 +121,9 @@ func rejectValidation(problems []string) (events.APIGatewayProxyResponse, error)
 // fail is for 500: something on our side broke. The real error goes to
 // CloudWatch; the caller only gets a plain message, so internal details (table
 // names, AWS error text) never leak into a response.
-func fail(msg string, err error) (events.APIGatewayProxyResponse, error) {
+func fail(ctx context.Context, msg string, err error) (events.APIGatewayProxyResponse, error) {
 
 	slog.Error(msg, "err", err)
 
-	return respond(http.StatusInternalServerError, map[string]any{
-		"error": map[string]string{
-			"code":    codeInternalError,
-			"message": "Internal server error",
-		},
-	})
+	return respond(http.StatusInternalServerError, map[string]any{"error": errorBody(ctx, codeInternalError, "Internal server error")})
 }
