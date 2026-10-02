@@ -22,3 +22,8 @@ go get github.com/google/uuid@v1.6.0
 # integration tests import it directly, to give DynamoDB Local a placeholder
 # credentials provider. Mark it direct.
 go mod tidy
+
+# smithy-go was already an indirect dependency (the AWS SDK uses it); the
+# repository imports it directly, to read an AWS error's code and spot
+# DynamoDB throttling. Mark it direct.
+go mod tidy

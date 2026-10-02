@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/smithy-go"
 )
 
 // The GSI that lets products be queried by category without a scan.
@@ -62,6 +63,10 @@ func (r *ProductRepository) GetProduct(ctx context.Context, id string) (models.P
 
 	out, err := r.client.GetItem(ctx, input)
 
+	if isThrottled(err) {
+		return models.Product{}, false, fmt.Errorf("%w: get product %s: %v", ErrUnavailable, id, err)
+	}
+
 	if err != nil {
 		return models.Product{}, false, fmt.Errorf("get product %s: %w", id, err)
 	}
@@ -97,6 +102,10 @@ func (r *ProductRepository) GetAllProducts(ctx context.Context) ([]models.Produc
 
 	out, err := r.client.Scan(ctx, input)
 
+	if isThrottled(err) {
+		return nil, fmt.Errorf("%w: scan products: %v", ErrUnavailable, err)
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("scan products: %w", err)
 	}
@@ -124,6 +133,10 @@ func (r *ProductRepository) GetProductsByCategory(ctx context.Context, category 
 	}
 
 	out, err := r.client.Query(ctx, input)
+
+	if isThrottled(err) {
+		return nil, fmt.Errorf("%w: query products in %s: %v", ErrUnavailable, category, err)
+	}
 
 	if err != nil {
 		return nil, fmt.Errorf("query products in %s: %w", category, err)
@@ -164,6 +177,10 @@ func (r *ProductRepository) InsertProduct(ctx context.Context, product models.Pr
 
 	if errors.As(err, &conditionFailed) {
 		return ErrProductExists
+	}
+
+	if isThrottled(err) {
+		return fmt.Errorf("%w: insert product %s: %v", ErrUnavailable, product.ID, err)
 	}
 
 	if err != nil {
@@ -233,6 +250,10 @@ func (r *ProductRepository) UpdateProduct(ctx context.Context, product models.Pr
 		return models.Product{}, ErrVersionConflict
 	}
 
+	if isThrottled(err) {
+		return models.Product{}, fmt.Errorf("%w: update product %s: %v", ErrUnavailable, product.ID, err)
+	}
+
 	if err != nil {
 		return models.Product{}, fmt.Errorf("update product %s: %w", product.ID, err)
 	}
@@ -267,4 +288,32 @@ func toProducts(items []map[string]types.AttributeValue) ([]models.Product, erro
 	}
 
 	return products, nil
+}
+
+// ---------------------------------------------------------------------
+
+// isThrottled says whether err means DynamoDB is busy. By the time an error
+// gets here, the SDK has already retried it a few times (with backoff and
+// jitter), so there is no retry here - just a label, so the handler can
+// answer 503 "try again later" instead of 500.
+func isThrottled(err error) bool {
+
+	// Step 1: find the AWS error. The SDK wraps it in layers, and only the
+	// innermost has the code. errors.As opens them one by one and stops at the
+	// first with an ErrorCode() method, which every AWS error has. None found
+	// means not an AWS error (or nil), so not throttling.
+	var apiErr smithy.APIError
+
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+
+	// Step 2: check the code. An interface, not one exact type like
+	// ConditionalCheckFailedException, because two of these codes have no Go type.
+	switch apiErr.ErrorCode() {
+	case "ProvisionedThroughputExceededException", "ThrottlingException", "RequestLimitExceeded":
+		return true
+	}
+
+	return false
 }
