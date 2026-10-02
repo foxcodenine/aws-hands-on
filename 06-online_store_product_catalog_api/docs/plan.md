@@ -394,7 +394,7 @@ Today an error answers `{"error": "Product not found"}`: a message only.
 - [x] **17. The request id on every log line.** The WARN lines from `reject()` and the ERROR lines from `fail()` carry `request_id`: the same one the caller got back.
   *Check:* `go test -v` shows `request_id=…` on the log lines. (Tests print plain text; the Lambdas print JSON, because `logging.Setup()` only runs in `main`.) *New.*
 
-- [ ] **18. Log enough to debug, and nothing personal.** `fail()` lines also name the operation and the product id (`"op": "update_product", "id": "prod_001"`). A quick read of every log call: no request bodies, and nothing personal. (`callerARN` stays out of the logs.)
+- [x] **18. Log enough to debug, and nothing personal.** `fail()` lines also name the operation and the product id (`"op": "update_product", "id": "prod_001"`). A quick read of every log call: no request bodies, and nothing personal. (`callerARN` stays out of the logs.)
   *Check:* each ERROR line answers "which request, doing what, to which product, and what went wrong". *New.*
 
 ##### 503 for temporary failures

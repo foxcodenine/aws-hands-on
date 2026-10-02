@@ -57,7 +57,7 @@ func (h *ProductHandler) Get(ctx context.Context, req events.APIGatewayProxyRequ
 	product, ok, err := h.Repo.GetProduct(ctx, id)
 
 	if err != nil {
-		return fail(ctx, "failed to get product", err)
+		return fail(ctx, "get_product", id, err)
 	}
 
 	if !ok {
@@ -86,7 +86,7 @@ func (h *ProductHandler) Query(ctx context.Context, req events.APIGatewayProxyRe
 	}
 
 	if err != nil {
-		return fail(ctx, "failed to list products", err)
+		return fail(ctx, "query_products", "", err)
 	}
 
 	return respond(http.StatusOK, products)
@@ -155,7 +155,7 @@ func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyR
 	}
 
 	if err != nil {
-		return fail(ctx, "failed to insert product", err)
+		return fail(ctx, "insert_product", product.ID, err)
 	}
 
 	// 201 Created, not 200: a new product exists now.
@@ -234,7 +234,7 @@ func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyR
 	}
 
 	if err != nil {
-		return fail(ctx, "failed to update product", err)
+		return fail(ctx, "update_product", id, err)
 	}
 
 	return respond(http.StatusOK, updated)

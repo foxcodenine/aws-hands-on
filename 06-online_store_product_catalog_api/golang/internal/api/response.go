@@ -121,9 +121,13 @@ func rejectValidation(ctx context.Context, problems []string) (events.APIGateway
 // fail is for 500: something on our side broke. The real error goes to
 // CloudWatch; the caller only gets a plain message, so internal details (table
 // names, AWS error text) never leak into a response.
-func fail(ctx context.Context, msg string, err error) (events.APIGatewayProxyResponse, error) {
+//
+// The log line answers: which request (request_id), doing what (op), to which
+// product (id, "" when the call isn't about one product), and what went wrong
+// (err).
+func fail(ctx context.Context, op, id string, err error) (events.APIGatewayProxyResponse, error) {
 
-	slog.Error(msg, "err", err, "request_id", requestID(ctx))
+	slog.Error(op+" failed", "op", op, "id", id, "err", err, "request_id", requestID(ctx))
 
 	return respond(http.StatusInternalServerError, map[string]any{"error": errorBody(ctx, codeInternalError, "Internal server error")})
 }
