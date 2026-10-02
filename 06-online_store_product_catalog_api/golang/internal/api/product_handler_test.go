@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -519,6 +520,91 @@ func TestFailHidesTheRealErrorBehindA500(t *testing.T) {
 			want := `{"error":{"code":"internal_error","message":"Internal server error"}}`
 			if c.resp.Body != want {
 				t.Errorf("Body = %s, want %s", c.resp.Body, want)
+			}
+		})
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// Checks that every kind of error answers in the same shape - code, message,
+// request id - so a client parses one shape, not five. Each body is printed
+// with t.Log, so `go test -v -run TestErrorsShareOneShape ./internal/api/`
+// shows them side by side to compare by eye.
+func TestErrorsShareOneShape(t *testing.T) {
+	ctx := lambdacontext.NewContext(context.Background(), &lambdacontext.LambdaContext{
+		AwsRequestID: "test-request-123",
+	})
+
+	// What a real AWS error might say. It must stay in the logs and never
+	// reach the customer.
+	internalText := "ResourceNotFoundException: table products-dev not found"
+
+	h := newHandler()
+	broken := NewProductHandler(brokenStore{Err: errors.New(internalText)})
+
+	updateBody := `{"title":"Wireless Headphones","category":"Electronics","description":"Over-ear headphones with active noise cancellation","price":179.99,"version":1}`
+
+	// Make every request first; the table below only reads the answers.
+	badJSON, _ := h.Insert(ctx, postEvent(`{not json`))
+	invalid, _ := h.Insert(ctx, postEvent(`{"title":"","category":"InvalidCategory","price":-10}`))
+	notFound, _ := h.Get(ctx, getEvent("prod_999"))
+
+	// The first PUT moves prod_001 to version 2, so the second one is stale.
+	_, _ = h.Update(ctx, putEvent("prod_001", updateBody))
+	conflict, _ := h.Update(ctx, putEvent("prod_001", updateBody))
+
+	internal, _ := broken.Get(ctx, getEvent("prod_001"))
+
+	cases := []struct {
+		name     string
+		resp     events.APIGatewayProxyResponse
+		status   int
+		wantCode string
+	}{
+		{"400 bad request", badJSON, 400, codeBadRequest},
+		{"400 validation", invalid, 400, codeValidationError},
+		{"404 not found", notFound, 404, codeNotFound},
+		{"409 conflict", conflict, 409, codeConflict},
+		{"500 internal", internal, 500, codeInternalError},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Log(c.resp.Body)
+
+			if c.resp.StatusCode != c.status {
+				t.Errorf("StatusCode = %d, want %d", c.resp.StatusCode, c.status)
+			}
+
+			var parsed struct {
+				Error struct {
+					Code      string `json:"code"`
+					Message   string `json:"message"`
+					RequestID string `json:"request_id"`
+				} `json:"error"`
+			}
+
+			err := json.Unmarshal([]byte(c.resp.Body), &parsed)
+
+			if err != nil {
+				t.Fatalf("body is not the error shape: %v", err)
+			}
+
+			if parsed.Error.Code != c.wantCode {
+				t.Errorf("code = %q, want %q", parsed.Error.Code, c.wantCode)
+			}
+
+			if parsed.Error.Message == "" {
+				t.Error("message is empty")
+			}
+
+			if parsed.Error.RequestID != "test-request-123" {
+				t.Errorf("request_id = %q, want %q", parsed.Error.RequestID, "test-request-123")
+			}
+
+			if strings.Contains(c.resp.Body, "products-dev") {
+				t.Errorf("body leaks internal details: %s", c.resp.Body)
 			}
 		})
 	}
