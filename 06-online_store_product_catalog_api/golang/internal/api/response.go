@@ -96,7 +96,7 @@ func errorBody(ctx context.Context, code, msg string) map[string]any {
 // {"error": {"code": "not_found", "message": "Product not found", "request_id": "..."}}.
 func reject(ctx context.Context, status int, code, msg string) (events.APIGatewayProxyResponse, error) {
 
-	slog.Warn(msg, "status", status, "code", code)
+	slog.Warn(msg, "status", status, "code", code, "request_id", requestID(ctx))
 
 	return respond(status, map[string]any{"error": errorBody(ctx, code, msg)})
 }
@@ -108,7 +108,7 @@ func reject(ctx context.Context, status int, code, msg string) (events.APIGatewa
 // instead of being joined into one string a client would have to cut apart.
 func rejectValidation(ctx context.Context, problems []string) (events.APIGatewayProxyResponse, error) {
 
-	slog.Warn("Validation failed", "status", http.StatusBadRequest, "code", codeValidationError, "problems", problems)
+	slog.Warn("Validation failed", "status", http.StatusBadRequest, "code", codeValidationError, "problems", problems, "request_id", requestID(ctx))
 
 	body := errorBody(ctx, codeValidationError, "Validation failed")
 	body["details"] = problems
@@ -123,7 +123,7 @@ func rejectValidation(ctx context.Context, problems []string) (events.APIGateway
 // names, AWS error text) never leak into a response.
 func fail(ctx context.Context, msg string, err error) (events.APIGatewayProxyResponse, error) {
 
-	slog.Error(msg, "err", err)
+	slog.Error(msg, "err", err, "request_id", requestID(ctx))
 
 	return respond(http.StatusInternalServerError, map[string]any{"error": errorBody(ctx, codeInternalError, "Internal server error")})
 }
