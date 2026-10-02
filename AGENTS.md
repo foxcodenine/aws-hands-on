@@ -39,17 +39,19 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 - The pipeline is documented in `05-multi_lambda_crud_with_api_gateway/README.md` — the four jobs, the IAM roles, and the supporting setup. OIDC itself is explained in `00-setup/github-oidc/README.md`.
 - What is still planned: `05-multi_lambda_crud_with_api_gateway/docs/next-steps.md`. That file is to-do only; finished work moves into the README.
 - `02b-s3_trigger_to_create_thumbnail_images` also has a workflow, reusing the same two OIDC roles. It's still in progress — see `02b-s3_trigger_to_create_thumbnail_images/docs/next-steps.md`.
-- `06-online_store_product_catalog_api` has a workflow too, same two roles: test and plan on push; apply (build, apply, seed, smoke test) and destroy are `workflow_dispatch` choices on `main`. Documented in its README.
+- `06-online_store_product_catalog_api` has a workflow too, same two roles: test and plan on push; apply (build, apply, seed, end-to-end tests) and destroy are `workflow_dispatch` choices on `main`. Documented in its README.
 
 ## 06 — Online store's product catalog API
 
 - My real implementation of the Skill Builder *AWS Developer* plan, in Go and Terraform, with its own GitHub Actions workflow. The course notes and the course's own code stay in `aws-skill-builder/`. The plan and progress live in `06-online_store_product_catalog_api/docs/plan.md`.
 - Built one small step at a time. By default Claude writes the code — an exception to the Preferences rule below — and explains each step. Keep it simple and follow 05's layout. But I choose per lesson: I wrote the CI interlude myself with Claude guiding (explain the step, I write it, Claude reviews), and I may do the same for other parts. When `plan.md` says who writes a part, follow it.
+- In 06, once a step is explained, "do it" or "proceed" means Claude writes it. If I write a step myself, review it instead of rewriting it.
+- Claude ticks a step in `plan.md` when its *Check* passes. A *Check* that's mine (reading code, looking at test output, a `terraform plan`, a deploy) stays unticked until I say I've done it.
 - I run every Terraform command myself here, including `init`, `validate` and `plan`. Give me the commands and the output to expect. `terraform fmt` and reading files are fine.
 - Every `go mod init`, `go get` and `go mod tidy` gets recorded in `docs/go-setup.md`.
 - Dev only until phase 5. Destroy at the end of every session: the **destroy** button in Actions, or `terraform destroy` locally.
 - `providers.tf` has `profile` commented out, as in 05: CI runners have no named profile. Locally, `export AWS_PROFILE=developer` before Terraform or the seed script. Do not uncomment it.
-- What I learn goes in `docs/notes/`, one unnumbered file per topic (so far `testing.md`): first person, easy to read, simple, but nothing from the lesson dropped. Each point says how it applies to 06 in Go.
+- What I learn goes in `docs/notes/`, one unnumbered file per topic (so far `testing.md` and `error-handling.md`, plus `checklist.md`, both lessons as a list to go through on a new project): first person, easy to read, simple, but nothing from the lesson dropped. Each point says how it applies to 06 in Go.
 
 ### How a new lesson goes
 
@@ -67,6 +69,9 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 - Give the message as **bare text**, not wrapped in a `git commit -m "…"`
   command. I paste it into my own `-m '…'`, so a full command ends up nested
   inside the quotes and becomes the commit message.
+- When I ask for the commands instead, give `git add <files>` and
+  `git commit -m '…'` in single quotes, or double quotes when the message has
+  an apostrophe. Still never run them.
 - No `Co-Authored-By` or `Claude-Session` (or any other attribution) lines,
   ever — not in the proposed message, not added by any tool. This is a
   learning repo of my own work; a tool is not a co-author.
@@ -81,29 +86,25 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 ## Working with me
 
 - I'm a software developer (about two years of Go, on and off) and newer to cloud. Explain the cloud *why* in plain words — IAM trust policies, OIDC, Terraform state, GitHub Actions job rules — don't assume it has clicked.
+- New ideas in small doses. Lesson 5 had too many new things at once and was a steep learning curve. Keep each step to one or two new things, and give a short recap when an earlier idea comes back.
 - One issue at a time. Explain it short and simple first, with the exact spot, then wait for a clear go-ahead before editing. A bare number or "next" after a list means "explain that one", not "apply it".
 - Code comments: short, plain words, step comments where they help. Complex comments confuse me more than they help.
 - Go style: one action per line, a blank line between a call and its `if err != nil`, no `if x := …; cond` short forms, `// ----` dividers between functions.
 - Testing in Go (fakes, interfaces for injection, functions as struct fields) is still hard for me. Prefer plain-data test doubles (a struct with an `error` field, or the in-memory repository) over closures, and label Arrange / Act / Assert the first time a pattern appears.
 - When I say "give me a commit message", give the bare message and the files (see Git).
 
-## Where I left off (2026-09-28)
+## Where I left off (2026-10-02)
 
 Update this section at the end of each session.
 
-- **06:** phase 1, lessons 3 and 4 are done, deployed, tested and destroyed. The CI interlude is done: test, plan, apply (build, apply, seed, smoke test) and destroy all work from GitHub Actions. The stack is **destroyed** (last run: the destroy button, 37 destroyed).
-- **One open check from the interlude:** `plan.md` step 5 is unticked until I've seen the smoke test go red (comment out `PRODUCTS_TABLE` in `lambda.tf`, apply, expect test 1 to fail, then restore).
-- **Course 05, *Testing and Error Handling*, is done on Skill Builder** (both modules). Its samples are in `aws-skill-builder/…/05-testing_and_error_handling/sample_code/`, my notes in `06-…/docs/notes/testing.md` and `06-…/docs/notes/error-handling.md`. Nothing is built for it yet.
-- **The plan is lesson 5 in `plan.md`, 23 steps:**
-  - *Module 1, testing, in three tiers (agreed):* unit tests (steps 1–8, run locally and in CI), integration tests against DynamoDB Local (9–10, **GitHub Actions only**, as a service container, so no Docker on my machines), end-to-end tests grown from the smoke test (11–12: the happy path of each route plus a real 404 and 409, then moved into `scripts/e2e-test.sh`).
-  - *Module 2, error handling (steps 13–22):* better error answers (code, `details` list, request id), better logs (request id, no PII), 503 for temporary DynamoDB failures, an explicit Lambda timeout, then deploy and check. I reviewed it on 2026-09-28 and said to keep it as it is; it still carries the "Proposed, not agreed yet" label, so confirm with me before step 13.
-  - *Step 23* finishes the lesson: README, notes, destroy.
-- **Decided on 2026-09-28:**
-  - Unit tests aim for more coverage where it makes sense, not 100%: `internal/api` high (22.5% today), the in-memory catalog decent, `cmd/`, `db` and `logging` left alone. Baseline: 14.9% overall.
-  - Unit tests check status codes and success bodies, and only lightly check error messages, because module 2 changes the error body.
-  - Jitter and backoff come from the AWS SDK's built-in retries; no retry loop of our own. **No circuit breaker**, and no optional practice one either: 06 only calls DynamoDB. Both stay in "Left out on purpose".
-  - DLQs, Destinations and alarms wait for phase 2 (nothing in 06 is async).
-- **Next step: the unit tests, starting at step 1.** Still to decide: who writes them. Either I direct (I name the cases, Claude writes, I review with the three questions in `notes/testing.md`), or I write them with Claude guiding, like the CI interlude.
-- **After lesson 5:** API keys ("Later in phase 1").
+- **06:** phase 1, lessons 3, 4 and 5 are done, deployed, tested and destroyed. The stack is **destroyed** (the destroy button, 2026-10-02).
+- **Lesson 5, *Testing and Error Handling*, is built** (all 23 steps in `plan.md`):
+  - *Testing, three tiers:* unit tests (`go test ./...`, locally and on every push); integration tests of the real `ProductRepository` against DynamoDB Local (`-tags integration`, GitHub Actions only, a service container); end-to-end tests in Go in `golang/e2e/` (`-tags e2e`, run by the apply job against the deployed API). The bash smoke test is gone; step 12 became Go instead of `scripts/e2e-test.sh`.
+  - *Error handling:* every error answers `{"error": {"code", "message", "request_id"}}`, validation problems as `details`; 503 `service_unavailable` when DynamoDB is still throttling after the SDK's retries (`ErrUnavailable`, `isThrottled`); `request_id` on every log line, `op` and `id` on ERROR lines; every Lambda has `timeout = 10`.
+  - Checked for real: a 404's `request_id` was found with one Logs Insights query.
+  - I skipped a "what tripped me up" list for lesson 5: nearly everything in it was new, and the learning curve was steep. Pace the next lesson with fewer new things per step.
+- **One open check from the interlude:** `plan.md` step 5 is unticked until I've seen the end-to-end tests go red (comment out `PRODUCTS_TABLE` in `lambda.tf`, apply, expect the e2e tests to fail, then restore and apply again).
+- **Next: API keys** ("Later in phase 1" in `plan.md`). It starts the usual way (see "How a new lesson goes"): I do the lesson on Skill Builder and paste it in, then Claude proposes the steps in `plan.md`. Not started yet.
+- **Optional tidy, not planned:** the editor suggests Go 1.26's `errors.AsType` for the two `ConditionalCheckFailedException` checks in `internal/repository/product_repo.go`. A style hint, not a bug.
 - **Before starting:** `git status` and `git pull` on the other machine. Before any Terraform: `export AWS_PROFILE=developer` and `aws login --profile developer`.
 - Separately, before 06 I was revising the older tutorials in folder order (01, 02a and 02b done). That's paused, not finished.

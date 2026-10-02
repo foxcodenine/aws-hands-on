@@ -86,7 +86,7 @@ The course's structured version adds:
 
 The same error can say more when you know what the customer was doing. A missing product found through a search can suggest searching again for that term; one found in a category can suggest browsing the category. A failed checkout says what to check: the card, the address.
 
-**Go (06) today:** answers are `{"error": "Product not found"}`: a status code and a message, but no error code, no request id, and validation problems are joined into one string (`"Validation failed: title: …, price: …"`). That's the "parse a string" problem. Lesson 5's plan fixes it.
+**Go (06):** before lesson 5, answers were `{"error": "Product not found"}`: a message only, and validation problems joined into one string, the "parse a string" problem. Now every error answers `{"error": {"code", "message", "request_id"}}`, and validation problems come back as a `details` list. It's all built in `internal/api/response.go`.
 
 ## Graceful degradation
 
@@ -104,7 +104,7 @@ When a function fails, the logs are how I find out why.
 - **Never log sensitive data:** customer names, account numbers, anything personal (PII). Only with a documented reason and matching access controls.
 - **Log JSON, not free text.** A JSON line can be searched field by field in CloudWatch Logs Insights; a string can't.
 
-**Go (06):** logs are already JSON (`slog`, set up in `internal/logging`). Missing: the **request id** on each line. Lambda puts it in the handler's `ctx`, and `lambdacontext.FromContext(ctx)` reads it.
+**Go (06):** logs are JSON (`slog`, set up in `internal/logging`). Since lesson 5, every WARN and ERROR line carries the **request id** (Lambda puts it in the handler's `ctx`, and `lambdacontext.FromContext(ctx)` reads it), and ERROR lines also name the operation and product: `op`, `id`, `err`, `request_id`. No request bodies and no caller ARN are logged.
 
 ## Dead-letter queues (DLQs)
 
@@ -198,8 +198,8 @@ The AWS SDKs retry temporary failures by themselves, with exponential backoff an
 
 **Go (06):** `aws-sdk-go-v2` uses its *standard* retryer by default: up to 3 attempts, exponential backoff with jitter. 06 only calls DynamoDB, so there's no retry code to write and no breaker to add. Two things I do need to know:
 
-- **A retry can make the Lambda time out.** 06's Lambdas don't set `timeout`, so they get Lambda's default of **3 seconds**. If DynamoDB is slow and the SDK is still retrying, the Lambda is killed, and API Gateway answers with its own error, not mine. (Not from the course: this is where its retry advice meets Lambda.)
-- **Throttling after the last retry is temporary, so it should be a 503, not a 500.** Today every DynamoDB failure becomes 500.
+- **A retry can make the Lambda time out.** Lambda's default is **3 seconds**. If DynamoDB is slow and the SDK is still retrying, the Lambda is killed, and API Gateway answers with its own 502, not mine: no error code, no request id, no CORS headers. So every 06 Lambda now sets `timeout = 10` in Terraform, under API Gateway's 29 seconds. (Not from the course: this is where its retry advice meets Lambda.)
+- **Throttling after the last retry is temporary, so it should be a 503, not a 500.** 06 now does this: the repository's `isThrottled` spots the three throttling codes and returns `ErrUnavailable`, and `fail()` answers 503 `service_unavailable`.
 
 ## AI for finding the cause
 
@@ -225,13 +225,13 @@ The course says its code shows patterns, not scripts to run. A few things that w
 
 | Area | Now | Next |
 |---|---|---|
-| Error types | sentinel errors, translated with `errors.Is`; `fail()` as the catch-all | — |
-| Error response | status + `{"error": "message"}` | an error code, the request id, validation problems as a list |
-| Status codes | 400, 404, 409, 500 | 503 for a throttled or unavailable DynamoDB |
-| Logging | JSON (`slog`), WARN for 4xx, ERROR for 500 | the request id on every line |
-| Timeouts | Lambda's 3 s default | an explicit `timeout` in Terraform |
-| SDK retries | the SDK's defaults | — (know they're there) |
+| Error types | sentinel errors, translated with `errors.Is`; `ErrUnavailable` for a busy DynamoDB; `fail()` as the catch-all | — |
+| Error response | `{"error": {"code", "message", "request_id"}}`, validation problems as a `details` list | — |
+| Status codes | 400, 404, 409, 500, and 503 when DynamoDB is still throttling after the SDK's retries | — |
+| Logging | JSON (`slog`), WARN for 4xx and 503, ERROR for 500; `request_id` on every line, `op` and `id` on errors, nothing personal | — |
+| Timeouts | 10 s on every Lambda, set in Terraform | — |
+| SDK retries | the SDK's defaults (backoff and jitter); `isThrottled` only labels what's left after them | — |
 | DLQ / Destinations / alarms | — (nothing async) | phase 2 |
 | Circuit breaker, degradation | — (only DynamoDB, which is essential) | when a non-AWS or optional dependency arrives |
 
-The plan for this is lesson 5, module 2, in [`plan.md`](../plan.md).
+Built in lesson 5, module 2, in [`plan.md`](../plan.md).

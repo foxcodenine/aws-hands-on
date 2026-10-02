@@ -21,9 +21,11 @@ Follows `05`'s layout, kept smaller, and grows as the phases add things:
   golang/
     cmd/<name>/main.go        one small entrypoint per Lambda
     internal/api/             ProductHandler (one method per route) and the response helpers
-    internal/models/          the Product struct
-    internal/repository/      where products come from: in-memory for now
+    internal/models/          the Product struct, and the input rules
+    internal/repository/      DynamoDB, plus an in-memory copy for the unit tests
+    internal/db/              the DynamoDB client
     internal/logging/         copied from 05: JSON logs for CloudWatch
+    e2e/                      end-to-end tests against the deployed API
     http/products.http        requests for trying the API by hand
     build.sh
   terraform/                  the infrastructure
@@ -214,7 +216,7 @@ Not a course lesson: every other tutorial here has its own workflow, and on a re
 
 The course's *Testing and Error Handling*, two modules. What I learnt is in [`notes/testing.md`](./notes/testing.md) and [`notes/error-handling.md`](./notes/error-handling.md). The course's Python code is in `aws-skill-builder/training/aws_developer/05-testing_and_error_handling/`.
 
-**Still to decide:** who writes the unit tests. The suggestion is that I direct them the way the course's AI demo does: I name the cases, Claude writes the tests, I review them with the three questions from the notes. Claude writes and explains the rest.
+**Done, 2026-10-02:** all 23 steps, deployed, checked for real, and destroyed. Both modules as a list to go through on a new project: [`notes/checklist.md`](./notes/checklist.md).
 
 #### Module 1 — Testing, in three tiers
 
@@ -352,7 +354,7 @@ Left out on purpose:
 
 **Where 06 starts from.** The course's first example (`sample_code/02-…/01-synchronous_error_handling.py`) has three parts, and 06 already has all three:
 
-| The course (Python) | 06 today (Go) |
+| The course (Python) | 06 before lesson 5 (Go) |
 |---|---|
 | its own error types: `DatabaseConnectionError`, `ValidationError` | **sentinel errors** in the repository: `ErrProductNotFound`, `ErrProductExists`, `ErrVersionConflict` |
 | `except` blocks that turn each error into a status code | the handler's `errors.Is(err, ErrProductNotFound)` → 404 |
@@ -375,7 +377,7 @@ So this module doesn't start over. It makes the **answers** clearer and the **lo
 
 ##### Better error answers
 
-Today an error answers `{"error": "Product not found"}`: a message only.
+Before lesson 5, an error answered `{"error": "Product not found"}`: a message only.
 
 - [x] **13. An error code.** Every error answers `{"error": {"code": …, "message": …}}`. The code is for programs, the message for people. The codes: `bad_request`, `validation_error`, `not_found`, `conflict`, `internal_error`. `reject()` gets a `code` argument, `fail()` always uses `internal_error`, and each `reject` call in the handlers names its code.
   *Check:* `go test ./...` passes, after updating any test that reads the old `{"error": "…"}` shape. *New.*
@@ -412,7 +414,7 @@ A 500 says "something broke". A 503 says "busy right now, try again later", whic
 - [x] **21. An explicit Lambda timeout.** Every function has Lambda's 3-second default today. A slow DynamoDB plus the SDK's retries can run past it; Lambda is stopped, and API Gateway answers with its own error, not mine. Set `timeout = 10` on `aws_lambda_function`, under API Gateway's 29-second limit.
   *Check:* `terraform plan` shows the 5 functions updated in place, with only `timeout` changing.
 
-- [ ] **22. Deploy and check it for real.** Push, then the apply button.
+- [x] **22. Deploy and check it for real.** Push, then the apply button.
   *Check:* the end-to-end tests are green; `GET /products/prod_999` answers the new error shape with a `request_id`; a CloudWatch Logs Insights query `filter request_id = "<that id>"` finds its log line.
 
 Left out on purpose:
@@ -423,7 +425,7 @@ Left out on purpose:
 
 #### Finish the lesson
 
-- [ ] **23. Notes and clean-up.** Add lesson 5 to the README (what I built, what tripped me up), update the "Where 06 is" tables in both notes, then destroy.
+- [x] **23. Notes and clean-up.** Add lesson 5 to the README (what I built, what tripped me up), update the "Where 06 is" tables in both notes, then destroy.
   *Check:* the URL no longer answers.
 
 ### Later in phase 1

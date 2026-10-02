@@ -33,4 +33,4 @@ Pipelines live in `.github/workflows/`, one file per tutorial.
 
 The CI half runs on every push: Go vet, format check, tests and build, plus `terraform fmt`, `validate` and `plan`.
 
-Tutorial 05's deploy is manual — a `workflow_dispatch` button on `main`. A push only builds, validates and plans; the apply job builds the Lambdas and runs `terraform apply` in the same job, authenticating with OIDC so there are no AWS keys stored in the repo. 02b and 06 reuse the same OIDC setup, and 06's apply job ends with a smoke test against the deployed API. Phase 5 of the course builds on 06's pipeline.
+Tutorial 05's deploy is manual — a `workflow_dispatch` button on `main`. A push only builds, validates and plans; the apply job builds the Lambdas and runs `terraform apply` in the same job, authenticating with OIDC so there are no AWS keys stored in the repo. 02b and 06 reuse the same OIDC setup, and 06's apply job ends with end-to-end tests against the deployed API. Phase 5 of the course builds on 06's pipeline.

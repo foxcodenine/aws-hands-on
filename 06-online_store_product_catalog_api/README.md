@@ -4,7 +4,7 @@ My own build of the online store from the Skill Builder *AWS Developer* learning
 
 ## What I have built so far
 
-Phase 1, lessons 3 and 4 — a product catalog API, one Lambda per route, backed by DynamoDB:
+Phase 1, lessons 3 to 5 — a product catalog API, one Lambda per route, backed by DynamoDB:
 
 ```text
 API Gateway (REST API, stage: dev)
@@ -21,16 +21,18 @@ DynamoDB: aws-hands-on-06-dev-products (id key, category-index GSI)
 
 - **Lesson 3:** the routes, CORS, and the response helpers, on an in-memory catalog.
 - **Lesson 4:** the real table. Writes are validated against the course's rules, `POST` can never overwrite a product, `PUT` can never create one, and every product has a `version` so two updates can't silently overwrite each other. The read Lambdas run as a read-only role; only `insert_product` and `update_product` can write.
+- **Lesson 5:** testing in three tiers, and errors a client can use. Every error answers `{"error": {"code", "message", "request_id"}}`, validation problems come back as a `details` list, and a DynamoDB that is still throttling after the SDK's retries answers 503 instead of 500. Every log line carries the same request id, so one Logs Insights query finds the call a customer complains about. Every Lambda has a 10-second timeout.
 
 ## Project structure
 
 - `golang/cmd/` — one small entrypoint per Lambda
 - `golang/internal/` — `api` (the handlers and response helpers), `models` (the product, and the input rules), `repository` (DynamoDB, plus an in-memory copy for the tests), `db` (the DynamoDB client) and `logging` (copied from 05)
+- `golang/e2e/` — the end-to-end tests, run against the deployed API
 - `golang/build.sh` — compiles every folder in `cmd/` into `build/<name>/bootstrap`
 - `golang/http/products.http` — requests for trying the deployed API by hand
 - `terraform/` — the table, the read and write roles, the Lambdas, and the API Gateway wiring
 - `scripts/seed-products.sh` — puts the course's three products into the table
-- `docs/` — [`plan.md`](./docs/plan.md), [`go-setup.md`](./docs/go-setup.md), and `notes/` for what I learn along the way ([testing](./docs/notes/testing.md), [error handling](./docs/notes/error-handling.md))
+- `docs/` — [`plan.md`](./docs/plan.md), [`go-setup.md`](./docs/go-setup.md), and `notes/` for what I learn along the way ([testing](./docs/notes/testing.md), [error handling](./docs/notes/error-handling.md), and a [checklist](./docs/notes/checklist.md) of both for a new project)
 
 ## Pipeline
 
@@ -38,14 +40,16 @@ DynamoDB: aws-hands-on-06-dev-products (id key, category-index GSI)
 
 | Job | Runs on | Does |
 |---|---|---|
-| `test` | every push touching 06 | `go vet`, a `gofmt` check, `go test`, `./build.sh` |
+| `test` | every push touching 06 | `go vet`, a `gofmt` check, unit tests, integration tests against DynamoDB Local, `./build.sh` |
 | `plan` | after `test` | build, then `terraform fmt -check`, `init`, `validate`, `plan` with the read-only role |
-| `apply` | the Run workflow button on `main`, **apply** | build, `terraform apply`, seed, then a smoke test, with the apply role |
+| `apply` | the Run workflow button on `main`, **apply** | build, `terraform apply`, seed, then the end-to-end tests, with the apply role |
 | `destroy` | the Run workflow button on `main`, **destroy** | build, `terraform destroy`, with the apply role |
 
 A push never changes AWS. The two roles and the OIDC setup are in [`00-setup/github-oidc`](../00-setup/github-oidc/).
 
-The smoke test calls the deployed API: `GET /products` and `GET /products/prod_001` must answer 200, and `GET /products/prod_999` must answer 404. "Apply complete" only means AWS accepted the resources; this checks the API actually works.
+The integration tests run the real DynamoDB code against DynamoDB Local, a service container GitHub starts next to the `test` job, so they need no AWS account and no Docker on my machines.
+
+The end-to-end tests call the deployed API: the list, one product, a real 404, the category filter, then a `POST`, reading it back, a `PUT`, the same `PUT` again for a real 409, and the CORS preflight. "Apply complete" only means AWS accepted the resources; these check the API actually works.
 
 ## Deploy by hand
 
@@ -63,11 +67,24 @@ When I stop for the day: the **destroy** button, or `terraform destroy`. Later p
 
 ## Test the Go code
 
+Three tiers, each running somewhere different:
+
+| Tier | Tests | Runs |
+|---|---|---|
+| Unit | every handler path, the input rules, the error answers, with the in-memory catalog as data | `go test ./...`, locally and on every push |
+| Integration | the real `ProductRepository` against DynamoDB Local | GitHub Actions only, `-tags integration` |
+| End-to-end | the deployed API, through API Gateway | after every apply, `-tags e2e`; by hand with `API_URL` exported |
+
 ```bash
 cd golang && go test ./...
 ```
 
-A few tests on purpose, no coverage target: the response helpers, `get_product`, the category filter, and the input rules. The handler tests use the in-memory catalog as their data, so they need no fakes and no AWS.
+Build tags keep the other two tiers out of a plain `go test ./...`, so locally I only ever run the unit tests. The end-to-end tests can also run by hand against a deployed stack:
+
+```bash
+cd golang
+API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./e2e/... -v
+```
 
 ## What tripped me up
 

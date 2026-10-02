@@ -77,7 +77,7 @@ Real requests to the deployed API, through every layer: API Gateway, (auth), val
   - needs deployed infrastructure
   - harder to debug: the failure could be in any layer
   - more upkeep
-- **For 06:** the smoke test in the apply job already is one, a small one: `GET /products`, `GET /products/prod_001`, a 404. The course's fuller version is create → read → update → delete.
+- **For 06:** `golang/e2e/`, run by the apply job after every deploy: the list, one product, a real 404, the category filter, then create → read back → update → the same update again for a real 409, and the CORS preflight. No delete, because 06 has no `DELETE` route. It grew out of the interlude's bash smoke test.
 
 ### Where each thing goes, for a catalog API (from the video)
 
@@ -250,8 +250,8 @@ Both got small, targeted tests, not a hunt to raise a number. Everything else th
 
 | Tier | Now | Next |
 |---|---|---|
-| Unit | done: every `internal/api` handler path, including `Options` and `Insert`'s 409, the validation table, and the 500 path via `brokenStore` | — |
+| Unit | done: every `internal/api` handler path, including `Options` and `Insert`'s 409, the validation table, the 500 and 503 paths via `brokenStore`, one shape for every error, and `isThrottled` | — |
 | Integration | done: the real `ProductRepository` against DynamoDB Local, in GitHub Actions only (a service container, so no Docker on my machines) | — |
 | End-to-end | done: `golang/e2e`, a Go test package (`//go:build e2e`) run after every apply - the happy path of each route, plus a real 404 and 409 | — |
 
-The plan for this is lesson 5 in [`plan.md`](../plan.md).
+Built in lesson 5, module 1, in [`plan.md`](../plan.md).
