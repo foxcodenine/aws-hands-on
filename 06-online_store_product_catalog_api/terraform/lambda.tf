@@ -61,7 +61,7 @@ resource "aws_lambda_function" "functions" {
   # function for simplicity; options just ignores it.
   environment {
     variables = {
-      PRODUCTS_TABLE = aws_dynamodb_table.products.name
+      # PRODUCTS_TABLE = aws_dynamodb_table.products.name
     }
   }
 }
