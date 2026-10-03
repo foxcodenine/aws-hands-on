@@ -203,8 +203,8 @@ Not a course lesson: every other tutorial here has its own workflow, and on a re
 - [x] **4. The apply button.** A `workflow_dispatch` with a choice of **apply** or **destroy**. **apply**: build, `terraform apply`, then the seed script, with the apply role, on `main` only. Before the first run, check the apply role's policy in `00-setup/github-oidc` covers every 06 resource: IAM names starting `aws-hands-on-`, DynamoDB, Lambda, API Gateway and logs.
   *Check:* after the button, the `GET` requests in `products.http` answer. *Seen in 02b.*
 
-- [ ] **5. Smoke test.** At the end of the apply job, a few real requests to the deployed API: `GET /products` and `GET /products/prod_001` must answer 200 (`curl --fail`), with a few retries for the seconds API Gateway needs after a deploy. If they don't, the job goes red — so "Apply complete" can't hide a broken API, like a Lambda without permission to read the table. Lesson 5 grows it into the end-to-end tests (step 11).
-  *Check:* a normal run is green; with the `PRODUCTS_TABLE` variable briefly removed from `lambda.tf`, the job goes red. *New.*
+- [x] **5. Smoke test.** At the end of the apply job, a few real requests to the deployed API: `GET /products` and `GET /products/prod_001` must answer 200 (`curl --fail`), with a few retries for the seconds API Gateway needs after a deploy. If they don't, the job goes red — so "Apply complete" can't hide a broken API, like a Lambda without permission to read the table. Lesson 5 replaced the `curl` lines with the Go end-to-end tests (steps 11–12), so the job's step is now called **End-to-end tests**.
+  *Check:* a normal run is green; with the `PRODUCTS_TABLE` variable briefly removed from `lambda.tf`, the job goes red. *New.* Done with the end-to-end tests: without the variable the Lambdas fail at startup, API Gateway answers 502, and the first `GET /products` fails after about 30 seconds of retries. Green again once the variable was back.
 
 - [x] **6. The destroy button.** **destroy**: `terraform destroy` with the apply role — the end-of-session clean-up without a terminal.
   *Check:* the URL no longer answers. *Seen in 02b.*
@@ -428,10 +428,6 @@ Left out on purpose:
 - [x] **23. Notes and clean-up.** Add lesson 5 to the README (what I built, what tripped me up), update the "Where 06 is" tables in both notes, then destroy.
   *Check:* the URL no longer answers.
 
-### Later in phase 1
-
-- Basic API security with API keys.
-
 ### Resources from the course's setup
 
 Each gets added here, in Terraform, when its lesson arrives.
@@ -443,13 +439,151 @@ Each gets added here, in Terraform, when its lesson arrives.
 | `Orders` table | authorization |
 | `AnalyticsEvents` table | event-driven workflows |
 | `CustomerAnalytics` table | role assumption |
-| `online-store-assets` bucket | assets and product images |
+| `online-store-assets` bucket | product images (lesson 6) |
 
 ---
 
 ## Phase 2 — Add complexity
 
 Product images (S3), caching (ElastiCache for Valkey), CloudFront, SQS, SNS, EventBridge, Kinesis, and Lambda layers and concurrency. Several of these bill by the hour: destroy after every session.
+
+### Lesson 6 — Scaling with data storage
+
+The course's *Scaling with Data Storage*, two modules: S3 for product images, then caching. The course's Python code is in `aws-skill-builder/training/aws_developer/06-scaling_with_data_storage/`.
+
+**Who writes it:** Claude, one step at a time, and I review. If there's a step I want to write myself for practice, I'll say so before it starts.
+
+**Before starting** (I write and apply this myself):
+
+- [ ] **0. Permissions for the CI apply role.** In `00-setup/github-oidc/terraform/iam-apply.tf`, the apply role can't create networks or caches yet, which module 2's second half needs:
+  - add `"ec2:*"` and `"elasticache:*"` to the `ManageTutorialResources` list, next to `"s3:*"`. EC2 covers the VPC, subnets, security groups and VPC endpoint, and the network interfaces a Lambda gets inside a VPC.
+  - add a small statement allowing `iam:CreateServiceLinkedRole` on `arn:aws:iam::*:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache`. The first cache in an account makes AWS create that role for itself, and the `aws-hands-on-*` name limit on the IAM statement would block it.
+  *Check:* `terraform plan` in `00-setup/github-oidc` shows only the apply role's policy changing; then I apply it.
+
+#### Module 1 — Amazon S3 for product images
+
+**Scope agreed, 2026-10-03; the steps below are proposed, not agreed yet.**
+
+The idea in one line: **DynamoDB keeps the product, S3 keeps the photo, and the product stores the photo's key.** The photo never passes through Lambda: Lambda hands out a *presigned URL* - a link with a signature in it that allows one action on one object for a short time - and the client talks to S3 directly.
+
+Where I go a different way from the course, on purpose:
+- **The S3 trigger saves the image on the product.** The course shows two ways: a "confirm upload" call from the client, and a trigger. A client can skip or fake the call; it can't skip the trigger. So only the trigger.
+- **The product stores the key, not a URL.** The bucket is private, so the course's `https://bucket.s3…/key` link would only answer *Access Denied*. A download URL is made when someone asks for it.
+- **All four public-access blocks stay on.** The course turns two off "to allow bucket policies", but nothing here is public: presigned URLs are the only way in.
+- **The trigger reads the size from the S3 event.** The course calls `head_object` for it, but the event already carries the size, and the content type it also fetches is never used. One S3 call and one permission fewer.
+
+##### Part A — The bucket
+
+- [ ] **1. Images bucket.** A new `terraform/s3.tf`: the bucket `aws-hands-on-06-dev-product-images-<account-id>` (bucket names are shared by every AWS account in the world; the account id makes it unique, where the course uses a random uuid), versioning on, and all four public-access blocks on. `force_destroy = true`, because without it the destroy button fails on a bucket that still has photos (and old versions of them) in it. The bucket name as an output.
+  *Check:* `terraform plan` shows the new bucket resources, and nothing else changes. *Seen in 02a and 00-setup.*
+
+- [ ] **2. Lifecycle rule.** For `products/`: Standard-IA after 30 days, Glacier after 90, deleted after 7 years (2555 days), as the course has it. One addition of mine: with versioning on, re-uploading `main.jpg` keeps the old photo forever as a hidden version, so old versions are deleted after 30 days.
+  *Check:* after a deploy, `aws s3api get-bucket-lifecycle-configuration` shows the rule. *New.*
+
+##### Part B — Upload URL
+
+- [ ] **3. The presigner.** A small `internal/storage` package with the S3 client's presigner: `UploadURL(ctx, key)` and, for step 8, `DownloadURL(ctx, key)`. Both last an hour, as the course has it. The object key is `products/{id}/main.jpg`. (The course's `signature_version='s3v4'` config line has no Go counterpart: the Go SDK always signs that way.) `go get` the S3 package and record it in `docs/go-setup.md`.
+  *Check:* `go build ./...` runs clean. *New:* presigned URLs.
+
+- [ ] **4. `POST /products/{id}/upload-url` handler.** 400 without an id, 404 if the product doesn't exist, otherwise 200 with `upload_url`, `object_key` and `expires_in`. The URL is signed for `Content-Type: image/jpeg`, so S3 refuses anything sent as another type - the course's "restrict uploads to images". The handler gets the presigner through a small interface, like it gets the repository, so the unit tests use a plain struct that returns a fixed URL or an error.
+  *Check:* unit tests for 200, 404 and 500 pass. *New:* a second dependency in the handler.
+
+- [ ] **5. Deploy and upload a real photo.** `cmd/upload_url`, its Lambda and route, and `PRODUCT_IMAGES_BUCKET` as an environment variable. Its role can read the table and `s3:PutObject` under `products/` - even though the Lambda never uploads anything itself, a presigned URL can never do more than whoever signed it. Then: get a URL, `curl -X PUT -H 'Content-Type: image/jpeg' --upload-file photo.jpg "<url>"`.
+  *Check:* the photo is in the bucket (`aws s3 ls`); the same `curl` without the `Content-Type` header is refused with 403. *New.*
+
+##### Part C — The S3 trigger
+
+- [ ] **6. `process_image` handler.** Runs when a photo lands. It reads the product id from the key, and `SetImage` in the repository saves `image_key`, `image_size` and `image_uploaded_at` on the product with `UpdateItem` and `attribute_exists(id)`, so a photo for a product that doesn't exist can't create half a product. It doesn't touch `version`: a `PUT` never sets the image fields, so the two can't overwrite each other. On a failed save it returns the error, so Lambda retries.
+  *Check:* unit tests with the in-memory repository: the image is saved; a key that isn't `products/{id}/main.jpg` is skipped; a missing product is an error. *Seen in 02a and 02b.*
+
+- [ ] **7. Wire the trigger.** The Lambda (no API Gateway route), permission for S3 to invoke it, and the bucket notification for new objects under `products/` ending in `.jpg`. Its role only needs `UpdateItem` on the table. (No loop risk, unlike 02b's thumbnails: it writes to DynamoDB, never back to S3.)
+  *Check:* after uploading a photo, `GET /products/{id}` shows `image_key` within a few seconds. *Seen in 02a.*
+
+##### Part D — Download URL
+
+- [ ] **8. `GET /products/{id}/image-url`.** 404 if the product doesn't exist, 404 "Product has no image" if it has no `image_key`, otherwise 200 with `download_url` and `expires_in`. The course answers 404 when signing fails - but signing never contacts S3, so a missing photo still gets a URL that fails later. Checking `image_key` gives a real 404. Its role can read the table and `s3:GetObject` under `products/`.
+  *Check:* unit tests pass; after a deploy, the URL opens the photo in a private browser window (no AWS login), and the plain `https://<bucket>.s3.eu-west-1.amazonaws.com/products/<id>/main.jpg` answers *Access Denied*. *New.*
+
+##### Part E — Finish
+
+- [ ] **9. End-to-end test of the whole trip.** Create a product, ask for an upload URL, upload a tiny photo, wait for the trigger to set `image_key` (it runs on its own, so a few retries), ask for a download URL, and get the same bytes back. Plus the 404 for a product with no image.
+  *Check:* the apply job's End-to-end tests step is green. *Seen in lesson 5.*
+
+- [ ] **10. Notes and clean-up.** Lesson 6 module 1 in the README (what I built, what tripped me up), `docs/notes/s3.md`, requests in `products.http`, then destroy.
+
+Left out on purpose:
+- **`DeleteObject` and `ListBucket`** in the course's policy: nothing deletes or lists photos yet.
+- **The course's `update_product_images` call** and its `image_urls` list: the trigger does that job.
+- **Detail photos** (`?type=detail_1`): only `main` for now. More code, nothing new learnt.
+- **CORS on the bucket:** a browser uploading straight to S3 would need it; `curl` and the Go tests don't.
+- **CloudFront signed URLs:** for links longer than a Lambda's credentials last. Phase 2's CloudFront lesson.
+
+#### Module 2 — Caching and performance
+
+**Scope agreed, 2026-10-03; the steps below are proposed, not agreed yet.**
+
+The idea in one line: **check the cache first; on a miss, read DynamoDB and keep a copy for a while; on every change, delete the copy.** That's *cache-aside*, the pattern the course uses for a read-heavy catalog.
+
+**Why two halves.** The cache (ElastiCache for Valkey) can't be reached from the internet: it lives inside a private network, a **VPC**. To use it, the Lambdas have to move into the VPC, and then they need a way back to DynamoDB, plus firewall rules (security groups), plus new permissions for the CI role. That's too many new things at once, so:
+- **Half 1, the code (steps 1–7):** the caching in Go, tested in GitHub Actions against a throwaway Valkey - the same idea as DynamoDB Local in lesson 5. No AWS cost, no networking. 06 deploys and works exactly as before, because the cache is only switched on when a cache address is configured.
+- **Half 2, for real (steps 8–12):** the VPC and the real cache (the CI role's permissions are step 0, before the lesson starts), deployed and measured. Billed by the hour, so destroy straight after.
+
+Choices, agreed 2026-10-03:
+- **What's cached:** one product (`product:{id}`, 1 hour) and the lists (`products:all` and `products:category:{category}`, 30 minutes) - the course's product and search caching. 06 has no text search, so the category list is its "search".
+- **The Go client:** `valkey-go`, Valkey's own client. Valkey speaks the Redis protocol, so this is the Go version of the course's `redis.Redis(...)`. Its commands are built step by step: `client.B().Get().Key(k).Build()`.
+
+Where I go a different way from the course, on purpose:
+- **No `scan_iter` to find keys to delete.** The course searches the cache for keys matching a pattern, because its search keys can be anything. 06's list keys are known in advance: `products:all` plus one per category, and `Validate` already holds the five categories. A change deletes exactly those.
+- **Invalidation lives in one place.** A *cached repository* sits in front of the real one and has the same methods, so the handlers don't change at all. Every write - `POST`, `PUT`, and the S3 trigger's new photo from module 1 - goes through it, so none can forget to delete the copy.
+
+##### Half 1, Part A — Cache-aside, on my machine only
+
+- [ ] **1. A small `Cache` interface, and an in-memory cache.** Three methods: `Get`, `Set` with a TTL, and `Delete`. Plus an in-memory version (a map), the cache's counterpart of `MemoryProductRepository`, for the unit tests. *Recap:* the handlers already get their repository through an interface (lesson 4), so the tests can hand them the in-memory one; this is the same trick for the cache.
+  *Check:* `go build ./...` runs clean. *New:* a cache, behind an interface.
+
+- [ ] **2. `GetProduct` through the cache.** A `CachedProductRepository` in front of the real one. Hit: answer from the cache, DynamoDB never called. Miss: read DynamoDB, store the product as JSON for 1 hour, answer. A product that doesn't exist isn't cached. **If the cache fails, the request doesn't:** a cache error logs a WARN and falls back to DynamoDB, and a failed store is ignored - the course's "the cache must not become a single point of failure".
+  *Check:* unit tests: a second read is served from the cache (proved by removing the product from the in-memory repository after the first read, and still getting it back); a broken cache (a plain struct whose methods all return an error) still answers from the repository. *New:* cache-aside.
+
+- [ ] **3. The lists through the cache.** `GetAllProducts` and `GetProductsByCategory`, keys `products:all` and `products:category:{category}`, 30 minutes.
+  *Check:* the same two unit tests, for the lists. *New.*
+
+- [ ] **4. Invalidation.** `InsertProduct` deletes the list keys. `UpdateProduct` and `SetImage` delete `product:{id}` and the list keys - every list, since a `PUT` can move a product to another category.
+  *Check:* unit tests: read, change, read again - the second read has the new values, for `PUT`, `POST` and a new photo. *New:* invalidation.
+
+- [ ] **5. Switch it on only when there's a cache.** In each `cmd/…/main.go`: if `CACHE_ENDPOINT` is set, connect to it and wrap the repository; if not, use the repository as now. The connection is made **outside the handler**, so a reused Lambda keeps it - the course's tech talk traced a cache that made things *slower* to exactly this. TLS on, because ElastiCache Serverless always encrypts in transit (a client without TLS doesn't fail - it hangs), and a short timeout, so a silent cache fails fast. `go get` valkey-go, recorded in `docs/go-setup.md`.
+  *Check:* `go build ./...` and the unit tests pass; nothing is deployed differently, since no Lambda has `CACHE_ENDPOINT` yet. *New.*
+
+##### Half 1, Part B — Against a real Valkey, in GitHub Actions
+
+- [ ] **6. The Valkey cache and its integration tests.** The real `Cache`, built on valkey-go. Integration tests behind the `integration` tag: set and get, expiry after the TTL, delete. Then the cached repository on top of a real Valkey *and* DynamoDB Local: a miss, a hit, a change and a fresh read. *Recap:* lesson 5's integration tests run only with `-tags integration`, and only in GitHub Actions.
+  *Check:* comes with step 7. *Seen in lesson 5.*
+
+- [ ] **7. A Valkey service container in the test job.** Next to DynamoDB Local: the `valkey/valkey` image, and `VALKEY_ENDPOINT` for the integration step.
+  *Check:* the integration step is green; removing one key from the invalidation on purpose turns it red. *Seen in lesson 5.*
+
+##### Half 2 — The real cache (later)
+
+An outline; the details get settled when half 1 is done.
+
+- [ ] **8. The network.** A small VPC with private subnets in 2–3 availability zones (ElastiCache Serverless refuses fewer), and a **gateway endpoint for DynamoDB**: the free way for Lambdas inside a VPC to reach DynamoDB. Without it, they'd need a NAT gateway, which bills by the hour.
+  *Check:* `terraform plan`. *New:* VPC, subnets, VPC endpoints.
+
+- [ ] **9. Security groups.** One for the Lambdas, one for the cache. The cache's only inbound rule: Valkey's two ports (the endpoint and the reader endpoint), from the Lambdas' group - not from an IP range, so it keeps working as the Lambdas' addresses change.
+  *Check:* `terraform plan`. *New.*
+
+- [ ] **10. The cache.** ElastiCache Serverless for Valkey in those subnets, with only the cache's security group, and usage limits on storage and requests, so nothing runaway can grow the bill. The Lambdas that read or write products move into the VPC (and get the managed policy that lets Lambda create its network interfaces), with `CACHE_ENDPOINT` set.
+  *Check:* `terraform plan`, then the apply button; the end-to-end tests stay green. *New.*
+
+- [ ] **11. Measure it.** A log line per read with hit or miss and how long it took, as in Dave's demo: the first read is a miss, the second a hit, much faster. Then the cache's hit rate in CloudWatch.
+  *Check:* a miss and then a hit in the logs, with the times. *New.*
+
+- [ ] **12. Notes and clean-up.** Lesson 6 module 2 in the README, `docs/notes/caching.md`, then destroy - straight away, since the cache bills by the hour. (A Lambda inside a VPC can make destroy slower while AWS removes its network interfaces.)
+
+Left out on purpose:
+- **Write-through and write-behind:** the course names them for carts, sessions and inventory counts; 06 has none of those.
+- **DAX and Memcached:** the course explains them and chooses ElastiCache for Valkey.
+- **The course's stats function:** it reads Valkey's `INFO` command. Step 12 uses CloudWatch's hit rate instead, which needs no code.
+- **A TTL table for six kinds of data:** 06 has two kinds, products and lists.
 
 ## Phase 3 — Expand your toolkit
 
@@ -470,3 +604,18 @@ The course uses AWS CDK and CodePipeline. I do the same ideas with Terraform and
 ## Phase 6 — Operations
 
 CloudWatch dashboards and alarms, X-Ray and OpenTelemetry tracing, and cost optimisation.
+
+---
+
+## After the course — things it mentions but never builds
+
+When a lesson names something and doesn't build it, it goes here. If no later lesson builds it either, I do it myself at the end.
+
+| What | Where it came up | Why it waits |
+|---|---|---|
+| **API keys** (basic API security) | the course's description of phase 1 | no phase 1 lesson taught them |
+| **A DLQ for the S3 trigger** | lesson 5 taught DLQs; lesson 6 adds 06's first async Lambda | keeps lesson 6 small; SQS comes in phase 2 |
+| **Upload size limits** | lesson 6's security list | needs a presigned POST instead of a PUT |
+| **Virus scanning of uploads** | lesson 6's security list | the course only says "consider" it |
+| **IAM authentication on the cache** | lesson 6, Dave's demo: "in production, enable IAM authentication and disable the default user" | the demo leaves it off; the security group does the work |
+| **Alarms on the cache's hit rate and memory** | lesson 6's monitoring section | phase 6 is about alarms |
