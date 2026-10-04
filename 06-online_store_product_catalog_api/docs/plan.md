@@ -456,7 +456,7 @@ The course's *Scaling with Data Storage*, two modules: S3 for product images, th
 **Before starting** (I write and apply this myself):
 
 - [ ] **0. Permissions for the CI apply role.** In `00-setup/github-oidc/terraform/iam-apply.tf`, the apply role can't create networks or caches yet, which module 2's second half needs:
-  - add `"ec2:*"`, `"elasticache:*"`, `"ssm:*"`, `"sqs:*"`, `"sns:*"`, `"events:*"` and `"pipes:*"` to the `ManageTutorialResources` list, next to `"s3:*"`. EC2 covers the VPC, subnets, security groups and VPC endpoints, and the network interfaces a Lambda gets inside a VPC. SSM is for lesson 7's Parameter Store settings, and SQS, SNS, EventBridge (`events`) and EventBridge Pipes (`pipes`) for lesson 8 - added now, so the role only changes once.
+  - add `"ec2:*"`, `"elasticache:*"`, `"ssm:*"`, `"sqs:*"`, `"sns:*"`, `"events:*"`, `"pipes:*"` and `"firehose:*"` to the `ManageTutorialResources` list, next to `"s3:*"`. EC2 covers the VPC, subnets, security groups and VPC endpoints, and the network interfaces a Lambda gets inside a VPC. SSM is for lesson 7's Parameter Store settings, SQS, SNS, EventBridge (`events`) and EventBridge Pipes (`pipes`) for lesson 8, and Amazon Data Firehose for lesson 9 - added now, so the role only changes once.
   - add a small statement allowing `iam:CreateServiceLinkedRole` on `arn:aws:iam::*:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache`. The first cache in an account makes AWS create that role for itself, and the `aws-hands-on-*` name limit on the IAM statement would block it.
   *Check:* `terraform plan` in `00-setup/github-oidc` shows only the apply role's policy changing; then I apply it.
 
@@ -771,6 +771,84 @@ Not built, and why (decided 2026-10-04):
 - **Lambda event handlers:** the email needs none - the rule sends straight to SNS.
 - **The course's CloudWatch dashboard:** dashboards are phase 6.
 
+### Lesson 9 — Real-time data streaming
+
+The course's *Real-time Data Streaming*, two modules: streaming concepts and Amazon Data Firehose, then transforming and delivering with Firehose. The course's Python code is in `aws-skill-builder/training/aws_developer/09-real_time_data_streaming/`. Comes after lesson 8.
+
+**Who writes it:** Claude, one step at a time, and I review, as in lessons 6 to 8.
+
+**Scope and steps proposed, 2026-10-04; not agreed yet.** Built as a real Go project would do it.
+
+The lesson in one line: **the app hands each event to a Firehose delivery stream and moves on; Firehose collects them for a while (a *buffer*), optionally reshapes them with a Lambda, and writes them to S3 as one file per batch.** No consumer code, nothing to size. Its advice (Joe's): just collecting and delivering → Firehose; several consumers, replay or custom per-event logic → Kinesis Data Streams. And it's *near* real time: the buffer is the delay, traded against cost.
+
+**What 06 builds: a product-view log.** Every successful `GET /products/{id}` sends a `product_view` event to a delivery stream, which writes them into an S3 bucket as gzipped JSON lines, in folders by hour - the course's customer activity, for the one activity 06 has. Module 2 adds a Lambda in the stream that drops test traffic, rejects broken records, and adds the product's name and category.
+
+**Cost:** Firehose has no hourly charge - it bills per GB taken in (each record counted as at least 5 KB), so a few hundred test views cost nothing worth counting. Unlike lesson 6's cache, nothing here bills while idle.
+
+Where I go a different way from the course, on purpose:
+- **A failed send never fails the request.** The view log is analytics; the customer asked for a product. A send that fails logs a WARN and the product is still answered, with a short time limit so a slow Firehose can't slow the API down - the same rule as the cache in lesson 6.
+- **No user or session id on the event.** The course's events carry `user_id` and `session_id`; 06 has no users until Cognito (phase 4). The event carries the `request_id` instead, so a view can be matched to its log lines.
+- **Test traffic is marked by a header, not a `test_` user.** The course drops users whose id starts with `test_`. The end-to-end tests send `X-Traffic-Source: e2e`, the handler copies it onto the event, and module 2's Lambda drops those views.
+
+#### Module 1 — Streaming concepts and Amazon Data Firehose
+
+##### Part A — Terraform, and a test record from the terminal
+
+- [ ] **1. The activity bucket.** A new bucket `aws-hands-on-06-dev-activity-<account-id>` (separate from lesson 6's photos: different data, different rules), all four public-access blocks on, and `force_destroy = true` so the destroy button can delete a bucket full of delivered files.
+  *Check:* `terraform plan` shows only the new bucket resources. *Seen in lesson 6.*
+
+- [ ] **2. The delivery stream.** A new `terraform/firehose.tf`: `aws-hands-on-06-dev-product-views`, records sent in directly by the app (the course's *Direct PUT*), delivered to the activity bucket under `product-views/`. Firehose adds `YYYY/MM/DD/HH/` after the prefix by itself - folders by hour, for free. The course's online-store numbers: **1 MB or 60 seconds**, whichever comes first, so a view lands within about a minute. GZIP on. Error logging to a CloudWatch log group (Dave: without it, a failed delivery shows nothing). The buffer encrypted with an AWS-owned key (Dave's "data held inside a service is easy to forget"). Its own role: write objects to this bucket and write to its log group, nothing else. In Terraform, the S3 destination is `extended_s3` - the plain `s3` one was removed from the AWS provider; it's also the one that allows module 2's Lambda.
+  *Check:* `terraform plan` shows the stream, its role and the log group; after an apply, `aws firehose describe-delivery-stream` says `ACTIVE`. *New:* Firehose.
+
+- [ ] **3. Send a record by hand.** Dave's demo: three `aws firehose put-record` calls from the terminal, with a newline at the end of each record's JSON. The trap he shows: AWS CLI v2 expects the record's data base64-encoded and refuses plain JSON - `--cli-binary-format raw-in-base64-out` makes the CLI encode it for me.
+  *Check:* a minute or so later, `aws s3 ls --recursive` shows a file under `product-views/<year>/<month>/<day>/<hour>/`; `aws s3 cp <file> - | gunzip` prints the three records, one per line. *New.*
+
+##### Part B — The API sends views
+
+- [ ] **4. An `internal/activity` package.** A `View` (time, `event_type` = `product_view`, `product_id`, `request_id`, and `test` for marked traffic), a small `Sender` interface with one `Send(ctx, View)` method, and the Firehose version: `PutRecord` with the JSON and a newline at the end. In Go, the SDK base64-encodes the data itself - step 3's CLI trap doesn't exist here. `go get` the Firehose package and record it in `docs/go-setup.md`.
+  *Check:* `go build ./...` runs clean. *New:* the Firehose SDK.
+
+- [ ] **5. `GET /products/{id}` sends a view.** Only after a 200 - a 404 or a 500 is not a view. It's marked `test` when the request has `X-Traffic-Source: e2e`. A failed send logs a WARN and the product is still answered, and the send gets **500 ms**, so a slow Firehose costs a view, never a slow page. When `ACTIVITY_STREAM` isn't set, nothing is sent, as with the cache in lesson 6. *Recap:* the handler gets its repository through an interface so tests can hand it another one (lesson 4); the sender works the same way.
+  *Check:* unit tests with a plain struct that keeps what it was sent, or returns an error: a 200 sends one view with the right `product_id`; a 404 sends none; a sender that fails still gets a 200; the header gives `test: true`. *New.*
+
+- [ ] **6. Deploy, and see views land.** `ACTIVITY_STREAM` on the `get_product` Lambda, and `firehose:PutRecord` on this stream only in its role. The end-to-end tests send `X-Traffic-Source: e2e` on their requests. (Inside the VPC from lesson 6, half 2, `get_product` would also need a VPC endpoint for Firehose, billed by the hour like Parameter Store's.)
+  *Check:* `GET /products/prod_001` three times; about a minute later, a file in the bucket has three lines, and their `request_id`s match the Lambda's log lines. After an end-to-end run, its views are there too, with `test: true` - module 2 removes them. *New.*
+
+#### Module 2 — Data transformation and delivery
+
+The lesson in one line: **Firehose hands a Lambda each batch before delivering it; the Lambda returns every record with the same id and a result - `Ok` (deliver it), `Dropped` (left out on purpose), or `ProcessingFailed` (broken, written to an error folder instead).** A record whose id doesn't come back counts as failed. A record the code tags as failed is not retried (it would fail the same way); a Lambda that errors or times out is retried 3 times.
+
+##### Part C — The transform Lambda, on my machine only
+
+- [ ] **7. The contract.** `cmd/transform_views`, a handler that takes `events.KinesisFirehoseEvent` and returns `events.KinesisFirehoseResponse` (aws-lambda-go already has both). Every record comes back with its own `recordId`. A Go difference from the course: `Data` is a `[]byte`, and Go's JSON decoding turns Firehose's base64 into bytes by itself, and back on the way out - the decode-and-encode lines Dave calls "the line people forget" happen without me. A record that isn't JSON comes back `ProcessingFailed` with its original bytes, so one bad record fails alone, as in Dave's `except` branch.
+  *Check:* unit tests: a good record comes back `Ok` with the same id; a record that isn't JSON comes back `ProcessingFailed` with its bytes unchanged; a mixed batch returns every id. *New:* Firehose transformation.
+
+- [ ] **8. Drop test traffic, reject incomplete records.** `test: true` → `Dropped`. Missing `event_type`, `product_id` or the time → `ProcessingFailed`. The course's filter, with 06's header in place of its `test_` users.
+  *Check:* unit tests for each result. *New:* `Dropped`.
+
+- [ ] **9. Add the product's name and category.** Looked up through the repository (the in-memory one in tests), **once per product per batch** - a busy product appears many times in one batch. A product that no longer exists: the view is kept `Ok`, without the fields. A lookup that *fails* (DynamoDB unavailable) makes the whole invocation return an error, so Firehose retries it - it's temporary, so a retry can work; tagging those records failed would skip the retry. Why enrich here and not in the handler, which has the product in hand: the course's point - producers stay simple, the stream decides what an event looks like, and later producers (a list view, a cart) get the same fields without each adding them.
+  *Check:* unit tests: the fields are added; two views of one product in a batch make one lookup; a missing product stays `Ok` without them; a failing repository returns an error. *New.*
+
+##### Part D — Terraform, deploy, and check
+
+- [ ] **10. Switch transformation on.** The Lambda (60-second timeout - the console warns below a minute, and a timeout is a failed invocation), its role with `dynamodb:GetItem` on the table only. On the stream: processing turned on with this Lambda, and its own smaller buffer - **1 MB or 60 seconds**, the defaults Dave shows (Lambda's 6 MB request and response limit is why it can't go above 3 MB). The stream's role gets permission to invoke this one function. Failed records go under `errors/`, as the course sets it. The app doesn't change at all.
+  *Check:* `terraform plan` shows the Lambda, the stream changed in place, and the stream role's new permission. *New.*
+
+- [ ] **11. See all three results for real.** Apply, then: a `GET` → a delivered line with `product_name` and `category` the event never had. An end-to-end run → none of its views delivered. A broken record sent by hand with the CLI (step 3) → under `errors/`, with the error code and the original data in `rawData`. Then the stream's monitoring tab: delivery success, data freshness about the buffer interval, and the Lambda's successful runs.
+  *Check:* all three land where they should; the metrics show no delivery errors. *New.*
+
+- [ ] **12. Notes and clean-up.** Lesson 9 in the README (what I built, what tripped me up), `docs/notes/streaming.md`, then destroy.
+
+Not built, and why (proposed 2026-10-04):
+- **Kinesis Data Streams:** one destination, no replay, no second consumer - Joe's heuristic says Firehose. It also bills per shard hour.
+- **Managed Service for Apache Flink and Amazon MSK:** the course only compares them.
+- **`PutRecordBatch`:** each Lambda run answers one request, so there's one view to send. The course's batch call is for a producer holding many events at once.
+- **Cart and purchase events, and CSV for Redshift:** 06 has no carts or orders.
+- **Redshift and OpenSearch streams** (one stream per destination): they bill by the hour and nothing would read them. S3 is the course's default and its cheapest.
+- **SNS fanout to several streams:** there's one stream.
+- **A customer-managed KMS key** for the buffer and the files: KMS is phase 4; the AWS-owned key covers the buffer until then.
+- **Views of the product lists:** the course's `product_view` is one product.
+
 ## Phase 3 — Expand your toolkit
 
 The API in containers (ECS on Fargate) and on EC2 behind a load balancer, resiliency patterns, and integration tests with mocking.
@@ -805,4 +883,6 @@ When a lesson names something and doesn't build it, it goes here. If no later le
 | **Virus scanning of uploads** | lesson 6's security list | the course only says "consider" it |
 | **IAM authentication on the cache** | lesson 6, Dave's demo: "in production, enable IAM authentication and disable the default user" | the demo leaves it off; the security group does the work |
 | **Alarms on the cache's hit rate and memory** | lesson 6's monitoring section | phase 6 is about alarms |
-| **A change history of every product** (rule → Lambda → `AnalyticsEvents` table) | lesson 8, module 2: the course's `analytics_processor`, a light version of event sourcing | agreed to wait; the `AnalyticsEvents` table may come with phase 2's analytics lessons (Kinesis) |
+| **A change history of every product** (rule → Lambda → `AnalyticsEvents` table) | lesson 8, module 2: the course's `analytics_processor`, a light version of event sourcing | agreed to wait; the `AnalyticsEvents` table may come with phase 2's analytics lessons (Kinesis). Lesson 9 shows a no-code way: a second rule on lesson 8's bus, sending to a Firehose stream into S3 |
+| **An alarm on the view stream's delivery** (fires when delivery to S3 fails or falls behind) | lesson 9, module 2's monitoring section; step 3's terminal check is a one-off, not run in CI (decided 2026-10-04) | phase 6 is about alarms |
+| **Querying the view log with Athena** | lesson 9, Dave's demo: Athena reads the gzipped JSON lines as they are | the course mentions it and never queries anything |
