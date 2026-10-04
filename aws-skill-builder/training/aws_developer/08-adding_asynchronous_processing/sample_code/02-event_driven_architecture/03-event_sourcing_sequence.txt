@@ -1,0 +1,6 @@
+# Event sourcing: every change is stored as an event, so the order's state can be rebuilt from them
+1. OrderCreated → Initial order state
+2. PaymentProcessed → Payment confirmation
+3. InventoryReserved → Stock allocation
+4. OrderShipped → Shipping details
+5. OrderDelivered → Final status

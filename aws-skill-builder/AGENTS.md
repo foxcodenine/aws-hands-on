@@ -17,7 +17,15 @@ The repo-wide rules in `../AGENTS.md` still apply here: never run `git commit`/`
 - One `sample_code/` folder per course, with a numbered subfolder per module (`01-lambda_functions_and_api_gateway_basics/`, …).
 - Files are numbered `01-`, `02-`… in the lesson's order. When one snippet defines the same function twice, split it into separate files; `02a`/`02b`/`02c` for variations on one idea.
 - Keep the course's code exactly as taught: no added logic, no fixes, no DynamoDB wiring the lesson didn't show. Short `#` comments only where they help understanding; docstrings become `#` comments.
-- Course pages are behind a login. I paste the lesson text or screenshots; don't try to fetch them. If a tab or section's code isn't in what I pasted, say so rather than guess.
+- Course pages are behind a login, so plain web fetches don't work. Either I paste the lesson text or screenshots, or Claude reads it through Claude in Chrome (my logged-in Chrome). If a tab or section's code isn't in what was pasted or read, say so rather than guess.
+
+## Reading a lesson through Chrome
+
+Tested on course 08, module 1 (2026-10-04):
+- The lesson is in a same-origin iframe, and the whole module (text, video transcripts, code) is one page: open its first section from the outline and take the iframe's text.
+- **Tabs only show their text after a click.** Click every tab and add its text, or it's missed.
+- The browser tool only returns about 1,000 characters per call, so save the lesson as one `.txt` download instead. **Ask me first, every time**: a download needs my OK.
+- That Chrome runs on another computer, so the download lands there. I save it to the repo root, Claude reads it, and it's deleted once the samples are in. It never goes into git.
 
 ## Working rules
 

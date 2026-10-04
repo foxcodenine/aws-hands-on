@@ -1,0 +1,23 @@
+{
+  "eventType": "OrderPlaced",
+  "timestamp": "2024-01-15T10:30:00Z",
+  "orderId": "order_123",
+  "customerId": "customer_456",
+  "orderDetails": {
+    "items": [
+      {
+        "productId": "prod_789",
+        "name": "Wireless Headphones",
+        "quantity": 2,
+        "price": 199.99
+      }
+    ],
+    "totalAmount": 399.98,
+    "shippingAddress": {
+      "street": "123 Main St",
+      "city": "Seattle",
+      "state": "WA",
+      "zipCode": "98101"
+    }
+  }
+}

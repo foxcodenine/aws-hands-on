@@ -1,0 +1,6 @@
+# Event notification: one event, several services react, each on its own
+Customer registers → "User Registered" event → Multiple subscribers:
+                                            ├── Welcome email service
+                                            ├── Recommendation profile service
+                                            ├── Analytics service
+                                            └── Marketing automation service
