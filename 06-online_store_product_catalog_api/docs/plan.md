@@ -456,7 +456,7 @@ The course's *Scaling with Data Storage*, two modules: S3 for product images, th
 **Before starting** (I write and apply this myself):
 
 - [ ] **0. Permissions for the CI apply role.** In `00-setup/github-oidc/terraform/iam-apply.tf`, the apply role can't create networks or caches yet, which module 2's second half needs:
-  - add `"ec2:*"` and `"elasticache:*"` to the `ManageTutorialResources` list, next to `"s3:*"`. EC2 covers the VPC, subnets, security groups and VPC endpoint, and the network interfaces a Lambda gets inside a VPC.
+  - add `"ec2:*"`, `"elasticache:*"` and `"ssm:*"` to the `ManageTutorialResources` list, next to `"s3:*"`. EC2 covers the VPC, subnets, security groups and VPC endpoints, and the network interfaces a Lambda gets inside a VPC. SSM is for lesson 7's Parameter Store settings - added now, so the role only changes once.
   - add a small statement allowing `iam:CreateServiceLinkedRole` on `arn:aws:iam::*:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache`. The first cache in an account makes AWS create that role for itself, and the `aws-hands-on-*` name limit on the IAM statement would block it.
   *Check:* `terraform plan` in `00-setup/github-oidc` shows only the apply role's policy changing; then I apply it.
 
@@ -584,6 +584,93 @@ Left out on purpose:
 - **DAX and Memcached:** the course explains them and chooses ElastiCache for Valkey.
 - **The course's stats function:** it reads Valkey's `INFO` command. Step 12 uses CloudWatch's hit rate instead, which needs no code.
 - **A TTL table for six kinds of data:** 06 has two kinds, products and lists.
+
+### Lesson 7 — Advanced Lambda patterns
+
+The course's *Advanced Lambda Patterns for Optimization and Resilience*. The course's Python code is in `aws-skill-builder/training/aws_developer/07-advanced_lambda_patterns_for_optimization_and_resilience/`. Builds on lesson 6's cache, so it comes after lesson 6.
+
+**Who writes it:** Claude, one step at a time, and I review, as in lesson 6.
+
+#### Module 1 — Lambda layers and configuration
+
+**Scope agreed, 2026-10-03; the steps below are proposed, not agreed yet.** Built as a real Go project would do it, not just to practise the course's tools.
+
+**Why no Lambda layers.** A layer is a zip that Lambda unpacks into `/opt`, shared by several functions. The course uses layers for two things, and Go needs neither:
+- **Shared code** (validation, response helpers, logging): Go shares code through packages at build time. 06 already does: `internal/api`, `internal/repository` and the rest go into every Lambda's binary.
+- **Shared libraries** (Pillow, Pandas): Python loads them from disk at run time, so every function needs a copy. `go build` puts every library inside the one `bootstrap` file, so there is nothing to share.
+
+A layer still has uses in Go - files that aren't Go code (a tool like `ffmpeg`), and AWS's ready-made extensions, like the *Parameters and Secrets* extension that reads and caches parameters. I looked at that extension for step 3 and chose plain Go instead: it only exists inside Lambda, so unit tests and local runs can't use it, and its layer id changes per region and per chip type. A layer would be `aws_lambda_layer_version` in Terraform and `layers = [...]` on the function, if 06 ever needs one.
+
+**What is built: two cache settings in Parameter Store.** Parameter Store is an AWS service that keeps named settings; a Lambda reads them while it runs. Unlike an environment variable, a parameter can be changed without a deploy. The split, as the course recommends:
+- **Environment variables** for what Terraform sets once per environment: the table name, the bucket name, the cache address. These stay as they are.
+- **Parameter Store** for what someone may want to change while the API is running: **cache on/off**, and **how long a product stays cached**.
+
+##### Part A — On my machine only
+
+- [ ] **1. Reading the settings.** A small `internal/config` package. One `GetParameters` call reads both values from `/aws-hands-on/06/dev/cache/enabled` and `/aws-hands-on/06/dev/cache/product-ttl-seconds` (the environment is in the path, as the course's `/store/dev/...`). Each value gets a **default and limits**, like the course's timeout example: on by default; the TTL 1 hour by default, never under 1 minute or over 1 day. A missing or unreadable value uses the default instead of failing. Parameter Store is behind a small interface, so the unit tests use a plain struct holding the values.
+  *Check:* unit tests: good values are used; a missing, empty or out-of-range value gives the default or the nearest limit. *New:* Parameter Store.
+
+- [ ] **2. Keep the settings for 5 minutes.** The settings and the time they were read are kept in a struct. Within 5 minutes the copy is used; after that, they're read again - so a change in Parameter Store reaches every warm Lambda within 5 minutes, and Parameter Store isn't asked on every request. The time is passed in as a plain value, so a test can say "6 minutes later". If a fresh read fails, the last good settings are kept: like the cache, the settings must never fail a request.
+  *Check:* unit tests: a second read within 5 minutes uses the copy (changing the test struct's values doesn't show yet); 6 minutes later, the new values show; a failed read keeps the old values. *New.*
+
+- [ ] **3. The cache uses the settings.** The cached repository from lesson 6 reads them: when the cache is off, reads go straight to DynamoDB; the product TTL comes from the settings. **Writes still delete cached copies when the cache is off**, so switching it back on can't serve a copy older than the switch.
+  *Check:* unit tests: off → the repository answers and nothing is stored in the cache; on → as in lesson 6; a write while off still deletes. *New.*
+
+##### Part B — Terraform, deploy, and try it
+
+- [ ] **4. The parameters and the permission.** Both parameters in Terraform (`aws_ssm_parameter`), with `ignore_changes` on their value: Terraform creates them, and after that the value belongs to whoever changes it in AWS - otherwise the next apply would quietly set it back. The parameter path as an environment variable (`CONFIG_PATH=/aws-hands-on/06/dev`), and `ssm:GetParameters` on that path only, for the Lambdas that read products. Inside the VPC (lesson 6, half 2) the Lambdas also need a VPC endpoint for Parameter Store, which bills by the hour like the cache.
+  *Check:* `terraform plan` shows the two parameters, the policy and the endpoint. *New.*
+
+- [ ] **5. Change a setting without a deploy.** Apply, then switch the cache off with `aws ssm put-parameter --overwrite`. Within about 5 minutes, the logs show reads going straight to DynamoDB; switch it back on and the hits return.
+  *Check:* the change shows in the logs with no deploy, and `terraform plan` afterwards shows no changes (thanks to `ignore_changes`). *New.*
+
+- [ ] **6. Notes and clean-up.** Lesson 7 module 1 in the README, `docs/notes/configuration.md` (including why no layers), then destroy.
+
+Left out on purpose:
+- **Layers**, explained above.
+- **Encrypted parameters** (`SecureString`): 06 has no secret yet. The course points to Secrets Manager for real secrets, in phase 4.
+- **Powertools' parameter cache:** Python only; step 2 is the Go version.
+- **The course's layer rollback script:** no layers to roll back.
+
+#### Module 2 — Circuit breakers and retries
+
+**Scope agreed, 2026-10-03; the steps below are proposed, not agreed yet.** Built as a real Go project would do it.
+
+The lesson's four protections, each for a different failure: a **timeout** (a service that hangs), a **retry with backoff and jitter** (a short blip), a **circuit breaker** (a service that is really down), and a **bulkhead** (one slow service dragging the rest down). Its advice: timeouts always; retries for temporary errors, using the SDK's first; a circuit breaker only for an important service you don't control; nothing added just because the pattern is interesting; and the decisions written down.
+
+**Where 06 starts from.** It calls DynamoDB, the cache (lesson 6) and Parameter Store (lesson 7, module 1). The Go SDK already retries with backoff and jitter (decided in lesson 5), but with numbers we never set; the cache already falls back to DynamoDB; each route already has its own Lambda. What's missing is **time limits**: today a hanging DynamoDB call waits until Lambda's 10 seconds run out, Lambda is stopped, and API Gateway answers with its own error instead of ours.
+
+**The time budget**, which the steps below make true. Lambda allows 10 seconds. One AWS call: 3 attempts × 2 seconds, plus at most 2 waits of 1 second = 8 seconds at worst. And a deadline for the whole request 1 second before Lambda's, so whatever happens, 06 answers itself.
+
+##### Part A — On my machine only
+
+- [ ] **1. Explicit retry settings.** In `internal/db`, the client's retries are set instead of left to the defaults: *standard* mode (backoff with jitter, plus a retry quota so a struggling service isn't flooded), **3 attempts in total**, and at most 1 second between attempts. In Go, `MaxAttempts` counts *all* attempts; Dave's demo shows Python's boto3 counting only the *retries*, so the same number means one more call there. Not *adaptive* mode: the course says it can delay even the first request, and is for a narrow case.
+  *Check:* a unit test asks the client what it recorded - its retryer says 3 attempts - as Dave does in the demo. *New.*
+
+- [ ] **2. A time limit per attempt.** The AWS clients' HTTP client stops each attempt after 2 seconds. A timed-out attempt is retried like a throttle, within the 3 attempts. Parameter Store's client (module 1) is built from the same config, so it gets the same limits.
+  *Check:* `go build ./...` and the unit tests pass. *New.*
+
+- [ ] **3. A deadline for the whole request.** Each handler runs with a deadline 1 second before Lambda's own (read from the `ctx` Lambda passes in). When it passes, every call still running stops, and the handler answers - so the caller always gets 06's error, never API Gateway's. In the unit tests there's no Lambda deadline, so none is added.
+  *Check:* unit test: a handler given a deadline that has already passed answers 503 from the repository's error, without waiting. *New.*
+
+- [ ] **4. A timeout answers 503, like throttling.** `isThrottled` (lesson 5) becomes `isTemporary`: throttling **or** a timeout. Both clear up on their own, so both are `ErrUnavailable` → 503 "try again later". Anything else stays 500.
+  *Check:* unit tests: a throttling error and a timeout error both give `ErrUnavailable`; another AWS error doesn't. *Seen in lesson 5.*
+
+##### Part B — Deploy, check, and write it down
+
+- [ ] **5. See a timeout answer 503 for real.** Like the interlude's red check: set the per-attempt limit to 1 millisecond on purpose, deploy, and call `GET /products/prod_001` - it must answer **503 `service_unavailable` with a `request_id`**, not API Gateway's 502 or 504. Then put it back and deploy again.
+  *Check:* 503 from 06 with the limit broken; 200 again once it's back; the end-to-end tests are green. *New.*
+
+- [ ] **6. The decisions, written down.** The course: "resilience trade-offs should be explicit, not buried in code". A short table in the README, one row per service 06 calls - DynamoDB, the cache, Parameter Store, S3 (presigning makes no network call), and the S3 trigger (async: Lambda retries twice; a DLQ waits in "After the course") - with the protection each has and why. Then `docs/notes/resilience.md`, and destroy.
+  *Check:* every service 06 calls has a row. 
+
+**Not built, and why** (decided 2026-10-03):
+- **A circuit breaker.** The lesson keeps it for an important service you don't control, like a payment provider; for DynamoDB it calls one "overkill". 06 has no such service, and the cache is optional with its own fallback and short timeout. Lesson 5 decided the same. *When to add one:* the day 06 calls a third-party API it depends on, or the logs show a failing cache slowing down many requests.
+- **Our own retry loop** (the course's `retry_with_exponential_backoff`, Dave's decorator). The SDK's standard mode already does backoff with jitter, and a loop of our own around it would multiply the attempts: 3 of ours × 3 of the SDK's = 9 calls.
+- **Choosing a jitter style** (full, decorrelated, equal). The SDK picks one; there's nothing to choose without our own loop.
+- **A bulkhead with reserved concurrency.** Each route already runs in its own Lambda, the simplest bulkhead the course names. Reserving concurrency needs spare concurrency in the account, and nothing has shown one route starving another.
+- **The course's checkout degradation** (payment, shipping, inventory, email). 06 has no orders. Its one optional dependency, the cache, already degrades to DynamoDB.
+- **Honouring `Retry-After`.** That header comes from third-party HTTP APIs; 06 only calls AWS, through the SDK.
 
 ## Phase 3 — Expand your toolkit
 
