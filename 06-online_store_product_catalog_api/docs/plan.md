@@ -456,7 +456,7 @@ The course's *Scaling with Data Storage*, two modules: S3 for product images, th
 **Before starting** (I write and apply this myself):
 
 - [ ] **0. Permissions for the CI apply role.** In `00-setup/github-oidc/terraform/iam-apply.tf`, the apply role can't create networks or caches yet, which module 2's second half needs:
-  - add `"ec2:*"`, `"elasticache:*"` and `"ssm:*"` to the `ManageTutorialResources` list, next to `"s3:*"`. EC2 covers the VPC, subnets, security groups and VPC endpoints, and the network interfaces a Lambda gets inside a VPC. SSM is for lesson 7's Parameter Store settings - added now, so the role only changes once.
+  - add `"ec2:*"`, `"elasticache:*"`, `"ssm:*"`, `"sqs:*"`, `"sns:*"`, `"events:*"` and `"pipes:*"` to the `ManageTutorialResources` list, next to `"s3:*"`. EC2 covers the VPC, subnets, security groups and VPC endpoints, and the network interfaces a Lambda gets inside a VPC. SSM is for lesson 7's Parameter Store settings, and SQS, SNS, EventBridge (`events`) and EventBridge Pipes (`pipes`) for lesson 8 - added now, so the role only changes once.
   - add a small statement allowing `iam:CreateServiceLinkedRole` on `arn:aws:iam::*:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache`. The first cache in an account makes AWS create that role for itself, and the `aws-hands-on-*` name limit on the IAM statement would block it.
   *Check:* `terraform plan` in `00-setup/github-oidc` shows only the apply role's policy changing; then I apply it.
 
@@ -672,6 +672,105 @@ The lesson's four protections, each for a different failure: a **timeout** (a se
 - **The course's checkout degradation** (payment, shipping, inventory, email). 06 has no orders. Its one optional dependency, the cache, already degrades to DynamoDB.
 - **Honouring `Retry-After`.** That header comes from third-party HTTP APIs; 06 only calls AWS, through the SDK.
 
+### Lesson 8 — Adding asynchronous processing
+
+The course's *Adding Asynchronous Processing*, two modules: queues and topics (SQS and SNS), then event-driven architecture. The course's Python code is in `aws-skill-builder/training/aws_developer/08-adding_asynchronous_processing/`. Builds on lesson 6's photo trigger, so it comes after lessons 6 and 7.
+
+**Who writes it:** Claude, one step at a time, and I review, as in lessons 6 and 7.
+
+#### Module 1 — Queues and topics
+
+**Scope agreed, 2026-10-04; the steps below are proposed, not agreed yet.** Built as a real Go project would do it.
+
+The lesson in one line: **a queue (SQS) is one job for one worker, kept until it's done; a topic (SNS) is one message for many listeners at once.** Its advice: stay synchronous when the caller needs the answer now; go async for background work or when several things must react; when unsure, start synchronous.
+
+**What 06 builds: a queue for the photo trigger.** In lesson 6, S3 calls the `process_image` Lambda directly. If it fails, Lambda retries twice and then **the event is gone**. With a queue in between (S3 → SQS → Lambda), a failed photo goes back on the queue and is tried again, and after 5 failures it moves to a **dead-letter queue (DLQ)**, kept to be looked at instead of lost. This closes the "DLQ for the S3 trigger" item in "After the course".
+
+**Why no SNS topic here (decided 2026-10-04).** 06 has nothing that needs a "product changed" message yet, and sending one from the API handler has a weak spot: the product saves, the send fails, and the message is lost. The production way publishes from DynamoDB's own record of changes, which belongs to event-driven architecture - module 2. **If module 2 doesn't use SNS, SNS gets built there**, so nothing from this lesson is lost.
+
+##### Part A — Terraform
+
+- [ ] **1. The queue and its dead-letter queue.** `aws-hands-on-06-dev-image-uploads` and `aws-hands-on-06-dev-image-uploads-dlq`, with Dave's numbers: a **visibility timeout** of 60 seconds (while one worker has a message, SQS hides it from the others; AWS says at least 6 × the Lambda's 10-second timeout), and a **redrive policy** that moves a message to the DLQ after 5 receives (AWS says at least 5, so two unlucky blips can't dead-letter a good message). The DLQ keeps messages for 14 days, the longest SQS allows. The DLQ is created first: a queue can only point at one that exists.
+  *Check:* `terraform plan` shows the two queues and the redrive policy. *New:* SQS.
+
+- [ ] **2. S3 sends to the queue instead of the Lambda.** The bucket notification from lesson 6 points at the queue. A **queue policy** lets this bucket, and only this bucket, send to it - the queue's version of the invoke permission S3 had on the Lambda, which goes away. *Recap:* a resource policy says who may use a resource; lesson 6's `aws_lambda_permission` was one.
+  *Check:* `terraform plan` shows the notification changing, the queue policy added, and the Lambda permission removed. *New.*
+
+##### Part B — The Lambda reads the queue
+
+- [ ] **3. `process_image` takes a batch from the queue.** The handler now gets an SQS event: up to 10 messages, each with an S3 event inside its body (two layers to unwrap). Each photo is saved with lesson 6's `SetImage`. Two things to get right:
+  - **Partial batch response:** a failed message is reported by its id and the loop carries on, so only that one is retried - not the 9 good ones with it.
+  - **S3's test message:** when the notification is first set up, S3 sends one `s3:TestEvent` message to the queue. It's skipped, not treated as an error.
+
+  Saving the same photo twice is harmless (same key, same values), which matters because a standard queue can deliver a message more than once.
+  *Check:* unit tests: a good batch reports no failures; one bad message in a batch is the only one reported; the test message is skipped. *New:* SQS events, partial batch responses.
+
+- [ ] **4. Connect the queue to the Lambda.** An **event source mapping**: Lambda polls the queue itself and calls the function with batches of up to 10 - no polling code of our own. It needs `ReportBatchItemFailures` switched on; without it, Lambda treats a reported failure as success and deletes the whole batch, as Dave shows. The role gets `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:GetQueueAttributes` on this queue only.
+  *Check:* `terraform plan` shows the mapping with `ReportBatchItemFailures`. *New.*
+
+##### Part C — Deploy and check
+
+- [ ] **5. A good photo, and a poison one.** Apply, then upload a photo for a real product: `image_key` appears on it as before. Then upload `products/not-a-product/main.jpg` - a photo for a product that doesn't exist, which fails every time (a *poison message*). Watch it fail 5 times, a minute apart (the visibility timeout), then land in the DLQ, where `aws sqs receive-message` on the DLQ shows it.
+  *Check:* the real photo is saved; the poison one is in the DLQ after about 5 minutes, and the main queue is empty. *New.*
+
+- [ ] **6. Notes and clean-up.** The end-to-end photo test from lesson 6 still passes through the queue. Lesson 8 module 1 in the README, `docs/notes/async.md`, the DLQ row removed from "After the course", then destroy.
+
+Not built, and why (decided 2026-10-04):
+- **An SNS topic**, explained above: waits for module 2, and is built there if module 2 doesn't use SNS.
+- **A FIFO queue:** the order photos are saved in doesn't matter, and saving one twice is harmless, so a standard queue is right.
+- **The course's queue-depth scaling script:** Lambda's event source mapping scales the consumers itself.
+- **The order workflow with rollback, and the email and SMS messages:** 06 has no orders or customers.
+- **Message attributes and long-polling settings:** nothing reads the attributes, and the event source mapping long-polls on its own.
+
+#### Module 2 — Event-driven architecture
+
+**Scope agreed, 2026-10-04; the steps below are proposed, not agreed yet.** Built as a real Go project would do it.
+
+The lesson in one line: **a service announces "something happened" once, and EventBridge's rules send it only to the places that want it.** Unlike SNS, which gives every subscriber a copy, EventBridge picks targets by the event's content. Each target gets retries and a dead-letter queue. The trade-off is *eventual consistency*: the caller is answered before every reaction has happened.
+
+**What 06 builds: a "Product Changed" event, and an email to me when it happens.** This is where SNS gets built, as promised in module 1: the course uses SNS as a target of a rule.
+
+```
+Products table ──► DynamoDB Stream ──► EventBridge Pipe ──► event bus ──► rule ──► SNS topic ──► my email
+  (the save)       (list of changes)     (connector, no code)  (router)
+```
+
+**Why the event comes from the save, not from the API (decided 2026-10-04).** The course's handlers call EventBridge themselves after saving. If the save works and that call fails, the event is lost and nobody knows. Instead, **DynamoDB Streams** records every change to the table as part of the save itself, and an **EventBridge Pipe** (an AWS-managed connector, set up in Terraform, no code) reads those changes and puts them on the bus, retrying until it works. So every `POST`, `PUT` and new photo becomes an event, the API code doesn't change, and no event can go missing between the save and the send. Streams and Pipes are not in the course; they're how production closes that gap.
+
+##### Part A — Terraform: from the save to the bus
+
+- [ ] **1. A stream on the Products table.** `stream_enabled = true` with `NEW_AND_OLD_IMAGES`, so each change record holds the product before and after. Each record says INSERT (`POST`) or MODIFY (`PUT`, or a new photo). The seed script's writes are changes too, so they become events after every apply.
+  *Check:* `terraform plan` changes the table in place, nothing replaced. *New:* DynamoDB Streams.
+
+- [ ] **2. The event bus, and a log of everything on it.** A custom bus, `aws-hands-on-06-dev-catalog` - the course's "one bus per business area", and 06 has one area. Plus a catch-all rule that copies every event on the bus into a CloudWatch log group, so I can always see what was announced (as Dave says, the logs are the evidence).
+  *Check:* `terraform plan` shows the bus, the rule and the log group. *New:* EventBridge.
+
+- [ ] **3. The pipe.** Source: the table's stream. Target: the bus, with source `catalog.products` and detail-type `Product Changed`. Its own role can read the stream and put events on this bus only. A failed hand-over is retried, then goes to a dead-letter queue. *Recap:* a DLQ keeps what couldn't be delivered, instead of losing it (lesson 8, module 1).
+  *Check:* `terraform plan`; after an apply, a `PUT` shows up as an event in the catch-all log. *New:* EventBridge Pipes.
+
+##### Part B — The listener: an email
+
+- [ ] **4. The SNS topic and my email subscription.** `aws-hands-on-06-dev-product-changes`, with a topic policy that lets EventBridge (and only it) publish to it. *Recap:* a resource policy, like lesson 8's queue policy. The email address is a Terraform variable, never in the repo: locally an environment variable, and in CI a GitHub Actions variable. AWS emails a "confirm subscription" link first; nothing arrives until I click it.
+  *Check:* `terraform plan` shows the topic, the policy and the subscription. *New:* SNS.
+
+- [ ] **5. The rule.** Matches `catalog.products` events whose change is INSERT or MODIFY, and sends them to the topic. An **input transformer** turns the raw change record into a readable line: "Product *Wireless Headphones* (prod_001) was changed." A **retry policy** and a **dead-letter queue** on the target, as the course does.
+  *Check:* `terraform plan` shows the rule, its target with the retry policy and DLQ, and the DLQ's queue policy for EventBridge. *New:* rules, event patterns, input transformers.
+
+##### Part C — Deploy and check
+
+- [ ] **6. Change a product, get an email.** Apply, confirm the subscription, then `POST` a product and `PUT` it: two emails, and both events in the catch-all log. A new photo gives a "changed" email too.
+  *Check:* the emails arrive within seconds; the log shows each event with its detail. *New.*
+
+- [ ] **7. Notes and clean-up.** Lesson 8 module 2 in the README, `docs/notes/async.md` (both modules), then destroy.
+
+Not built, and why (decided 2026-10-04):
+- **The API publishing events itself** (the course's `put_events`): it can lose an event, explained above.
+- **Three buses** (orders, inventory, customers): 06 has one business area, the catalog.
+- **The course's order, inventory and customer events and patterns** (customer tiers, order amounts, states): 06 has no orders or customers.
+- **A change history in the `AnalyticsEvents` table** (the course's `analytics_processor`, a light version of event sourcing): agreed to wait; it's in "After the course".
+- **Lambda event handlers:** the email needs none - the rule sends straight to SNS.
+- **The course's CloudWatch dashboard:** dashboards are phase 6.
+
 ## Phase 3 — Expand your toolkit
 
 The API in containers (ECS on Fargate) and on EC2 behind a load balancer, resiliency patterns, and integration tests with mocking.
@@ -701,8 +800,9 @@ When a lesson names something and doesn't build it, it goes here. If no later le
 | What | Where it came up | Why it waits |
 |---|---|---|
 | **API keys** (basic API security) | the course's description of phase 1 | no phase 1 lesson taught them |
-| **A DLQ for the S3 trigger** | lesson 5 taught DLQs; lesson 6 adds 06's first async Lambda | keeps lesson 6 small; SQS comes in phase 2 |
+| **A DLQ for the S3 trigger** | lesson 5 taught DLQs; lesson 6 adds 06's first async Lambda | keeps lesson 6 small; now planned in lesson 8, module 1 (S3 → SQS → Lambda with a DLQ) |
 | **Upload size limits** | lesson 6's security list | needs a presigned POST instead of a PUT |
 | **Virus scanning of uploads** | lesson 6's security list | the course only says "consider" it |
 | **IAM authentication on the cache** | lesson 6, Dave's demo: "in production, enable IAM authentication and disable the default user" | the demo leaves it off; the security group does the work |
 | **Alarms on the cache's hit rate and memory** | lesson 6's monitoring section | phase 6 is about alarms |
+| **A change history of every product** (rule → Lambda → `AnalyticsEvents` table) | lesson 8, module 2: the course's `analytics_processor`, a light version of event sourcing | agreed to wait; the `AnalyticsEvents` table may come with phase 2's analytics lessons (Kinesis) |
