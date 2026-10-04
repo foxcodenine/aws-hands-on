@@ -1,0 +1,7 @@
+# A layer is a .zip; Lambda extracts it to /opt. Python modules go under python/
+layer/
+├── python/
+│   ├── product_validator.py
+│   ├── database_helper.py
+│   └── response_formatter.py
+└── requirements.txt

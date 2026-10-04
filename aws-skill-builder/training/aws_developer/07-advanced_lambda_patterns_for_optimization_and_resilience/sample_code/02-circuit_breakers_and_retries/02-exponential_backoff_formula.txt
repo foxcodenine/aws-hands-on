@@ -1,0 +1,8 @@
+# The wait doubles after each failure
+wait_time = base_delay * (2 ** attempt_number)
+
+Attempt 1: 100ms * (2^0) = 100ms
+Attempt 2: 100ms * (2^1) = 200ms
+Attempt 3: 100ms * (2^2) = 400ms
+Attempt 4: 100ms * (2^3) = 800ms
+Attempt 5: 100ms * (2^4) = 1600ms

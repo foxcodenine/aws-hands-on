@@ -1,0 +1,4 @@
+# Every publish makes a new version with its own ARN; a function is attached to one exact version
+arn:aws:lambda:<region>:<account-id>:layer:<layer-name>:<version>
+
+arn:aws:lambda:us-east-1:123456789012:layer:product-utilities:2

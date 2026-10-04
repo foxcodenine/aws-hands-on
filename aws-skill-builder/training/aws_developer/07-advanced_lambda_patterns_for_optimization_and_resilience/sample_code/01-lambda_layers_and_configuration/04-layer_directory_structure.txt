@@ -1,0 +1,8 @@
+# Step 1: prepare the layer code, with the modules inside python/
+product-utilities-layer/
+├── python/
+│   ├── __init__.py
+│   ├── product_validator.py
+│   ├── database_helper.py
+│   └── response_formatter.py
+└── requirements.txt
