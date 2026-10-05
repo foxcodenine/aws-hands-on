@@ -462,7 +462,7 @@ The course's *Scaling with Data Storage*, two modules: S3 for product images, th
 
 #### Module 1 — Amazon S3 for product images
 
-**Scope agreed, 2026-10-03; the steps below are proposed, not agreed yet.**
+**Scope agreed, 2026-10-03; steps agreed, 2026-10-05.**
 
 The idea in one line: **DynamoDB keeps the product, S3 keeps the photo, and the product stores the photo's key.** The photo never passes through Lambda: Lambda hands out a *presigned URL* - a link with a signature in it that allows one action on one object for a short time - and the client talks to S3 directly.
 
@@ -477,7 +477,7 @@ Where I go a different way from the course, on purpose:
 - [ ] **1. Images bucket.** A new `terraform/s3.tf`: the bucket `aws-hands-on-06-dev-product-images-<account-id>` (bucket names are shared by every AWS account in the world; the account id makes it unique, where the course uses a random uuid), versioning on, and all four public-access blocks on. `force_destroy = true`, because without it the destroy button fails on a bucket that still has photos (and old versions of them) in it. The bucket name as an output.
   *Check:* `terraform plan` shows the new bucket resources, and nothing else changes. *Seen in 02a and 00-setup.*
 
-- [ ] **2. Lifecycle rule.** For `products/`: Standard-IA after 30 days, Glacier after 90, deleted after 7 years (2555 days), as the course has it. One addition of mine: with versioning on, re-uploading `main.jpg` keeps the old photo forever as a hidden version, so old versions are deleted after 30 days.
+- [ ] **2. Lifecycle rule.** For `products/`: Standard-IA after 30 days, Glacier Instant Retrieval after 90, deleted after 7 years (2555 days). The course moves photos to `GLACIER` (Flexible Retrieval), where a photo can't be downloaded until it's restored, which takes minutes to hours - fine for an archive, wrong for photos a store shows. `GLACIER_IR` costs about the same to store and stays instant (decided 2026-10-05). One addition of mine: with versioning on, re-uploading `main.jpg` keeps the old photo forever as a hidden version, so old versions are deleted after 30 days.
   *Check:* after a deploy, `aws s3api get-bucket-lifecycle-configuration` shows the rule. *New.*
 
 ##### Part B — Upload URL

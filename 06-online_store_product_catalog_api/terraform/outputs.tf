@@ -7,3 +7,8 @@ output "products_table" {
   description = "DynamoDB table the Lambdas read as PRODUCTS_TABLE"
   value       = aws_dynamodb_table.products.name
 }
+
+output "s3_product_images" {
+  description = "S3 bucket the product photos are uploaded to, through presigned URLs"
+  value       = aws_s3_bucket.product_images.bucket
+}
