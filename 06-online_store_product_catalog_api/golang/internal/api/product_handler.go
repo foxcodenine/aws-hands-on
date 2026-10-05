@@ -4,6 +4,7 @@ package api
 import (
 	"06-online_store_product_catalog_api/internal/models"
 	"06-online_store_product_catalog_api/internal/repository"
+	"06-online_store_product_catalog_api/internal/storage"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,10 +28,21 @@ type ProductStore interface {
 
 // ---------------------------------------------------------------------
 
+// ImageSigner is what the photo routes need to make signed links. The real one
+// is *storage.Presigner, which already has both methods; the tests use a plain
+// struct that returns a fixed link or an error.
+type ImageSigner interface {
+	UploadURL(ctx context.Context, key string) (string, error)
+	DownloadURL(ctx context.Context, key string) (string, error)
+}
+
+// ---------------------------------------------------------------------
+
 // ProductHandler has one method per route. Each Lambda in cmd/ builds it once
 // at cold start, then points lambda.Start at the one method its route needs.
 type ProductHandler struct {
-	Repo ProductStore
+	Repo   ProductStore
+	Signer ImageSigner // only set in the Lambdas that serve photo routes
 }
 
 // ---------------------------------------------------------------------
@@ -238,4 +250,60 @@ func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyR
 	}
 
 	return respond(http.StatusOK, updated)
+}
+
+// ---------------------------------------------------------------------
+
+// uploadURLAnswer is the 200 body of POST /products/{id}/upload-url.
+type uploadURLAnswer struct {
+	UploadURL   string `json:"upload_url"`
+	ObjectKey   string `json:"object_key"`
+	ContentType string `json:"content_type"`
+	ExpiresIn   int    `json:"expires_in"`
+}
+
+// ---------------------------------------------------------------------
+
+// UploadURL serves POST /products/{id}/upload-url: a signed link the client
+// uploads the product's photo to, straight to S3. The photo never passes
+// through Lambda. Needs h.Signer to be set.
+func (h *ProductHandler) UploadURL(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+
+	// Step 1: the id comes from the URL.
+	id := req.PathParameters["id"]
+
+	if id == "" {
+		return reject(ctx, http.StatusBadRequest, codeBadRequest, "Product ID required")
+	}
+
+	// Step 2: only a real product gets a link. Making a link never asks S3
+	// anything, so this lookup is the only check that the product exists.
+	_, ok, err := h.Repo.GetProduct(ctx, id)
+
+	if err != nil {
+		return fail(ctx, "upload_url", id, err)
+	}
+
+	if !ok {
+		return reject(ctx, http.StatusNotFound, codeNotFound, "Product not found")
+	}
+
+	// Step 3: sign a link for this product's photo.
+	key := storage.ImageKey(id)
+	url, err := h.Signer.UploadURL(ctx, key)
+
+	if err != nil {
+		return fail(ctx, "upload_url", id, err)
+	}
+
+	// Step 4: the link, plus the Content-Type the client must send with the
+	// upload - S3 refuses it without exactly that header.
+	answer := uploadURLAnswer{
+		UploadURL:   url,
+		ObjectKey:   key,
+		ContentType: storage.ImageContentType,
+		ExpiresIn:   int(storage.URLExpiry.Seconds()),
+	}
+
+	return respond(http.StatusOK, answer)
 }

@@ -17,9 +17,10 @@ import (
 // URLExpiry is how long a presigned URL works, as the course has it.
 const URLExpiry = time.Hour
 
-// imageContentType is the only type an upload URL accepts. It's part of the
-// signature, so S3 refuses an upload sent as anything else.
-const imageContentType = "image/jpeg"
+// ImageContentType is the only type an upload URL accepts. It's part of the
+// signature, so S3 refuses an upload sent as anything else. Exported so the
+// upload-url answer can tell the client which Content-Type to send.
+const ImageContentType = "image/jpeg"
 
 // ---------------------------------------------------------------------
 
@@ -63,7 +64,7 @@ func (p *Presigner) UploadURL(ctx context.Context, key string) (string, error) {
 	input := &s3.PutObjectInput{
 		Bucket:      aws.String(p.bucket),
 		Key:         aws.String(key),
-		ContentType: aws.String(imageContentType),
+		ContentType: aws.String(ImageContentType),
 	}
 
 	req, err := p.client.PresignPutObject(ctx, input, s3.WithPresignExpires(URLExpiry), keepContentType)
@@ -121,7 +122,7 @@ func setContentType(ctx context.Context, in middleware.BuildInput, next middlewa
 
 	// Put the header back.
 	if ok {
-		req.Header.Set("Content-Type", imageContentType)
+		req.Header.Set("Content-Type", ImageContentType)
 	}
 
 	// Pass the request on to the next stage, which ends with signing the link.
