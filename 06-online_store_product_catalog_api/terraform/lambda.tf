@@ -13,14 +13,17 @@ locals {
     "options",
     "insert_product",
     "update_product",
+    "upload_url",
   ]
 
-  # The Lambdas that write to the table. They get the write role from iam.tf;
-  # every other Lambda gets the read role.
-  writers = [
-    "insert_product",
-    "update_product",
-  ]
+  # Which role each Lambda runs as (iam.tf). The ones that write to the table get
+  # the write role, upload_url gets its own, and any Lambda not listed here gets
+  # the read role.
+  roles = {
+    insert_product = aws_iam_role.lambda_writer.arn
+    update_product = aws_iam_role.lambda_writer.arn
+    upload_url     = aws_iam_role.upload_url.arn
+  }
 }
 
 # for_each turns one block into one per function, keyed by name. Referring to a
@@ -40,9 +43,9 @@ resource "aws_lambda_function" "functions" {
   function_name = "${local.name}-${each.key}"
 
   # The role from iam.tf - what the function is allowed to do while running.
-  # If this function is in the writers list (insert_product, update_product),
-  # it gets the write role; otherwise it gets the read role.
-  role = contains(local.writers, each.key) ? aws_iam_role.lambda_writer.arn : aws_iam_role.lambda.arn
+  # lookup finds this function's role in local.roles, or gives the read role
+  # when it isn't listed.
+  role = lookup(local.roles, each.key, aws_iam_role.lambda.arn)
 
   # Lambda's default is 3 seconds; the SDK's retries need more room. Stays under
   # API Gateway's 29-second limit.
@@ -57,11 +60,13 @@ resource "aws_lambda_function" "functions" {
   # redeploys the function whenever the zipped code actually changes
   source_code_hash = data.archive_file.functions[each.key].output_base64sha256
 
-  # How main.go learns which table to use, instead of hardcoding it. Set on every
-  # function for simplicity; options just ignores it.
+  # How main.go learns which table and bucket to use, instead of hardcoding them.
+  # Set on every function for simplicity; a function that doesn't need one
+  # ignores it. Knowing a bucket's name gives no access to it - the role does.
   environment {
     variables = {
-      PRODUCTS_TABLE = aws_dynamodb_table.products.name
+      PRODUCTS_TABLE        = aws_dynamodb_table.products.name
+      PRODUCT_IMAGES_BUCKET = aws_s3_bucket.product_images.bucket
     }
   }
 }

@@ -29,6 +29,9 @@ output.json
 *.tfvars
 !*.tfvars.example
 
+# Test photos for the upload requests in products.http
+06-online_store_product_catalog_api/golang/http/*.jpg
+
 # Go test coverage
 cover.out
 cover.html

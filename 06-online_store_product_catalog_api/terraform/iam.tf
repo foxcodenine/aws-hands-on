@@ -1,9 +1,10 @@
 # Two roles, like the course's grant_read_data and grant_read_write_data: the
 # Lambdas that only read get the read role, and only insert_product and
 # update_product get the one that can write. Least privilege - a read Lambda
-# can't change the table, even by mistake.
+# can't change the table, even by mistake. A third role, for upload_url, is at
+# the end.
 
-# The trust policy both roles share: only the Lambda service may use them.
+# The trust policy every role shares: only the Lambda service may use them.
 locals {
   lambda_trust_policy = jsonencode({
     "Version" : "2012-10-17",
@@ -68,6 +69,24 @@ resource "aws_iam_policy" "products_write" {
   })
 }
 
+# Uploading a photo: s3:PutObject under products/ only. upload_url never uploads
+# anything itself, but a presigned link can never do more than whoever signed
+# it - without this, S3 refuses the client's upload with 403 Access Denied.
+resource "aws_iam_policy" "photos_upload" {
+  name = "${local.name}-photos-upload"
+
+  policy = jsonencode({
+    "Version" : "2012-10-17",
+    "Statement" : [
+      {
+        "Effect" : "Allow",
+        "Action" : "s3:PutObject",
+        "Resource" : "${aws_s3_bucket.product_images.arn}/products/*"
+      }
+    ]
+  })
+}
+
 # --- Read role ------------------------------------------------------------------------------------
 
 # get_product, query_products and options run as this role.
@@ -114,4 +133,31 @@ resource "aws_iam_role_policy_attachment" "writer_products_read" {
 resource "aws_iam_role_policy_attachment" "writer_products_write" {
   role       = aws_iam_role.lambda_writer.name
   policy_arn = aws_iam_policy.products_write.arn
+}
+
+# --- Upload role ----------------------------------------------------------------------------------
+
+# upload_url runs as this role: it reads the table (is the product real?) and
+# signs upload links for the photos bucket.
+resource "aws_iam_role" "upload_url" {
+  name               = "${local.name}-upload-url-role"
+  assume_role_policy = local.lambda_trust_policy
+}
+
+# CloudWatch logs, the same as the other roles.
+resource "aws_iam_role_policy_attachment" "upload_url_basic_execution" {
+  role       = aws_iam_role.upload_url.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+# Lets the upload role read the products table.
+resource "aws_iam_role_policy_attachment" "upload_url_products_read" {
+  role       = aws_iam_role.upload_url.name
+  policy_arn = aws_iam_policy.products_read.arn
+}
+
+# Lets the upload role sign links that S3 will accept.
+resource "aws_iam_role_policy_attachment" "upload_url_photos_upload" {
+  role       = aws_iam_role.upload_url.name
+  policy_arn = aws_iam_policy.photos_upload.arn
 }

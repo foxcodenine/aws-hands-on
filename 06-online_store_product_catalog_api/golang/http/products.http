@@ -126,3 +126,30 @@ Content-Type: application/json
   "price": 1.00,
   "version": 1
 }
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Ask for a photo upload link - expect 200 with upload_url, object_key, content_type and expires_in
+POST {{baseUrl}}/products/prod_001/upload-url
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Ask for a link for a product that doesn't exist - expect 404 "Product not found"
+POST {{baseUrl}}/products/prod_999/upload-url
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Upload the photo: paste upload_url from the first request above, and put any
+# small JPEG next to this file as photo.jpg (it's gitignored). The link works
+# for an hour.
+@uploadUrl = paste-upload_url-here
+
+### Upload with the right Content-Type - expect 200 and an empty body
+PUT {{uploadUrl}}
+Content-Type: image/jpeg
+
+< ./photo.jpg
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Upload as another type - expect 403 SignatureDoesNotMatch: the type is part of the signature
+PUT {{uploadUrl}}
+Content-Type: image/png
+
+< ./photo.jpg

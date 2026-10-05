@@ -32,6 +32,13 @@ resource "aws_api_gateway_resource" "product_id" {
   path_part   = "{id}"
 }
 
+# /products/{id}/upload-url - asks for a link to upload that product's photo.
+resource "aws_api_gateway_resource" "upload_url" {
+  rest_api_id = aws_api_gateway_rest_api.api.id
+  parent_id   = aws_api_gateway_resource.product_id.id
+  path_part   = "upload-url"
+}
+
 # --- The routes -----------------------------------------------------------------------------------
 
 # One entry per route, keyed by the route itself. Each says which path, which
@@ -45,6 +52,9 @@ locals {
     "GET /products/{id}"     = { path = aws_api_gateway_resource.product_id.id, method = "GET", function = "get_product" }
     "PUT /products/{id}"     = { path = aws_api_gateway_resource.product_id.id, method = "PUT", function = "update_product" }
     "OPTIONS /products/{id}" = { path = aws_api_gateway_resource.product_id.id, method = "OPTIONS", function = "options" }
+
+    "POST /products/{id}/upload-url"    = { path = aws_api_gateway_resource.upload_url.id, method = "POST", function = "upload_url" }
+    "OPTIONS /products/{id}/upload-url" = { path = aws_api_gateway_resource.upload_url.id, method = "OPTIONS", function = "options" }
   }
 }
 
