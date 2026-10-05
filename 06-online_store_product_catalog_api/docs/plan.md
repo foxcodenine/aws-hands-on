@@ -474,7 +474,7 @@ Where I go a different way from the course, on purpose:
 
 ##### Part A — The bucket
 
-- [ ] **1. Images bucket.** A new `terraform/s3.tf`: the bucket `aws-hands-on-06-dev-product-images-<account-id>` (bucket names are shared by every AWS account in the world; the account id makes it unique, where the course uses a random uuid), versioning on, and all four public-access blocks on. `force_destroy = true`, because without it the destroy button fails on a bucket that still has photos (and old versions of them) in it. The bucket name as an output.
+- [x] **1. Images bucket.** A new `terraform/s3.tf`: the bucket `aws-hands-on-06-dev-product-images-<account-id>` (bucket names are shared by every AWS account in the world; the account id makes it unique, where the course uses a random uuid), versioning on, and all four public-access blocks on. `force_destroy = true`, because without it the destroy button fails on a bucket that still has photos (and old versions of them) in it. The bucket name as an output.
   *Check:* `terraform plan` shows the new bucket resources, and nothing else changes. *Seen in 02a and 00-setup.*
 
 - [ ] **2. Lifecycle rule.** For `products/`: Standard-IA after 30 days, Glacier Instant Retrieval after 90, deleted after 7 years (2555 days). The course moves photos to `GLACIER` (Flexible Retrieval), where a photo can't be downloaded until it's restored, which takes minutes to hours - fine for an archive, wrong for photos a store shows. `GLACIER_IR` costs about the same to store and stays instant (decided 2026-10-05). One addition of mine: with versioning on, re-uploading `main.jpg` keeps the old photo forever as a hidden version, so old versions are deleted after 30 days.
@@ -482,8 +482,9 @@ Where I go a different way from the course, on purpose:
 
 ##### Part B — Upload URL
 
-- [ ] **3. The presigner.** A small `internal/storage` package with the S3 client's presigner: `UploadURL(ctx, key)` and, for step 8, `DownloadURL(ctx, key)`. Both last an hour, as the course has it. The object key is `products/{id}/main.jpg`. (The course's `signature_version='s3v4'` config line has no Go counterpart: the Go SDK always signs that way.) `go get` the S3 package and record it in `docs/go-setup.md`.
-  *Check:* `go build ./...` runs clean. *New:* presigned URLs.
+- [x] **3. The presigner.** A small `internal/storage` package with the S3 client's presigner: `UploadURL(ctx, key)` and, for step 8, `DownloadURL(ctx, key)`. Both last an hour, as the course has it. The object key is `products/{id}/main.jpg`. (The course's `signature_version='s3v4'` config line has no Go counterpart: the Go SDK always signs that way.) `go get` the S3 package and record it in `docs/go-setup.md`.
+  The Go SDK drops `Content-Type` from any presigned request without a body, so on its own an upload URL would accept any file type (Python's boto3, the course's, keeps it). A small `keepContentType` stage puts it back into the signature (decided 2026-10-05).
+  *Check:* `go build ./...` runs clean; unit tests sign with made-up credentials and check the bucket, key, one-hour expiry, and `content-type` among the signed headers. *New:* presigned URLs.
 
 - [ ] **4. `POST /products/{id}/upload-url` handler.** 400 without an id, 404 if the product doesn't exist, otherwise 200 with `upload_url`, `object_key` and `expires_in`. The URL is signed for `Content-Type: image/jpeg`, so S3 refuses anything sent as another type - the course's "restrict uploads to images". The handler gets the presigner through a small interface, like it gets the repository, so the unit tests use a plain struct that returns a fixed URL or an error.
   *Check:* unit tests for 200, 404 and 500 pass. *New:* a second dependency in the handler.

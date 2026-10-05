@@ -27,3 +27,9 @@ go mod tidy
 # repository imports it directly, to read an AWS error's code and spot
 # DynamoDB throttling. Mark it direct.
 go mod tidy
+
+# Install the S3 SDK, for presigned photo URLs (lesson 6). v1.106.0 is the
+# release built against the core SDK already here (v1.43.0); the newest one
+# would have upgraded the core SDK and smithy-go as well.
+go get github.com/aws/aws-sdk-go-v2/service/s3@v1.106.0
+go mod tidy
