@@ -350,3 +350,56 @@ func TestUpdateProductOnAMissingIDReturnsNotFound(t *testing.T) {
 		t.Errorf("err = %v, want ErrProductNotFound", err)
 	}
 }
+
+// ---------------------------------------------------------------------
+
+// Checks that SetImage saves the three photo fields on a real table, and
+// leaves version alone - the SET expression and its placeholders really work.
+func TestSetImageSavesThePhotoFields(t *testing.T) {
+	repo, ctx := newTestRepository(t)
+
+	product := models.Product{ID: "prod_001", Title: "Wireless Headphones", Category: "Electronics", Price: 199.99, Version: 1}
+
+	err := repo.InsertProduct(ctx, product)
+	if err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	err = repo.SetImage(ctx, "prod_001", "products/prod_001/main.jpg", 48213, "2026-10-06T10:00:00Z")
+	if err != nil {
+		t.Fatalf("SetImage: %v", err)
+	}
+
+	got, _, err := repo.GetProduct(ctx, "prod_001")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	if got.ImageKey != "products/prod_001/main.jpg" || got.ImageSize != 48213 || got.ImageUploadedAt != "2026-10-06T10:00:00Z" {
+		t.Errorf("photo fields = %q, %d, %q; want the ones just saved", got.ImageKey, got.ImageSize, got.ImageUploadedAt)
+	}
+
+	if got.Version != 1 {
+		t.Errorf("Version = %d, want 1 (unchanged)", got.Version)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// Checks that SetImage on a missing id answers ErrProductNotFound instead of
+// creating a product that has nothing but a photo - attribute_exists(id).
+func TestSetImageOnAMissingIDReturnsNotFound(t *testing.T) {
+	repo, ctx := newTestRepository(t)
+
+	err := repo.SetImage(ctx, "prod_999", "products/prod_999/main.jpg", 10, "2026-10-06T10:00:00Z")
+
+	if !errors.Is(err, ErrProductNotFound) {
+		t.Errorf("err = %v, want ErrProductNotFound", err)
+	}
+
+	_, exists, _ := repo.GetProduct(ctx, "prod_999")
+
+	if exists {
+		t.Error("prod_999 exists after SetImage, want no half-product created")
+	}
+}
