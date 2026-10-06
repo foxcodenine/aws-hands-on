@@ -509,7 +509,7 @@ Split because it spreads: a new method on the `ProductStore` interface has to be
 - [x] **6d. `SetImage` in the in-memory repository.** The same rules, for the unit tests. Plus one fix found on the way: the in-memory `UpdateProduct` replaces the whole product, so a `PUT` would wipe the photo; it has to keep the photo fields, as the DynamoDB `SET` does by itself.
   *Check:* a unit test: a `PUT` after a photo keeps the photo. *Files:* `repository/memory_product_repo.go`, `repository/memory_product_repo_test.go`.
 
-- [ ] **6e. The handler.** `SetImage` joins the `ProductStore` interface (and `brokenStore`). `ProcessImage` on `ProductHandler`: for each record in the S3 event, decode the key (as in 02a), skip a key that isn't a product photo, and call `SetImage` with the size and time from the event itself - no extra call to S3.
+- [x] **6e. The handler.** `SetImage` joins the `ProductStore` interface (and `brokenStore`). `ProcessImage` on `ProductHandler`: for each record in the S3 event, decode the key (as in 02a), skip a key that isn't a product photo, and call `SetImage` with the size and time from the event itself - no extra call to S3.
   *Check:* unit tests: the photo is saved and `version` is unchanged; a key that isn't a product photo is skipped without an error; a missing product is an error. *Files:* `api/product_handler.go`, `api/product_handler_test.go`. *Seen in 02a and 02b.*
 
 - [ ] **7. Wire the trigger.** The Lambda (no API Gateway route), permission for S3 to invoke it, and the bucket notification for new objects under `products/` ending in `.jpg`. Its role only needs `UpdateItem` on the table. (No loop risk, unlike 02b's thumbnails: it writes to DynamoDB, never back to S3.)

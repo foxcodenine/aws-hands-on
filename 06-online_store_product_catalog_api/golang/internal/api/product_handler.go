@@ -1,13 +1,18 @@
-// Package api holds the Lambda handlers behind the API Gateway routes.
+// Package api holds the Lambda handlers: the API Gateway routes, and the S3
+// trigger that saves a product's photo.
 package api
 
 import (
 	"06-online_store_product_catalog_api/internal/models"
 	"06-online_store_product_catalog_api/internal/repository"
+	"06-online_store_product_catalog_api/internal/storage"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -23,12 +28,14 @@ type ProductStore interface {
 	GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error)
 	InsertProduct(ctx context.Context, product models.Product) error
 	UpdateProduct(ctx context.Context, product models.Product) (models.Product, error)
+	SetImage(ctx context.Context, id, key string, size int64, uploadedAt string) error
 }
 
 // ---------------------------------------------------------------------
 
-// ProductHandler has one method per route. Each Lambda in cmd/ builds it once
-// at cold start, then points lambda.Start at the one method its route needs.
+// ProductHandler has one method per route, plus ProcessImage for the S3
+// trigger. Each Lambda in cmd/ builds it once at cold start, then points
+// lambda.Start at the one method it needs.
 type ProductHandler struct {
 	Repo ProductStore
 }
@@ -238,4 +245,54 @@ func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyR
 	}
 
 	return respond(http.StatusOK, updated)
+}
+
+// ---------------------------------------------------------------------
+
+// ProcessImage runs when a photo lands in the bucket - S3 calls it, not API
+// Gateway, and nobody waits for an answer. It saves the photo's key, size and
+// time on its product. The returned error only tells Lambda whether it worked:
+// on an error, Lambda tries the whole event again, twice.
+func (h *ProductHandler) ProcessImage(ctx context.Context, event events.S3Event) error {
+	for _, record := range event.Records {
+
+		// Step 1: the photo's path. S3 sends it URL-encoded (a space comes as
+		// "+"), so decode it first, as in 02a. A path that can't be decoded
+		// will never work, so skip it rather than retry.
+		key, err := url.QueryUnescape(record.S3.Object.Key)
+
+		if err != nil {
+			slog.Warn("skipping a key that can't be decoded", "key", record.S3.Object.Key, "err", err, "request_id", requestID(ctx))
+			continue
+		}
+
+		// Step 2: which product it belongs to. Anything that isn't
+		// products/{id}/main.jpg is skipped - retrying wouldn't change it.
+		id, ok := storage.ProductIDFromKey(key)
+
+		if !ok {
+			slog.Warn("skipping a key that isn't a product photo", "key", key, "request_id", requestID(ctx))
+			continue
+		}
+
+		// Step 3: save it. The size and the time come from the event itself,
+		// so there's no extra call to S3.
+		uploadedAt := record.EventTime.UTC().Format(time.RFC3339)
+
+		err = h.Repo.SetImage(ctx, id, key, record.S3.Object.Size, uploadedAt)
+
+		// Step 4: a failed save goes back to Lambda, which tries again. Saving
+		// the same photo twice is harmless, so photos already saved in this
+		// event can safely be saved again. A missing product is an error too:
+		// upload-url checked it existed, so it shouldn't happen quietly.
+		if err != nil {
+			slog.Error("process_image failed", "op", "process_image", "id", id, "key", key, "err", err, "request_id", requestID(ctx))
+
+			return fmt.Errorf("save photo %s: %w", key, err)
+		}
+
+		slog.Info("photo saved", "id", id, "key", key, "size", record.S3.Object.Size, "request_id", requestID(ctx))
+	}
+
+	return nil
 }

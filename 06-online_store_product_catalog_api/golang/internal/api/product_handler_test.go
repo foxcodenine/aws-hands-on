@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambdacontext"
@@ -98,6 +99,10 @@ func (s brokenStore) InsertProduct(ctx context.Context, product models.Product) 
 
 func (s brokenStore) UpdateProduct(ctx context.Context, product models.Product) (models.Product, error) {
 	return models.Product{}, s.Err
+}
+
+func (s brokenStore) SetImage(ctx context.Context, id, key string, size int64, uploadedAt string) error {
+	return s.Err
 }
 
 // ---------------------------------------------------------------------
@@ -653,5 +658,109 @@ func TestErrorsShareOneShape(t *testing.T) {
 				t.Errorf("body leaks internal details: %s", c.resp.Body)
 			}
 		})
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// s3Event builds the event S3 sends when one object lands: its key, its size,
+// and when it happened. The S3 version of getEvent.
+func s3Event(key string, size int64) events.S3Event {
+	return events.S3Event{
+		Records: []events.S3EventRecord{
+			{
+				EventTime: time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC),
+				S3: events.S3Entity{
+					Object: events.S3Object{Key: key, Size: size},
+				},
+			},
+		},
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// A photo for a real product is saved on it - key, size and time from the
+// event - and the version doesn't move.
+func TestProcessImageSavesThePhoto(t *testing.T) {
+	// Arrange
+	h := newHandler()
+	ctx := context.Background()
+
+	// Act
+	err := h.ProcessImage(ctx, s3Event("products/prod_001/main.jpg", 2048))
+
+	// Assert
+	if err != nil {
+		t.Fatalf("ProcessImage: %v", err)
+	}
+
+	got, _, _ := h.Repo.GetProduct(ctx, "prod_001")
+
+	if got.ImageKey != "products/prod_001/main.jpg" {
+		t.Errorf("ImageKey = %q, want products/prod_001/main.jpg", got.ImageKey)
+	}
+
+	if got.ImageSize != 2048 {
+		t.Errorf("ImageSize = %d, want 2048", got.ImageSize)
+	}
+
+	if got.ImageUploadedAt != "2026-10-06T10:00:00Z" {
+		t.Errorf("ImageUploadedAt = %q, want the event's time, 2026-10-06T10:00:00Z", got.ImageUploadedAt)
+	}
+
+	if got.Version != 1 {
+		t.Errorf("Version = %d, want 1 (a photo doesn't change the version)", got.Version)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// A key that isn't a product photo is skipped: no error (a retry wouldn't
+// help), and nothing is saved.
+func TestProcessImageSkipsOtherKeys(t *testing.T) {
+	h := newHandler()
+	ctx := context.Background()
+
+	err := h.ProcessImage(ctx, s3Event("other/file.txt", 100))
+
+	if err != nil {
+		t.Errorf("err = %v, want nil - a key that isn't a photo is skipped", err)
+	}
+
+	products, _ := h.Repo.GetAllProducts(ctx)
+
+	for _, p := range products {
+		if p.ImageKey != "" {
+			t.Errorf("%s has ImageKey %q, want nothing saved", p.ID, p.ImageKey)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// A photo for a product that doesn't exist is an error, so Lambda retries and
+// the failure shows up.
+func TestProcessImageMissingProductIsAnError(t *testing.T) {
+	h := newHandler()
+
+	err := h.ProcessImage(context.Background(), s3Event("products/prod_999/main.jpg", 2048))
+
+	if !errors.Is(err, repository.ErrProductNotFound) {
+		t.Errorf("err = %v, want ErrProductNotFound", err)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// When saving fails (DynamoDB down), the error goes back to Lambda, so it
+// tries the event again.
+func TestProcessImageReturnsTheSaveError(t *testing.T) {
+	h := NewProductHandler(brokenStore{Err: errors.New("dynamodb is down")})
+
+	err := h.ProcessImage(context.Background(), s3Event("products/prod_001/main.jpg", 2048))
+
+	if err == nil {
+		t.Error("err = nil, want the save error, so Lambda retries")
 	}
 }
