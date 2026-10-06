@@ -106,3 +106,31 @@ func TestDownloadURL(t *testing.T) {
 		t.Errorf("X-Amz-Expires = %q, want 3600 (one hour)", u.Query().Get("X-Amz-Expires"))
 	}
 }
+
+// ---------------------------------------------------------------------
+
+// Checks that ProductIDFromKey finds the id in a product photo's key, and says
+// no to every other kind of key.
+func TestProductIDFromKey(t *testing.T) {
+	cases := []struct {
+		key    string
+		wantID string
+		wantOK bool
+	}{
+		{"products/prod_001/main.jpg", "prod_001", true},
+		{"other/file.txt", "", false},
+		{"products/main.jpg", "", false},
+		{"products/prod_001/thumb.jpg", "", false},
+		{"products/a/b/main.jpg", "", false},
+	}
+
+	for _, c := range cases {
+		t.Run(c.key, func(t *testing.T) {
+			id, ok := ProductIDFromKey(c.key)
+
+			if id != c.wantID || ok != c.wantOK {
+				t.Errorf("ProductIDFromKey(%q) = %q, %v; want %q, %v", c.key, id, ok, c.wantID, c.wantOK)
+			}
+		})
+	}
+}

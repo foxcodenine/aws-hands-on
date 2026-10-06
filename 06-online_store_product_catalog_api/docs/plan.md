@@ -477,7 +477,7 @@ Where I go a different way from the course, on purpose:
 - [x] **1. Images bucket.** A new `terraform/s3.tf`: the bucket `aws-hands-on-06-dev-product-images-<account-id>` (bucket names are shared by every AWS account in the world; the account id makes it unique, where the course uses a random uuid), versioning on, and all four public-access blocks on. `force_destroy = true`, because without it the destroy button fails on a bucket that still has photos (and old versions of them) in it. The bucket name as an output.
   *Check:* `terraform plan` shows the new bucket resources, and nothing else changes. *Seen in 02a and 00-setup.*
 
-- [ ] **2. Lifecycle rule.** For `products/`: Standard-IA after 30 days, Glacier Instant Retrieval after 90, deleted after 7 years (2555 days). The course moves photos to `GLACIER` (Flexible Retrieval), where a photo can't be downloaded until it's restored, which takes minutes to hours - fine for an archive, wrong for photos a store shows. `GLACIER_IR` costs about the same to store and stays instant (decided 2026-10-05). One addition of mine: with versioning on, re-uploading `main.jpg` keeps the old photo forever as a hidden version, so old versions are deleted after 30 days.
+- [x] **2. Lifecycle rule.** For `products/`: Standard-IA after 30 days, Glacier Instant Retrieval after 90, deleted after 7 years (2555 days). The course moves photos to `GLACIER` (Flexible Retrieval), where a photo can't be downloaded until it's restored, which takes minutes to hours - fine for an archive, wrong for photos a store shows. `GLACIER_IR` costs about the same to store and stays instant (decided 2026-10-05). One addition of mine: with versioning on, re-uploading `main.jpg` keeps the old photo forever as a hidden version, so old versions are deleted after 30 days.
   *Check:* after a deploy, `aws s3api get-bucket-lifecycle-configuration` shows the rule. *New.*
 
 ##### Part B — Upload URL
@@ -489,13 +489,28 @@ Where I go a different way from the course, on purpose:
 - [x] **4. `POST /products/{id}/upload-url` handler.** 400 without an id, 404 if the product doesn't exist, otherwise 200 with `upload_url`, `object_key`, `content_type` and `expires_in`. (`content_type` is my addition: the client must send exactly `image/jpeg`, so the answer says so.) The URL is signed for `Content-Type: image/jpeg`, so S3 refuses anything sent as another type - the course's "restrict uploads to images". The photo routes get their own `ImageHandler` in `image_handler.go`, which needs both the repository and the presigner, so a photo route can't be built without one. It gets the presigner through a small interface, like the repository, so the unit tests use a plain struct that returns a fixed URL or an error.
   *Check:* unit tests for 200, 404 and 500 pass. *New:* a second dependency in the handler.
 
-- [ ] **5. Deploy and upload a real photo.** `cmd/upload_url`, its Lambda and route, and `PRODUCT_IMAGES_BUCKET` as an environment variable. Its role can read the table and `s3:PutObject` under `products/` - even though the Lambda never uploads anything itself, a presigned URL can never do more than whoever signed it. Then: get a URL, `curl -X PUT -H 'Content-Type: image/jpeg' --upload-file photo.jpg "<url>"`.
+- [x] **5. Deploy and upload a real photo.** `cmd/upload_url`, its Lambda and route, and `PRODUCT_IMAGES_BUCKET` as an environment variable. Its role can read the table and `s3:PutObject` under `products/` - even though the Lambda never uploads anything itself, a presigned URL can never do more than whoever signed it. Then: get a URL, `curl -X PUT -H 'Content-Type: image/jpeg' --upload-file photo.jpg "<url>"`.
   *Check:* the photo is in the bucket (`aws s3 ls`); the same `curl` without the `Content-Type` header is refused with 403. *New.*
 
 ##### Part C — The S3 trigger
 
-- [ ] **6. `process_image` handler.** Runs when a photo lands. It reads the product id from the key, and `SetImage` in the repository saves `image_key`, `image_size` and `image_uploaded_at` on the product with `UpdateItem` and `attribute_exists(id)`, so a photo for a product that doesn't exist can't create half a product. It doesn't touch `version`: a `PUT` never sets the image fields, so the two can't overwrite each other. On a failed save it returns the error, so Lambda retries.
-  *Check:* unit tests with the in-memory repository: the image is saved; a key that isn't `products/{id}/main.jpg` is skipped; a missing product is an error. *Seen in 02a and 02b.*
+**6. `process_image` handler**, in five sub-steps. Runs when a photo lands: it reads the product id from the key, and saves `image_key`, `image_size` and `image_uploaded_at` on the product. It doesn't touch `version`: a `PUT` never sets the image fields, so the two can't overwrite each other. On a failed save it returns the error, so Lambda retries.
+Split because it spreads: a new method on the `ProductStore` interface has to be added to every type that fits it - the DynamoDB repository, the in-memory one, and `brokenStore` in the tests - so 6b and 6d come before the handler in 6e. Each sub-step is 1-3 files, built and committed on its own.
+
+- [x] **6a. The key, backwards.** `ProductIDFromKey` in `storage`, next to `ImageKey`: `products/prod_001/main.jpg` gives `prod_001`; any other key gives "not a product photo".
+  *Check:* a table test with one good key and four that aren't. *Files:* `storage/presigner.go`, `storage/presigner_test.go`.
+
+- [ ] **6b. The photo fields, and `SetImage` in DynamoDB.** Three fields on `models.Product`, with `omitempty`. `SetImage` in the DynamoDB repository: one `UpdateItem` that sets the three fields, with `attribute_exists(id)`, so a photo for a product that doesn't exist can't create half a product. *Recap:* the same `UpdateItem` pattern as `UpdateProduct` in lesson 4.
+  *Check:* `go build ./...` runs clean. *Files:* `models/product.go`, `repository/product_repo.go`.
+
+- [ ] **6c. Integration tests for `SetImage`** (optional - decide when we get here). Against DynamoDB Local in CI: the three fields are saved and `version` is unchanged; a missing product gives `ErrProductNotFound` and creates nothing. The only way to catch a typo in the `UpdateItem` expression before deploying.
+  *Check:* the `test` job's integration step is green. *File:* `repository/product_repo_integration_test.go`.
+
+- [ ] **6d. `SetImage` in the in-memory repository.** The same rules, for the unit tests. Plus one fix found on the way: the in-memory `UpdateProduct` replaces the whole product, so a `PUT` would wipe the photo; it has to keep the photo fields, as the DynamoDB `SET` does by itself.
+  *Check:* a unit test: a `PUT` after a photo keeps the photo. *Files:* `repository/memory_product_repo.go`, `repository/memory_product_repo_test.go`.
+
+- [ ] **6e. The handler.** `SetImage` joins the `ProductStore` interface (and `brokenStore`). `ProcessImage` on `ProductHandler`: for each record in the S3 event, decode the key (as in 02a), skip a key that isn't a product photo, and call `SetImage` with the size and time from the event itself - no extra call to S3.
+  *Check:* unit tests: the photo is saved and `version` is unchanged; a key that isn't a product photo is skipped without an error; a missing product is an error. *Files:* `api/product_handler.go`, `api/product_handler_test.go`. *Seen in 02a and 02b.*
 
 - [ ] **7. Wire the trigger.** The Lambda (no API Gateway route), permission for S3 to invoke it, and the bucket notification for new objects under `products/` ending in `.jpg`. Its role only needs `UpdateItem` on the table. (No loop risk, unlike 02b's thumbnails: it writes to DynamoDB, never back to S3.)
   *Check:* after uploading a photo, `GET /products/{id}` shows `image_key` within a few seconds. *Seen in 02a.*

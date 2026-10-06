@@ -6,6 +6,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -54,6 +55,38 @@ func NewPresigner(client *s3.Client, bucket string) *Presigner {
 // lifecycle rule and S3 trigger expect this same "products/…" shape.
 func ImageKey(productID string) string {
 	return "products/" + productID + "/main.jpg"
+}
+
+// ---------------------------------------------------------------------
+
+// ProductIDFromKey is a small helper: it takes a photo's path in the bucket and
+// gives back the product id in it, e.g. "products/prod_001/main.jpg" gives
+// "prod_001". It's ImageKey in reverse.
+//
+// Why it's needed: when a photo lands, S3 tells the process_image Lambda only
+// the photo's path. This finds which product the photo belongs to, so the
+// Lambda can save the photo on that product.
+//
+// The bool is false when the path isn't a product photo (e.g. "other/file.txt"),
+// so the Lambda knows to skip it.
+func ProductIDFromKey(key string) (string, bool) {
+
+	// Step 1: cut "products/" off the start. found is false if it wasn't there.
+	rest, found := strings.CutPrefix(key, "products/")
+
+	if !found {
+		return "", false
+	}
+
+	// Step 2: cut "/main.jpg" off the end. What's left is the id - one part,
+	// not empty, with no "/" inside.
+	id, found := strings.CutSuffix(rest, "/main.jpg")
+
+	if !found || id == "" || strings.Contains(id, "/") {
+		return "", false
+	}
+
+	return id, true
 }
 
 // ---------------------------------------------------------------------
