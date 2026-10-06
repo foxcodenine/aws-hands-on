@@ -14,15 +14,17 @@ locals {
     "insert_product",
     "update_product",
     "upload_url",
+    "process_image",
   ]
 
   # Which role each Lambda runs as (iam.tf). The ones that write to the table get
-  # the write role, upload_url gets its own, and any Lambda not listed here gets
-  # the read role.
+  # the write role, upload_url and process_image get their own, and any Lambda
+  # not listed here gets the read role.
   roles = {
     insert_product = aws_iam_role.lambda_writer.arn
     update_product = aws_iam_role.lambda_writer.arn
     upload_url     = aws_iam_role.upload_url.arn
+    process_image  = aws_iam_role.process_image.arn
   }
 }
 

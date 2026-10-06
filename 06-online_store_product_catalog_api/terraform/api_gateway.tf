@@ -105,7 +105,9 @@ resource "aws_api_gateway_integration" "routes" {
 
 
 resource "aws_lambda_permission" "api_gateway" {
-  for_each = toset(local.functions)
+  # Only the Lambdas behind a route. process_image has none: S3 calls it, so
+  # API Gateway gets no permission to.
+  for_each = toset([for route in local.routes : route.function])
 
   statement_id  = "AllowExecutionFromAPIGateway"
   action        = "lambda:InvokeFunction"

@@ -1,8 +1,13 @@
-# Two roles, like the course's grant_read_data and grant_read_write_data: the
-# Lambdas that only read get the read role, and only insert_product and
-# update_product get the one that can write. Least privilege - a read Lambda
-# can't change the table, even by mistake. A third role, for upload_url, is at
-# the end.
+# Each Lambda gets only the permissions it needs, so a mistake in one can't
+# do damage somewhere else. Four roles:
+#
+#   read role      get_product, query_products, options   read the table
+#   write role     insert_product, update_product         read and write the table
+#   upload role    upload_url                             read the table, sign photo uploads
+#   trigger role   process_image                          save a photo on its product
+#
+# The first two are the course's grant_read_data and grant_read_write_data.
+# Which Lambda gets which role is set in lambda.tf (local.roles).
 
 # The trust policy every role shares: only the Lambda service may use them.
 locals {
@@ -87,6 +92,23 @@ resource "aws_iam_policy" "photos_upload" {
   })
 }
 
+# Saving a photo on its product: SetImage's one UpdateItem, and nothing else - no
+# reads, no new products, no S3 (the size and time come in the S3 event).
+resource "aws_iam_policy" "products_set_image" {
+  name = "${local.name}-products-set-image"
+
+  policy = jsonencode({
+    "Version" : "2012-10-17",
+    "Statement" : [
+      {
+        "Effect" : "Allow",
+        "Action" : "dynamodb:UpdateItem",
+        "Resource" : aws_dynamodb_table.products.arn
+      }
+    ]
+  })
+}
+
 # --- Read role ------------------------------------------------------------------------------------
 
 # get_product, query_products and options run as this role.
@@ -160,4 +182,25 @@ resource "aws_iam_role_policy_attachment" "upload_url_products_read" {
 resource "aws_iam_role_policy_attachment" "upload_url_photos_upload" {
   role       = aws_iam_role.upload_url.name
   policy_arn = aws_iam_policy.photos_upload.arn
+}
+
+# --- Photo trigger role ---------------------------------------------------------------------------
+
+# process_image runs as this role: S3 calls it when a photo lands, and it saves
+# the photo's details on the product.
+resource "aws_iam_role" "process_image" {
+  name               = "${local.name}-process-image-role"
+  assume_role_policy = local.lambda_trust_policy
+}
+
+# CloudWatch logs, the same as the other roles.
+resource "aws_iam_role_policy_attachment" "process_image_basic_execution" {
+  role       = aws_iam_role.process_image.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+# Lets the photo trigger role save a photo on its product.
+resource "aws_iam_role_policy_attachment" "process_image_set_image" {
+  role       = aws_iam_role.process_image.name
+  policy_arn = aws_iam_policy.products_set_image.arn
 }
