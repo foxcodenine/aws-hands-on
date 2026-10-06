@@ -107,12 +107,40 @@ func (r *MemoryProductRepository) UpdateProduct(ctx context.Context, product mod
 		product.CreatedBy = existing.CreatedBy
 		product.Version = existing.Version + 1
 
+		// Step 3: keep the photo. A PUT never sends the photo fields, and the
+		// DynamoDB SET leaves them alone, so this copy must too.
+		product.ImageKey = existing.ImageKey
+		product.ImageSize = existing.ImageSize
+		product.ImageUploadedAt = existing.ImageUploadedAt
+
 		r.products[i] = product
 
 		return product, nil
 	}
 
 	return models.Product{}, ErrProductNotFound
+}
+
+// ---------------------------------------------------------------------
+
+// SetImage saves a product's photo details - the same rules as the DynamoDB
+// version: only the three image fields change, never version, and a missing
+// product gives ErrProductNotFound instead of creating one.
+func (r *MemoryProductRepository) SetImage(ctx context.Context, id, key string, size int64, uploadedAt string) error {
+	for i := range r.products {
+
+		if r.products[i].ID != id {
+			continue
+		}
+
+		r.products[i].ImageKey = key
+		r.products[i].ImageSize = size
+		r.products[i].ImageUploadedAt = uploadedAt
+
+		return nil
+	}
+
+	return ErrProductNotFound
 }
 
 // ---------------------------------------------------------------------
