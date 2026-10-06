@@ -271,6 +271,58 @@ func (r *ProductRepository) UpdateProduct(ctx context.Context, product models.Pr
 
 // ---------------------------------------------------------------------
 
+// SetImage saves a product's photo details - called by the S3 trigger once a
+// photo really lands. It only touches the three image fields, never version or
+// the rest, so it can't overwrite a PUT (and a PUT never touches these).
+func (r *ProductRepository) SetImage(ctx context.Context, id, key string, size int64, uploadedAt string) error {
+
+	// Step 1: the new values. Each :name below is a placeholder, filled in
+	// from this map.
+	values, err := attributevalue.MarshalMap(map[string]any{
+		":key":         key,
+		":size":        size,
+		":uploaded_at": uploadedAt,
+	})
+
+	if err != nil {
+		return fmt.Errorf("prepare image for product %s: %w", id, err)
+	}
+
+	// Step 2: the update. attribute_exists(id) means a photo for a product
+	// that doesn't exist fails, instead of creating a product that has nothing
+	// but a photo.
+	input := &dynamodb.UpdateItemInput{
+		TableName: aws.String(r.tableName),
+		Key: map[string]types.AttributeValue{
+			"id": &types.AttributeValueMemberS{Value: id},
+		},
+		UpdateExpression:          aws.String("SET image_key = :key, image_size = :size, image_uploaded_at = :uploaded_at"),
+		ConditionExpression:       aws.String("attribute_exists(id)"),
+		ExpressionAttributeValues: values,
+	}
+
+	_, err = r.client.UpdateItem(ctx, input)
+
+	// Step 3: a refused condition here can only mean there's no such product.
+	var conditionFailed *types.ConditionalCheckFailedException
+
+	if errors.As(err, &conditionFailed) {
+		return ErrProductNotFound
+	}
+
+	if isThrottled(err) {
+		return fmt.Errorf("%w: set image for product %s: %v", ErrUnavailable, id, err)
+	}
+
+	if err != nil {
+		return fmt.Errorf("set image for product %s: %w", id, err)
+	}
+
+	return nil
+}
+
+// ---------------------------------------------------------------------
+
 // toProducts turns a list of DynamoDB items into products. It always returns a
 // slice, never nil, so an empty result answers [] rather than null.
 func toProducts(items []map[string]types.AttributeValue) ([]models.Product, error) {

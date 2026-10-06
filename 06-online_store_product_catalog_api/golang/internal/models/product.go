@@ -24,4 +24,10 @@ type Product struct {
 	CreatedBy string `dynamodbav:"created_by,omitempty" json:"created_by,omitempty"`
 	UpdatedAt string `dynamodbav:"updated_at,omitempty" json:"updated_at,omitempty"`
 	UpdatedBy string `dynamodbav:"updated_by,omitempty" json:"updated_by,omitempty"`
+
+	// The product's photo in S3, set by the S3 trigger once a photo really
+	// lands - never by a POST or PUT. omitempty leaves them out until then.
+	ImageKey        string `dynamodbav:"image_key,omitempty" json:"image_key,omitempty"`
+	ImageSize       int64  `dynamodbav:"image_size,omitempty" json:"image_size,omitempty"`
+	ImageUploadedAt string `dynamodbav:"image_uploaded_at,omitempty" json:"image_uploaded_at,omitempty"`
 }

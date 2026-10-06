@@ -500,7 +500,7 @@ Split because it spreads: a new method on the `ProductStore` interface has to be
 - [x] **6a. The key, backwards.** `ProductIDFromKey` in `storage`, next to `ImageKey`: `products/prod_001/main.jpg` gives `prod_001`; any other key gives "not a product photo".
   *Check:* a table test with one good key and four that aren't. *Files:* `storage/presigner.go`, `storage/presigner_test.go`.
 
-- [ ] **6b. The photo fields, and `SetImage` in DynamoDB.** Three fields on `models.Product`, with `omitempty`. `SetImage` in the DynamoDB repository: one `UpdateItem` that sets the three fields, with `attribute_exists(id)`, so a photo for a product that doesn't exist can't create half a product. *Recap:* the same `UpdateItem` pattern as `UpdateProduct` in lesson 4.
+- [x] **6b. The photo fields, and `SetImage` in DynamoDB.** Three fields on `models.Product`, with `omitempty`. `SetImage` in the DynamoDB repository: one `UpdateItem` that sets the three fields, with `attribute_exists(id)`, so a photo for a product that doesn't exist can't create half a product. *Recap:* the same `UpdateItem` pattern as `UpdateProduct` in lesson 4.
   *Check:* `go build ./...` runs clean. *Files:* `models/product.go`, `repository/product_repo.go`.
 
 - [ ] **6c. Integration tests for `SetImage`** (optional - decide when we get here). Against DynamoDB Local in CI: the three fields are saved and `version` is unchanged; a missing product gives `ErrProductNotFound` and creates nothing. The only way to catch a typo in the `UpdateItem` expression before deploying.
