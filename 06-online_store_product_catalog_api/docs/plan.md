@@ -529,7 +529,7 @@ Split because it mixes Go and Terraform (step 7 in one go was too much at once).
 - [x] **8c. The Lambda and its role.** `image_url` in the functions list, and its own role: read the table, and `s3:GetObject` under `products/` only - a download link can't do more than its signer, as with uploads in step 5.
   *Check:* `terraform plan` shows the Lambda, the role and its policy, and nothing else. *Files:* `lambda.tf`, `iam.tf`.
 
-- [ ] **8d. The route, and try it.** The `image-url` path under `{id}`, with `GET` and `OPTIONS`; the API permission loop picks the new Lambda up from the route by itself. Requests in `products.http`.
+- [x] **8d. The route, and try it.** The `image-url` path under `{id}`, with `GET` and `OPTIONS`; the API permission loop picks the new Lambda up from the route by itself. Requests in `products.http`.
   *Check:* after a deploy, the link opens the photo in a private browser window (no AWS login), and the plain `https://<bucket>.s3.eu-west-1.amazonaws.com/products/<id>/main.jpg` answers *Access Denied*; `prod_002` (no photo) answers 404. *Files:* `api_gateway.tf`, `products.http`. *New.*
 
 ##### Part E — Finish

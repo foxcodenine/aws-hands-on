@@ -2,11 +2,13 @@ package api
 
 import (
 	"06-online_store_product_catalog_api/internal/repository"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambdacontext"
@@ -32,14 +34,20 @@ func respond(status int, body any) (events.APIGatewayProxyResponse, error) {
 		return resp, nil
 	}
 
-	// Step 3: the body as JSON.
-	b, err := json.Marshal(body)
+	// Step 3: the body as JSON. SetEscapeHTML(false) keeps & as & - by default Go
+	// writes it as &, which breaks a signed link copied from the raw JSON.
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+
+	err := encoder.Encode(body)
 
 	if err != nil {
 		return events.APIGatewayProxyResponse{StatusCode: 500}, err
 	}
 
-	resp.Body = string(b)
+	// Encode adds a newline at the end; drop it so bodies stay as before.
+	resp.Body = strings.TrimSuffix(buf.String(), "\n")
 
 	return resp, nil
 }
