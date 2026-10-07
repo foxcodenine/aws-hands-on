@@ -51,7 +51,7 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 - Every `go mod init`, `go get` and `go mod tidy` gets recorded in `docs/go-setup.md`.
 - Dev only until phase 5. Destroy at the end of every session: the **destroy** button in Actions, or `terraform destroy` locally.
 - `providers.tf` has `profile` commented out, as in 05: CI runners have no named profile. Locally, `export AWS_PROFILE=developer` before Terraform or the seed script. Do not uncomment it.
-- What I learn goes in `docs/notes/`, one unnumbered file per topic (so far `testing.md` and `error-handling.md`, plus `checklist.md`, both lessons as a list to go through on a new project): first person, easy to read, simple, but nothing from the lesson dropped. Each point says how it applies to 06 in Go.
+- What I learn goes in `docs/notes/`, one unnumbered file per topic (so far `testing.md`, `error-handling.md` and `s3.md`, plus `checklist.md`, lesson 5 as a list to go through on a new project): first person, easy to read, simple, but nothing from the lesson dropped. Each point says how it applies to 06 in Go.
 
 ### How a new lesson goes
 

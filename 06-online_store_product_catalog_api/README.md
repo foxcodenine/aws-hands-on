@@ -4,35 +4,42 @@ My own build of the online store from the Skill Builder *AWS Developer* learning
 
 ## What I have built so far
 
-Phase 1, lessons 3 to 5 — a product catalog API, one Lambda per route, backed by DynamoDB:
+Phase 1, lessons 3 to 5, and phase 2's lesson 6, module 1 — a product catalog API, one Lambda per route, backed by DynamoDB, with product photos in S3:
 
 ```text
 API Gateway (REST API, stage: dev)
-  ├─ GET     /products          → query_products   (all, or ?category=Electronics)
-  ├─ POST    /products          → insert_product   (201, 400, 409)
-  ├─ OPTIONS /products          → options          (CORS preflight)
-  ├─ GET     /products/{id}     → get_product      (200, or 404)
-  ├─ PUT     /products/{id}     → update_product   (200, 400, 404, 409)
-  └─ OPTIONS /products/{id}     → options
+  ├─ GET     /products                  → query_products   (all, or ?category=Electronics)
+  ├─ POST    /products                  → insert_product   (201, 400, 409)
+  ├─ OPTIONS /products                  → options          (CORS preflight)
+  ├─ GET     /products/{id}             → get_product      (200, or 404)
+  ├─ PUT     /products/{id}             → update_product   (200, 400, 404, 409)
+  ├─ OPTIONS /products/{id}             → options
+  ├─ POST    /products/{id}/upload-url  → upload_url       (a signed link to upload the photo)
+  ├─ GET     /products/{id}/image-url   → image_url        (a signed link to download it)
+  └─ OPTIONS on both photo paths        → options
                   │
                   ▼
 DynamoDB: aws-hands-on-06-dev-products (id key, category-index GSI)
+
+S3: aws-hands-on-06-dev-product-images-<account-id> (private, versioned)
+  └─ a new products/{id}/main.jpg → process_image → saves the photo's key on the product
 ```
 
 - **Lesson 3:** the routes, CORS, and the response helpers, on an in-memory catalog.
 - **Lesson 4:** the real table. Writes are validated against the course's rules, `POST` can never overwrite a product, `PUT` can never create one, and every product has a `version` so two updates can't silently overwrite each other. The read Lambdas run as a read-only role; only `insert_product` and `update_product` can write.
 - **Lesson 5:** testing in three tiers, and errors a client can use. Every error answers `{"error": {"code", "message", "request_id"}}`, validation problems come back as a `details` list, and a DynamoDB that is still throttling after the SDK's retries answers 503 instead of 500. Every log line carries the same request id, so one Logs Insights query finds the call a customer complains about. Every Lambda has a 10-second timeout.
+- **Lesson 6, module 1:** product photos. DynamoDB keeps the product, S3 keeps the photo, and the product stores the photo's key. The photo never passes through Lambda: `upload_url` and `image_url` hand out presigned links that last an hour, and the client talks to S3 directly. An upload link only accepts `image/jpeg`. When a photo lands, S3 calls `process_image`, which saves its key, size and time on the product. Old photos move to cheaper storage on their own, and each photo Lambda has its own small role.
 
 ## Project structure
 
 - `golang/cmd/` — one small entrypoint per Lambda
-- `golang/internal/` — `api` (the handlers and response helpers), `models` (the product, and the input rules), `repository` (DynamoDB, plus an in-memory copy for the tests), `db` (the DynamoDB client) and `logging` (copied from 05)
+- `golang/internal/` — `api` (the handlers and response helpers), `models` (the product, and the input rules), `repository` (DynamoDB, plus an in-memory copy for the tests), `storage` (presigned links for the photos), `db` (the DynamoDB client) and `logging` (copied from 05)
 - `golang/e2e/` — the end-to-end tests, run against the deployed API
 - `golang/build.sh` — compiles every folder in `cmd/` into `build/<name>/bootstrap`
 - `golang/http/products.http` — requests for trying the deployed API by hand
-- `terraform/` — the table, the read and write roles, the Lambdas, and the API Gateway wiring
+- `terraform/` — the table, the photos bucket and its trigger, a role per kind of Lambda, the Lambdas, and the API Gateway wiring
 - `scripts/seed-products.sh` — puts the course's three products into the table
-- `docs/` — [`plan.md`](./docs/plan.md), [`go-setup.md`](./docs/go-setup.md), and `notes/` for what I learn along the way ([testing](./docs/notes/testing.md), [error handling](./docs/notes/error-handling.md), and a [checklist](./docs/notes/checklist.md) of both for a new project)
+- `docs/` — [`plan.md`](./docs/plan.md), [`go-setup.md`](./docs/go-setup.md), and `notes/` for what I learn along the way ([testing](./docs/notes/testing.md), [error handling](./docs/notes/error-handling.md), a [checklist](./docs/notes/checklist.md) of both for a new project, and [S3](./docs/notes/s3.md))
 
 ## Pipeline
 
@@ -49,7 +56,7 @@ A push never changes AWS. The two roles and the OIDC setup are in [`00-setup/git
 
 The integration tests run the real DynamoDB code against DynamoDB Local, a service container GitHub starts next to the `test` job, so they need no AWS account and no Docker on my machines.
 
-The end-to-end tests call the deployed API: the list, one product, a real 404, the category filter, then a `POST`, reading it back, a `PUT`, the same `PUT` again for a real 409, and the CORS preflight. "Apply complete" only means AWS accepted the resources; these check the API actually works.
+The end-to-end tests call the deployed API: the list, one product, a real 404, the category filter, then a `POST`, reading it back, a `PUT`, the same `PUT` again for a real 409, and the CORS preflight. A second test follows a photo all the way: an upload link, a wrong `Content-Type` refused, the upload, the trigger saving it on the product, and a download that gives back the same bytes. "Apply complete" only means AWS accepted the resources; these check the API actually works.
 
 ## Deploy by hand
 
@@ -111,3 +118,11 @@ The pipeline:
 - **curl's exit code 3 means a bad URL.** My smoke test ran `terraform output` from the wrong folder, got an empty URL, and curl was asked to fetch just `/products`.
 - **curl only retries some failures.** Right after a deploy API Gateway answers 403 for a few seconds, and curl doesn't retry a 403 unless it's given `--fail --retry-all-errors`.
 - **Destroy still needs the build.** Terraform reads the whole config first, and `archive_file` fails without the binaries.
+
+Lesson 6, module 1:
+
+- **The Go SDK drops `Content-Type` from presigned uploads,** so a link would accept any file type. A small extra stage puts it back into the signature.
+- **Go writes `&` as `\u0026` in JSON.** A signed link copied from the raw response was broken. `SetEscapeHTML(false)` fixed it.
+- **The seed wipes a product's photo.** It replaces the whole item on every apply, so I upload after the apply.
+- **A local build changes every Lambda's hash.** `terraform plan` showed seven Lambdas "changing" when only the machine that built them was different.
+- **A new interface method reaches every type that has it.** `SetImage` touched the DynamoDB repository, the in-memory one and the test stub, so I split that step.
