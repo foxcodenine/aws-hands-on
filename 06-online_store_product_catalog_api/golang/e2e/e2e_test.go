@@ -79,6 +79,47 @@ func getWithRetry(t *testing.T, url string) *http.Response {
 
 // ---------------------------------------------------------------------
 
+// waitForImageKey asks for a product once a second until its image_key
+// appears. The S3 trigger saves it on its own, a moment after the upload, so
+// the test can't know exactly when. Like getWithRetry, but it waits for a
+// field to change rather than for the API to answer. Gives up after 15 tries.
+func waitForImageKey(t *testing.T, url, id string) models.Product {
+	t.Helper()
+
+	const attempts = 15
+	const delay = time.Second
+
+	for i := 0; i < attempts; i++ {
+
+		if i > 0 {
+			time.Sleep(delay)
+		}
+
+		resp, err := http.Get(url + "/products/" + id)
+
+		if err != nil {
+			continue
+		}
+
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			continue
+		}
+
+		product := decodeProduct(t, resp)
+
+		if product.ImageKey != "" {
+			return product
+		}
+	}
+
+	t.Fatalf("product %s has no image_key after %d tries: the S3 trigger never saved the photo", id, attempts)
+
+	return models.Product{}
+}
+
+// ---------------------------------------------------------------------
+
 // doPut sends a PUT with a JSON body - net/http has no http.Put, unlike
 // http.Get and http.Post.
 func doPut(t *testing.T, url string, body []byte) *http.Response {
@@ -414,5 +455,19 @@ func TestPhotoTrip(t *testing.T) {
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("upload the photo: status = %d, want 200", resp.StatusCode)
+	}
+
+	// 5. Wait for the S3 trigger to save the photo on the product. The size
+	// comes from S3's own event, so it must match the bytes just uploaded.
+	withPhoto := waitForImageKey(t, url, product.ID)
+
+	wantKey := "products/" + product.ID + "/main.jpg"
+
+	if withPhoto.ImageKey != wantKey {
+		t.Errorf("image_key = %q, want %q", withPhoto.ImageKey, wantKey)
+	}
+
+	if withPhoto.ImageSize != int64(len(photo)) {
+		t.Errorf("image_size = %d, want %d (the bytes uploaded)", withPhoto.ImageSize, len(photo))
 	}
 }
