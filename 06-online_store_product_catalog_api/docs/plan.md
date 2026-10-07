@@ -517,8 +517,20 @@ Split because it spreads: a new method on the `ProductStore` interface has to be
 
 ##### Part D — Download URL
 
-- [ ] **8. `GET /products/{id}/image-url`.** 404 if the product doesn't exist, 404 "Product has no image" if it has no `image_key`, otherwise 200 with `download_url` and `expires_in`. The course answers 404 when signing fails - but signing never contacts S3, so a missing photo still gets a URL that fails later. Checking `image_key` gives a real 404. Its role can read the table and `s3:GetObject` under `products/`.
-  *Check:* unit tests pass; after a deploy, the URL opens the photo in a private browser window (no AWS login), and the plain `https://<bucket>.s3.eu-west-1.amazonaws.com/products/<id>/main.jpg` answers *Access Denied*. *New.*
+**8. `GET /products/{id}/image-url`**, in four sub-steps. 404 if the product doesn't exist, 404 "Product has no image" if it has no `image_key`, otherwise 200 with `download_url` and `expires_in`. The course answers 404 when signing fails - but signing never contacts S3, so a missing photo still gets a URL that fails later. Checking `image_key` gives a real 404.
+Split because it mixes Go and Terraform (step 7 in one go was too much at once). Each sub-step is 1-2 files, explained, built and committed on its own.
+
+- [ ] **8a. The handler.** `DownloadURL` on `ImageHandler`, next to `UploadURL`: read the product, answer 404 when it's missing or has no `image_key`, otherwise sign a download link for that key. *Recap:* the presigner's `DownloadURL` already exists (step 3), and the tests use `fakeSigner`.
+  *Check:* unit tests: 200 with the signer's link; 404 for a missing product; 404 for a product without a photo; 500 when signing fails, without leaking the error. *Files:* `api/image_handler.go`, `api/image_handler_test.go`.
+
+- [ ] **8b. The Lambda's entry point.** `cmd/image_url/main.go`, like `upload_url`'s: the table, the bucket, the presigner, `NewImageHandler`, then `lambda.Start(handler.DownloadURL)`.
+  *Check:* `./build.sh` builds `build/image_url/bootstrap`. *File:* `cmd/image_url/main.go`.
+
+- [ ] **8c. The Lambda and its role.** `image_url` in the functions list, and its own role: read the table, and `s3:GetObject` under `products/` only - a download link can't do more than its signer, as with uploads in step 5.
+  *Check:* `terraform plan` shows the Lambda, the role and its policy, and nothing else. *Files:* `lambda.tf`, `iam.tf`.
+
+- [ ] **8d. The route, and try it.** The `image-url` path under `{id}`, with `GET` and `OPTIONS`; the API permission loop picks the new Lambda up from the route by itself. Requests in `products.http`.
+  *Check:* after a deploy, the link opens the photo in a private browser window (no AWS login), and the plain `https://<bucket>.s3.eu-west-1.amazonaws.com/products/<id>/main.jpg` answers *Access Denied*; `prod_002` (no photo) answers 404. *Files:* `api_gateway.tf`, `products.http`. *New.*
 
 ##### Part E — Finish
 
