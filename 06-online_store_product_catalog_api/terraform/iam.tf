@@ -1,9 +1,10 @@
 # Each Lambda gets only the permissions it needs, so a mistake in one can't
-# do damage somewhere else. Four roles:
+# do damage somewhere else. Five roles:
 #
 #   read role      get_product, query_products, options   read the table
 #   write role     insert_product, update_product         read and write the table
 #   upload role    upload_url                             read the table, sign photo uploads
+#   download role  image_url                              read the table, sign photo downloads
 #   trigger role   process_image                          save a photo on its product
 #
 # The first two are the course's grant_read_data and grant_read_write_data.
@@ -86,6 +87,24 @@ resource "aws_iam_policy" "photos_upload" {
       {
         "Effect" : "Allow",
         "Action" : "s3:PutObject",
+        "Resource" : "${aws_s3_bucket.product_images.arn}/products/*"
+      }
+    ]
+  })
+}
+
+# Downloading a photo: s3:GetObject under products/ only. The same rule as for
+# uploads: image_url never downloads anything itself, but the link it signs
+# can't do more than image_url's role allows.
+resource "aws_iam_policy" "photos_download" {
+  name = "${local.name}-photos-download"
+
+  policy = jsonencode({
+    "Version" : "2012-10-17",
+    "Statement" : [
+      {
+        "Effect" : "Allow",
+        "Action" : "s3:GetObject",
         "Resource" : "${aws_s3_bucket.product_images.arn}/products/*"
       }
     ]
@@ -182,6 +201,33 @@ resource "aws_iam_role_policy_attachment" "upload_url_products_read" {
 resource "aws_iam_role_policy_attachment" "upload_url_photos_upload" {
   role       = aws_iam_role.upload_url.name
   policy_arn = aws_iam_policy.photos_upload.arn
+}
+
+# --- Download role --------------------------------------------------------------------------------
+
+# image_url runs as this role: it reads the table (does the product have a
+# photo?) and signs download links for the photos bucket.
+resource "aws_iam_role" "image_url" {
+  name               = "${local.name}-image-url-role"
+  assume_role_policy = local.lambda_trust_policy
+}
+
+# CloudWatch logs, the same as the other roles.
+resource "aws_iam_role_policy_attachment" "image_url_basic_execution" {
+  role       = aws_iam_role.image_url.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+# Lets the download role read the products table.
+resource "aws_iam_role_policy_attachment" "image_url_products_read" {
+  role       = aws_iam_role.image_url.name
+  policy_arn = aws_iam_policy.products_read.arn
+}
+
+# Lets the download role sign links that S3 will accept.
+resource "aws_iam_role_policy_attachment" "image_url_photos_download" {
+  role       = aws_iam_role.image_url.name
+  policy_arn = aws_iam_policy.photos_download.arn
 }
 
 # --- Photo trigger role ---------------------------------------------------------------------------
