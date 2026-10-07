@@ -32,8 +32,8 @@ var _ Store = (*CachedProductRepository)(nil)
 // ---------------------------------------------------------------------
 
 // CachedProductRepository sits in front of a real repository and has the same
-// methods, so the handlers can use it without knowing it's there. GetProduct
-// is cached; the other methods still pass straight through to the real one.
+// methods, so the handlers can use it without knowing it's there. The three
+// reads are cached; the writes still pass straight through to the real one.
 type CachedProductRepository struct {
 	store Store       // the real repository: DynamoDB, or the in-memory one in tests
 	cache cache.Cache // where the copies are kept
@@ -74,31 +74,14 @@ func productKey(id string) string {
 // fills it after a miss.
 func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (models.Product, bool, error) {
 
-	// Step 1: look in the cache. If the cache itself fails, carry on as if it
-	// were a miss: the cache only holds copies, and the real repository still
-	// has everything.
-	cached, found, err := r.cache.Get(ctx, productKey(id))
+	// Step 1: a copy in the cache is the answer.
+	var product models.Product
 
-	if err != nil {
-		slog.Warn("cache read failed, using the database instead", "key", productKey(id), "err", err)
-		found = false
+	if r.readCopy(ctx, productKey(id), &product) {
+		return product, true, nil
 	}
 
-	// Step 2: a hit - turn the JSON copy back into a product. A copy that
-	// can't be read counts as a miss too.
-	if found {
-		var product models.Product
-
-		err = json.Unmarshal([]byte(cached), &product)
-
-		if err == nil {
-			return product, true, nil
-		}
-
-		slog.Warn("cached copy can't be read, using the database instead", "key", productKey(id), "err", err)
-	}
-
-	// Step 3: a miss - ask the real repository.
+	// Step 2: a miss - ask the real repository.
 	product, ok, err := r.store.GetProduct(ctx, id)
 
 	if err != nil {
@@ -110,11 +93,41 @@ func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (mo
 		return models.Product{}, false, nil
 	}
 
-	// Step 4: keep a copy for next time, then answer. If keeping it fails, the
+	// Step 3: keep a copy for next time, then answer. If keeping it fails, the
 	// product is still the right answer, so the request doesn't fail.
 	r.keepCopy(ctx, productKey(id), product, productTTL)
 
 	return product, true, nil
+}
+
+// ---------------------------------------------------------------------
+
+// readCopy looks key up in the cache and, on a hit, turns the JSON copy back
+// into value. It returns true on a hit, false on a miss. If the cache fails,
+// or the copy can't be read, it logs a WARN and returns false - a miss - so
+// the caller simply asks the real repository instead.
+func (r *CachedProductRepository) readCopy(ctx context.Context, key string, value any) bool {
+	cached, found, err := r.cache.Get(ctx, key)
+
+	if err != nil {
+		slog.Warn("cache read failed, using the database instead", "key", key, "err", err)
+
+		return false
+	}
+
+	if !found {
+		return false
+	}
+
+	err = json.Unmarshal([]byte(cached), value)
+
+	if err != nil {
+		slog.Warn("cached copy can't be read, using the database instead", "key", key, "err", err)
+
+		return false
+	}
+
+	return true
 }
 
 // ---------------------------------------------------------------------
@@ -140,16 +153,69 @@ func (r *CachedProductRepository) keepCopy(ctx context.Context, key string, valu
 
 // ---------------------------------------------------------------------
 
-// GetAllProducts passes through to the real repository.
-func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.Product, error) {
-	return r.store.GetAllProducts(ctx)
+// listTTL is how long a copy of a list is kept: 30 minutes, as in the course.
+// Shorter than a product's hour, because a list changes whenever any of its
+// products does.
+const listTTL = 30 * time.Minute
+
+// allProductsKey is the name the full list is saved under in the cache.
+const allProductsKey = "products:all"
+
+// categoryKey gives the name one category's list is saved under, e.g.
+// "products:category:Electronics" - one key per category, so each list is
+// kept on its own.
+func categoryKey(category string) string {
+	return "products:category:" + category
 }
 
 // ---------------------------------------------------------------------
 
-// GetProductsByCategory passes through to the real repository.
+// GetAllProducts is GetProduct's cache-aside, for the full list.
+func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.Product, error) {
+
+	// Step 1: a copy in the cache is the answer.
+	var products []models.Product
+
+	if r.readCopy(ctx, allProductsKey, &products) {
+		return products, nil
+	}
+
+	// Step 2: a miss - ask the real repository.
+	products, err := r.store.GetAllProducts(ctx)
+
+	if err != nil {
+		return nil, err
+	}
+
+	// Step 3: keep a copy for next time, then answer.
+	r.keepCopy(ctx, allProductsKey, products, listTTL)
+
+	return products, nil
+}
+
+// ---------------------------------------------------------------------
+
+// GetProductsByCategory is the same, for one category's list.
 func (r *CachedProductRepository) GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error) {
-	return r.store.GetProductsByCategory(ctx, category)
+
+	// Step 1: a copy in the cache is the answer.
+	var products []models.Product
+
+	if r.readCopy(ctx, categoryKey(category), &products) {
+		return products, nil
+	}
+
+	// Step 2: a miss - ask the real repository.
+	products, err := r.store.GetProductsByCategory(ctx, category)
+
+	if err != nil {
+		return nil, err
+	}
+
+	// Step 3: keep a copy for next time, then answer.
+	r.keepCopy(ctx, categoryKey(category), products, listTTL)
+
+	return products, nil
 }
 
 // ---------------------------------------------------------------------

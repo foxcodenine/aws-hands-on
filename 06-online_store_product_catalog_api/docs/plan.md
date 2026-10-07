@@ -603,7 +603,7 @@ Where I go a different way from the course, on purpose:
 - [x] **2c. A broken cache doesn't break the request.** A cache error on `Get` logs a WARN and falls back to the real repository; a failed `Set` is ignored. The course's "the cache must not become a single point of failure".
   *Check:* a unit test with a broken cache (a plain struct whose methods all return an error) still answers from the repository. *Files:* the same two.
 
-- [ ] **3. The lists through the cache.** `GetAllProducts` and `GetProductsByCategory`, keys `products:all` and `products:category:{category}`, 30 minutes - the same pattern as 2b, for lists.
+- [x] **3. The lists through the cache.** `GetAllProducts` and `GetProductsByCategory`, keys `products:all` and `products:category:{category}`, 30 minutes - the same pattern as 2b, for lists.
   *Check:* the same two kinds of unit test, for the lists. *Files:* the same two.
 
 - [ ] **4. Invalidation.** `InsertProduct` deletes the list keys. `UpdateProduct` and `SetImage` delete `product:{id}` and the list keys - every list, since a `PUT` can move a product to another category. Only after the real write succeeded.

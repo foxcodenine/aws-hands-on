@@ -4,6 +4,7 @@ package repository
 
 import (
 	"06-online_store_product_catalog_api/internal/cache"
+	"06-online_store_product_catalog_api/internal/models"
 	"context"
 	"errors"
 	"testing"
@@ -121,5 +122,97 @@ func TestCachedGetProductStillAnswersWhenTheCacheIsDown(t *testing.T) {
 
 	if !found || product.ID != "prod_001" {
 		t.Errorf("got found = %v, id %q; want prod_001 from the real repository", found, product.ID)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// Checks that a second read of the full list comes from the cache: a product
+// added to the catalog behind the cache's back isn't in it.
+func TestCachedGetAllProductsServesASecondReadFromTheCache(t *testing.T) {
+	repo, store, _ := newCachedRepo()
+	ctx := context.Background()
+
+	first, err := repo.GetAllProducts(ctx)
+
+	if err != nil {
+		t.Fatalf("first read: %v", err)
+	}
+
+	err = store.InsertProduct(ctx, models.Product{ID: "prod_004", Title: "Added behind the cache", Category: "Home", Version: 1})
+
+	if err != nil {
+		t.Fatalf("add to the catalog: %v", err)
+	}
+
+	second, err := repo.GetAllProducts(ctx)
+
+	if err != nil {
+		t.Fatalf("second read: %v", err)
+	}
+
+	if len(second) != len(first) {
+		t.Errorf("got %d products, want the cached %d - the second read didn't come from the cache", len(second), len(first))
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// Checks the same for one category's list, and that each category is kept
+// under its own key: Home's list isn't Electronics' copy.
+func TestCachedGetProductsByCategoryServesASecondReadFromTheCache(t *testing.T) {
+	repo, store, _ := newCachedRepo()
+	ctx := context.Background()
+
+	first, err := repo.GetProductsByCategory(ctx, "Electronics")
+
+	if err != nil {
+		t.Fatalf("first read: %v", err)
+	}
+
+	err = store.InsertProduct(ctx, models.Product{ID: "prod_004", Title: "Added behind the cache", Category: "Electronics", Version: 1})
+
+	if err != nil {
+		t.Fatalf("add to the catalog: %v", err)
+	}
+
+	second, err := repo.GetProductsByCategory(ctx, "Electronics")
+
+	if err != nil {
+		t.Fatalf("second read: %v", err)
+	}
+
+	if len(second) != len(first) {
+		t.Errorf("got %d Electronics products, want the cached %d", len(second), len(first))
+	}
+
+	home, err := repo.GetProductsByCategory(ctx, "Home")
+
+	if err != nil {
+		t.Fatalf("read Home: %v", err)
+	}
+
+	if len(home) != 1 || home[0].Category != "Home" {
+		t.Errorf("Home = %v, want its own list of one Home product", home)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// Checks that the lists still answer when the cache is down.
+func TestCachedListsStillAnswerWhenTheCacheIsDown(t *testing.T) {
+	repo := NewCachedProductRepository(NewMemoryProductRepository(), brokenCache{Err: errors.New("connection refused")})
+	ctx := context.Background()
+
+	all, err := repo.GetAllProducts(ctx)
+
+	if err != nil || len(all) != 3 {
+		t.Errorf("GetAllProducts: %d products, err = %v; want 3 and no error", len(all), err)
+	}
+
+	home, err := repo.GetProductsByCategory(ctx, "Home")
+
+	if err != nil || len(home) != 1 {
+		t.Errorf("GetProductsByCategory(Home): %d products, err = %v; want 1 and no error", len(home), err)
 	}
 }
