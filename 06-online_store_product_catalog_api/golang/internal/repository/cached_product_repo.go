@@ -5,7 +5,7 @@ import (
 	"06-online_store_product_catalog_api/internal/models"
 	"context"
 	"encoding/json"
-	"fmt"
+	"log/slog"
 	"time"
 )
 
@@ -74,24 +74,28 @@ func productKey(id string) string {
 // fills it after a miss.
 func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (models.Product, bool, error) {
 
-	// Step 1: look in the cache.
+	// Step 1: look in the cache. If the cache itself fails, carry on as if it
+	// were a miss: the cache only holds copies, and the real repository still
+	// has everything.
 	cached, found, err := r.cache.Get(ctx, productKey(id))
 
 	if err != nil {
-		return models.Product{}, false, fmt.Errorf("read product %s from the cache: %w", id, err)
+		slog.Warn("cache read failed, using the database instead", "key", productKey(id), "err", err)
+		found = false
 	}
 
-	// Step 2: a hit - turn the JSON copy back into a product.
+	// Step 2: a hit - turn the JSON copy back into a product. A copy that
+	// can't be read counts as a miss too.
 	if found {
 		var product models.Product
 
 		err = json.Unmarshal([]byte(cached), &product)
 
-		if err != nil {
-			return models.Product{}, false, fmt.Errorf("read the cached copy of product %s: %w", id, err)
+		if err == nil {
+			return product, true, nil
 		}
 
-		return product, true, nil
+		slog.Warn("cached copy can't be read, using the database instead", "key", productKey(id), "err", err)
 	}
 
 	// Step 3: a miss - ask the real repository.
@@ -106,20 +110,32 @@ func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (mo
 		return models.Product{}, false, nil
 	}
 
-	// Step 4: keep a copy, as JSON, for an hour - then answer.
-	asJSON, err := json.Marshal(product)
-
-	if err != nil {
-		return models.Product{}, false, fmt.Errorf("prepare product %s for the cache: %w", id, err)
-	}
-
-	err = r.cache.Set(ctx, productKey(id), string(asJSON), productTTL)
-
-	if err != nil {
-		return models.Product{}, false, fmt.Errorf("keep product %s in the cache: %w", id, err)
-	}
+	// Step 4: keep a copy for next time, then answer. If keeping it fails, the
+	// product is still the right answer, so the request doesn't fail.
+	r.keepCopy(ctx, productKey(id), product, productTTL)
 
 	return product, true, nil
+}
+
+// ---------------------------------------------------------------------
+
+// keepCopy saves value in the cache, as JSON, for ttl. It never fails the
+// request: if saving doesn't work, it logs a WARN and the next read is simply
+// a miss again.
+func (r *CachedProductRepository) keepCopy(ctx context.Context, key string, value any, ttl time.Duration) {
+	asJSON, err := json.Marshal(value)
+
+	if err != nil {
+		slog.Warn("can't prepare a copy for the cache", "key", key, "err", err)
+
+		return
+	}
+
+	err = r.cache.Set(ctx, key, string(asJSON), ttl)
+
+	if err != nil {
+		slog.Warn("cache save failed", "key", key, "err", err)
+	}
 }
 
 // ---------------------------------------------------------------------

@@ -5,7 +5,9 @@ package repository
 import (
 	"06-online_store_product_catalog_api/internal/cache"
 	"context"
+	"errors"
 	"testing"
+	"time"
 )
 
 // ---------------------------------------------------------------------
@@ -20,6 +22,26 @@ func newCachedRepo() (*CachedProductRepository, *MemoryProductRepository, *cache
 	c := cache.NewMemoryCache()
 
 	return NewCachedProductRepository(store, c), store, c
+}
+
+// ---------------------------------------------------------------------
+
+// brokenCache stands in for a cache that's down: every method returns Err. A
+// plain struct, like brokenStore in the api tests.
+type brokenCache struct {
+	Err error
+}
+
+func (c brokenCache) Get(ctx context.Context, key string) (string, bool, error) {
+	return "", false, c.Err
+}
+
+func (c brokenCache) Set(ctx context.Context, key, value string, ttl time.Duration) error {
+	return c.Err
+}
+
+func (c brokenCache) Delete(ctx context.Context, keys ...string) error {
+	return c.Err
 }
 
 // ---------------------------------------------------------------------
@@ -80,5 +102,24 @@ func TestCachedGetProductDoesNotKeepAMissingProduct(t *testing.T) {
 
 	if cached {
 		t.Error("prod_999 is in the cache, want nothing kept for a missing product")
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// Checks that a cache that's down doesn't break the request: GetProduct still
+// answers, straight from the real repository. The cache must never become the
+// one thing that takes the API down.
+func TestCachedGetProductStillAnswersWhenTheCacheIsDown(t *testing.T) {
+	repo := NewCachedProductRepository(NewMemoryProductRepository(), brokenCache{Err: errors.New("connection refused")})
+
+	product, found, err := repo.GetProduct(context.Background(), "prod_001")
+
+	if err != nil {
+		t.Fatalf("GetProduct = %v, want no error with the cache down", err)
+	}
+
+	if !found || product.ID != "prod_001" {
+		t.Errorf("got found = %v, id %q; want prod_001 from the real repository", found, product.ID)
 	}
 }

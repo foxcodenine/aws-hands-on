@@ -600,7 +600,7 @@ Where I go a different way from the course, on purpose:
 - [x] **2b. Cache-aside for one product.** `GetProduct` looks in the cache first (`product:{id}`). Hit: answer from the cache, DynamoDB never called. Miss: read the real repository, store the product as JSON for 1 hour, answer. A product that doesn't exist isn't stored.
   *Check:* unit tests: a second read is served from the cache (proved by changing the product in the in-memory repository after the first read, and still getting the old copy back). *Files:* `repository/cached_product_repo.go`, `repository/cached_product_repo_test.go`. *New:* cache-aside.
 
-- [ ] **2c. A broken cache doesn't break the request.** A cache error on `Get` logs a WARN and falls back to the real repository; a failed `Set` is ignored. The course's "the cache must not become a single point of failure".
+- [x] **2c. A broken cache doesn't break the request.** A cache error on `Get` logs a WARN and falls back to the real repository; a failed `Set` is ignored. The course's "the cache must not become a single point of failure".
   *Check:* a unit test with a broken cache (a plain struct whose methods all return an error) still answers from the repository. *Files:* the same two.
 
 - [ ] **3. The lists through the cache.** `GetAllProducts` and `GetProductsByCategory`, keys `products:all` and `products:category:{category}`, 30 minutes - the same pattern as 2b, for lists.
