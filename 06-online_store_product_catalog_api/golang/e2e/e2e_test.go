@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"testing"
@@ -469,5 +470,64 @@ func TestPhotoTrip(t *testing.T) {
 
 	if withPhoto.ImageSize != int64(len(photo)) {
 		t.Errorf("image_size = %d, want %d (the bytes uploaded)", withPhoto.ImageSize, len(photo))
+	}
+
+	// 6. Ask for a download link.
+	resp, err = http.Get(url + "/products/" + product.ID + "/image-url")
+
+	if err != nil {
+		t.Fatalf("GET image-url: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET image-url: status = %d, want 200", resp.StatusCode)
+	}
+
+	var download struct {
+		DownloadURL string `json:"download_url"`
+	}
+
+	err = json.NewDecoder(resp.Body).Decode(&download)
+
+	if err != nil {
+		t.Fatalf("decode image-url answer: %v", err)
+	}
+
+	// 7. Download the photo with that link, straight from S3, and check it's
+	// exactly the bytes uploaded in step 4 - the whole trip, start to end.
+	resp, err = http.Get(download.DownloadURL)
+
+	if err != nil {
+		t.Fatalf("download the photo: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("download the photo: status = %d, want 200", resp.StatusCode)
+	}
+
+	got, err := io.ReadAll(resp.Body)
+
+	if err != nil {
+		t.Fatalf("read the photo: %v", err)
+	}
+
+	if !bytes.Equal(got, photo) {
+		t.Errorf("downloaded %d bytes that don't match the %d uploaded", len(got), len(photo))
+	}
+
+	// 8. A product without a photo gets 404, not a link that fails later.
+	noPhoto := createProduct(t, url, "E2E Product Without Photo")
+
+	resp, err = http.Get(url + "/products/" + noPhoto.ID + "/image-url")
+
+	if err != nil {
+		t.Fatalf("GET image-url without a photo: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("GET image-url without a photo: status = %d, want 404", resp.StatusCode)
 	}
 }
