@@ -88,3 +88,58 @@ func (h *ImageHandler) UploadURL(ctx context.Context, req events.APIGatewayProxy
 
 	return respond(http.StatusOK, answer)
 }
+
+// ---------------------------------------------------------------------
+
+// downloadURLAnswer is the JSON that DownloadURL sends back when it works (200).
+type downloadURLAnswer struct {
+	DownloadURL string `json:"download_url"`
+	ExpiresIn   int    `json:"expires_in"`
+}
+
+// ---------------------------------------------------------------------
+
+// DownloadURL serves GET /products/{id}/image-url. It returns a link that opens
+// the product's photo straight from S3, for an hour. The bucket is private, so
+// a link like this is the only way to see the photo.
+func (h *ImageHandler) DownloadURL(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+
+	// Step 1: the id comes from the URL.
+	id := req.PathParameters["id"]
+
+	if id == "" {
+		return reject(ctx, http.StatusBadRequest, codeBadRequest, "Product ID required")
+	}
+
+	// Step 2: the product, to find its photo.
+	product, ok, err := h.Repo.GetProduct(ctx, id)
+
+	if err != nil {
+		return fail(ctx, "image_url", id, err)
+	}
+
+	if !ok {
+		return reject(ctx, http.StatusNotFound, codeNotFound, "Product not found")
+	}
+
+	// Step 3: no photo yet means no link. Making a link never asks S3 anything,
+	// so without this check a product with no photo would still get a link -
+	// one that only fails later, in the client.
+	if product.ImageKey == "" {
+		return reject(ctx, http.StatusNotFound, codeNotFound, "Product has no image")
+	}
+
+	// Step 4: sign a link for the photo the S3 trigger saved on the product.
+	url, err := h.Signer.DownloadURL(ctx, product.ImageKey)
+
+	if err != nil {
+		return fail(ctx, "image_url", id, err)
+	}
+
+	answer := downloadURLAnswer{
+		DownloadURL: url,
+		ExpiresIn:   int(storage.URLExpiry.Seconds()),
+	}
+
+	return respond(http.StatusOK, answer)
+}
