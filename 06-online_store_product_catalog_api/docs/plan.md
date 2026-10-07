@@ -589,7 +589,7 @@ Where I go a different way from the course, on purpose:
 - [x] **1a. The `Cache` interface.** A new package, `internal/cache`, with three methods: `Get` (the same "comma ok" style as `GetProduct`: found or not, plus an error only when the cache itself fails), `Set` with a TTL, and `Delete` for one or more keys. Values are strings: a product is stored as its JSON text.
   *Check:* `go build ./...` runs clean. *File:* `cache/cache.go`. *New:* a cache, behind an interface; TTL.
 
-- [ ] **1b. The in-memory cache.** `MemoryCache`, a map from key to value plus when each one expires; an expired value is a miss. The cache's counterpart of `MemoryProductRepository`, for the unit tests. *Recap:* the handlers get their products through an interface (lesson 4), so tests can hand them the in-memory catalog; this is the same trick for the cache. *Optional, decide when we get here:* a unit test of its own (set, get, delete, expired is a miss).
+- [x] **1b. The in-memory cache.** `MemoryCache`, a map from key to value plus when each one expires; an expired value is a miss. The cache's counterpart of `MemoryProductRepository`, for the unit tests. *Recap:* the handlers get their products through an interface (lesson 4), so tests can hand them the in-memory catalog; this is the same trick for the cache. *Optional, decide when we get here:* a unit test of its own (set, get, delete, expired is a miss).
   *Check:* `go build ./...` runs clean. *File:* `cache/memory.go`.
 
 **2. `GetProduct` through the cache**, in three sub-steps. A `CachedProductRepository` sits in front of the real repository and has the same methods, so the handlers don't change at all.
