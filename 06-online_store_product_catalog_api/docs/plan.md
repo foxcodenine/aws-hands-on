@@ -597,7 +597,7 @@ Where I go a different way from the course, on purpose:
 - [x] **2a. The wrapper, passing everything through.** `CachedProductRepository` holds the real repository and a cache, and every `ProductStore` method just calls the real one - no caching yet. It has to have all six methods to fit the interface, the same spread as `SetImage` in step 6 of module 1, so this step only makes it fit.
   *Check:* `go build ./...`; a one-line compile check that it fits `ProductStore`. *File:* `repository/cached_product_repo.go`. *New:* wrapping one repository in another.
 
-- [ ] **2b. Cache-aside for one product.** `GetProduct` looks in the cache first (`product:{id}`). Hit: answer from the cache, DynamoDB never called. Miss: read the real repository, store the product as JSON for 1 hour, answer. A product that doesn't exist isn't stored.
+- [x] **2b. Cache-aside for one product.** `GetProduct` looks in the cache first (`product:{id}`). Hit: answer from the cache, DynamoDB never called. Miss: read the real repository, store the product as JSON for 1 hour, answer. A product that doesn't exist isn't stored.
   *Check:* unit tests: a second read is served from the cache (proved by changing the product in the in-memory repository after the first read, and still getting the old copy back). *Files:* `repository/cached_product_repo.go`, `repository/cached_product_repo_test.go`. *New:* cache-aside.
 
 - [ ] **2c. A broken cache doesn't break the request.** A cache error on `Get` logs a WARN and falls back to the real repository; a failed `Set` is ignored. The course's "the cache must not become a single point of failure".
