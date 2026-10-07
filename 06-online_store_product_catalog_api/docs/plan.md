@@ -523,7 +523,7 @@ Split because it mixes Go and Terraform (step 7 in one go was too much at once).
 - [x] **8a. The handler.** `DownloadURL` on `ImageHandler`, next to `UploadURL`: read the product, answer 404 when it's missing or has no `image_key`, otherwise sign a download link for that key. *Recap:* the presigner's `DownloadURL` already exists (step 3), and the tests use `fakeSigner`.
   *Check:* unit tests: 200 with the signer's link; 404 for a missing product; 404 for a product without a photo; 500 when signing fails, without leaking the error. *Files:* `api/image_handler.go`, `api/image_handler_test.go`.
 
-- [ ] **8b. The Lambda's entry point.** `cmd/image_url/main.go`, like `upload_url`'s: the table, the bucket, the presigner, `NewImageHandler`, then `lambda.Start(handler.DownloadURL)`.
+- [x] **8b. The Lambda's entry point.** `cmd/image_url/main.go`, like `upload_url`'s: the table, the bucket, the presigner, `NewImageHandler`, then `lambda.Start(handler.DownloadURL)`.
   *Check:* `./build.sh` builds `build/image_url/bootstrap`. *File:* `cmd/image_url/main.go`.
 
 - [ ] **8c. The Lambda and its role.** `image_url` in the functions list, and its own role: read the table, and `s3:GetObject` under `products/` only - a download link can't do more than its signer, as with uploads in step 5.
