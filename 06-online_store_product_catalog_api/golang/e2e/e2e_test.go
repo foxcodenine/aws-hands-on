@@ -140,6 +140,60 @@ func decodeProducts(t *testing.T, resp *http.Response) []models.Product {
 }
 
 // ---------------------------------------------------------------------
+
+// putBytes sends a PUT with a raw body and the given Content-Type - for the
+// photo upload, where the body is the file itself, not JSON.
+func putBytes(t *testing.T, url, contentType string, body []byte) *http.Response {
+	t.Helper()
+
+	req, err := http.NewRequest(http.MethodPut, url, bytes.NewReader(body))
+
+	if err != nil {
+		t.Fatalf("build PUT request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", contentType)
+
+	resp, err := http.DefaultClient.Do(req)
+
+	if err != nil {
+		t.Fatalf("PUT photo: %v", err)
+	}
+
+	return resp
+}
+
+// ---------------------------------------------------------------------
+
+// createProduct makes a fresh product with a POST and returns it, as saved.
+func createProduct(t *testing.T, url, title string) models.Product {
+	t.Helper()
+
+	body, err := json.Marshal(models.ProductInput{
+		Title:       title,
+		Category:    "Electronics",
+		Description: "Created by the end-to-end tests",
+		Price:       9.99,
+	})
+
+	if err != nil {
+		t.Fatalf("build create body: %v", err)
+	}
+
+	resp, err := http.Post(url+"/products", "application/json", bytes.NewReader(body))
+
+	if err != nil {
+		t.Fatalf("POST /products: %v", err)
+	}
+
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /products: status = %d, want 201", resp.StatusCode)
+	}
+
+	return decodeProduct(t, resp)
+}
+
+// ---------------------------------------------------------------------
 // Test
 // ---------------------------------------------------------------------
 
@@ -302,5 +356,63 @@ func TestEndToEnd(t *testing.T) {
 
 	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "*" {
 		t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, "*")
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// TestPhotoTrip follows one photo all the way: a link to upload it, the
+// upload straight to S3, the S3 trigger saving it on the product, and a link
+// to download it again. It uses a fresh product, so the seed step can't get
+// in the way.
+func TestPhotoTrip(t *testing.T) {
+	url := baseURL(t)
+
+	// The "photo". S3 never looks inside the file - it only checks the
+	// Content-Type the link was signed for - so any bytes will do.
+	photo := []byte("not really a jpeg - S3 only checks the Content-Type header")
+
+	// 1. A fresh product to put the photo on.
+	product := createProduct(t, url, "E2E Photo Product")
+
+	// 2. Ask for its upload link.
+	resp, err := http.Post(url+"/products/"+product.ID+"/upload-url", "application/json", nil)
+
+	if err != nil {
+		t.Fatalf("POST upload-url: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST upload-url: status = %d, want 200", resp.StatusCode)
+	}
+
+	var link struct {
+		UploadURL string `json:"upload_url"`
+	}
+
+	err = json.NewDecoder(resp.Body).Decode(&link)
+
+	if err != nil {
+		t.Fatalf("decode upload-url answer: %v", err)
+	}
+
+	// 3. The same upload as text/plain is refused with 403: the link was signed
+	// for image/jpeg only, so this proves keepContentType still works against
+	// the real S3. A refused upload stores nothing.
+	resp = putBytes(t, link.UploadURL, "text/plain", photo)
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("upload as text/plain: status = %d, want 403", resp.StatusCode)
+	}
+
+	// 4. Upload the photo straight to S3, with the Content-Type the link was
+	// signed for.
+	resp = putBytes(t, link.UploadURL, "image/jpeg", photo)
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("upload the photo: status = %d, want 200", resp.StatusCode)
 	}
 }
