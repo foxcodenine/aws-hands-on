@@ -57,7 +57,7 @@ Hands-on AWS learning — one numbered tutorial folder per topic (`01-`, `02-`, 
 
 1. I do the lesson on Skill Builder, then either paste its text, code and transcripts, or let Claude read it through Claude in Chrome (the pages are behind my login, so plain web fetches don't work). The Chrome way is in `aws-skill-builder/AGENTS.md`.
 2. The course's code goes into `aws-skill-builder/` as read-only samples, following `aws-skill-builder/AGENTS.md`, and the course gets a row in `aws-skill-builder/README.md`.
-3. Claude proposes the lesson as small steps in `plan.md`, mapped from Python/CDK to Go/Terraform/GitHub Actions, with a *Check* for each and **New** / **Seen in 05** marks. I agree it before anything is built.
+3. Claude proposes the lesson as small steps in `plan.md`, mapped from Python/CDK to Go/Terraform/GitHub Actions, with a *Check* for each and **New** / **Seen in 05** marks. A step that would touch more than 3 files or bring more than two new ideas is split into sub-steps (`6a`, `6b`, …) up front, each built, checked and committed on its own - it's easier to follow and understand than many files at once. One identical change across many files can stay one sub-step. I agree it before anything is built.
 4. We build it one step at a time; I deploy with the apply button (or by hand) and test it.
 5. At the end: the README gets what I built and what tripped me up, notes go in `docs/notes/`, and I destroy.
 

@@ -566,7 +566,7 @@ Left out on purpose:
 
 #### Module 2 — Caching and performance
 
-**Scope agreed, 2026-10-03; the steps below are proposed, not agreed yet.**
+**Scope agreed, 2026-10-03; steps agreed and split into sub-steps, 2026-10-07.** Each sub-step is 1-3 files and one or two new ideas, built, checked and committed on its own.
 
 The idea in one line: **check the cache first; on a miss, read DynamoDB and keep a copy for a while; on every change, delete the copy.** That's *cache-aside*, the pattern the course uses for a read-heavy catalog.
 
@@ -584,46 +584,93 @@ Where I go a different way from the course, on purpose:
 
 ##### Half 1, Part A — Cache-aside, on my machine only
 
-- [ ] **1. A small `Cache` interface, and an in-memory cache.** Three methods: `Get`, `Set` with a TTL, and `Delete`. Plus an in-memory version (a map), the cache's counterpart of `MemoryProductRepository`, for the unit tests. *Recap:* the handlers already get their repository through an interface (lesson 4), so the tests can hand them the in-memory one; this is the same trick for the cache.
-  *Check:* `go build ./...` runs clean. *New:* a cache, behind an interface.
+**1. The cache's shape**, in two sub-steps.
 
-- [ ] **2. `GetProduct` through the cache.** A `CachedProductRepository` in front of the real one. Hit: answer from the cache, DynamoDB never called. Miss: read DynamoDB, store the product as JSON for 1 hour, answer. A product that doesn't exist isn't cached. **If the cache fails, the request doesn't:** a cache error logs a WARN and falls back to DynamoDB, and a failed store is ignored - the course's "the cache must not become a single point of failure".
-  *Check:* unit tests: a second read is served from the cache (proved by removing the product from the in-memory repository after the first read, and still getting it back); a broken cache (a plain struct whose methods all return an error) still answers from the repository. *New:* cache-aside.
+- [ ] **1a. The `Cache` interface.** A new package, `internal/cache`, with three methods: `Get` (the same "comma ok" style as `GetProduct`: found or not, plus an error only when the cache itself fails), `Set` with a TTL, and `Delete` for one or more keys. Values are strings: a product is stored as its JSON text.
+  *Check:* `go build ./...` runs clean. *File:* `cache/cache.go`. *New:* a cache, behind an interface; TTL.
 
-- [ ] **3. The lists through the cache.** `GetAllProducts` and `GetProductsByCategory`, keys `products:all` and `products:category:{category}`, 30 minutes.
-  *Check:* the same two unit tests, for the lists. *New.*
+- [ ] **1b. The in-memory cache.** `MemoryCache`, a map from key to value plus when each one expires; an expired value is a miss. The cache's counterpart of `MemoryProductRepository`, for the unit tests. *Recap:* the handlers get their products through an interface (lesson 4), so tests can hand them the in-memory catalog; this is the same trick for the cache. *Optional, decide when we get here:* a unit test of its own (set, get, delete, expired is a miss).
+  *Check:* `go build ./...` runs clean. *File:* `cache/memory.go`.
 
-- [ ] **4. Invalidation.** `InsertProduct` deletes the list keys. `UpdateProduct` and `SetImage` delete `product:{id}` and the list keys - every list, since a `PUT` can move a product to another category.
-  *Check:* unit tests: read, change, read again - the second read has the new values, for `PUT`, `POST` and a new photo. *New:* invalidation.
+**2. `GetProduct` through the cache**, in three sub-steps. A `CachedProductRepository` sits in front of the real repository and has the same methods, so the handlers don't change at all.
 
-- [ ] **5. Switch it on only when there's a cache.** In each `cmd/…/main.go`: if `CACHE_ENDPOINT` is set, connect to it and wrap the repository; if not, use the repository as now. The connection is made **outside the handler**, so a reused Lambda keeps it - the course's tech talk traced a cache that made things *slower* to exactly this. TLS on, because ElastiCache Serverless always encrypts in transit (a client without TLS doesn't fail - it hangs), and a short timeout, so a silent cache fails fast. `go get` valkey-go, recorded in `docs/go-setup.md`.
-  *Check:* `go build ./...` and the unit tests pass; nothing is deployed differently, since no Lambda has `CACHE_ENDPOINT` yet. *New.*
+- [ ] **2a. The wrapper, passing everything through.** `CachedProductRepository` holds the real repository and a cache, and every `ProductStore` method just calls the real one - no caching yet. It has to have all six methods to fit the interface, the same spread as `SetImage` in step 6 of module 1, so this step only makes it fit.
+  *Check:* `go build ./...`; a one-line compile check that it fits `ProductStore`. *File:* `repository/cached_product_repo.go`. *New:* wrapping one repository in another.
 
-##### Half 1, Part B — Against a real Valkey, in GitHub Actions
+- [ ] **2b. Cache-aside for one product.** `GetProduct` looks in the cache first (`product:{id}`). Hit: answer from the cache, DynamoDB never called. Miss: read the real repository, store the product as JSON for 1 hour, answer. A product that doesn't exist isn't stored.
+  *Check:* unit tests: a second read is served from the cache (proved by changing the product in the in-memory repository after the first read, and still getting the old copy back). *Files:* `repository/cached_product_repo.go`, `repository/cached_product_repo_test.go`. *New:* cache-aside.
 
-- [ ] **6. The Valkey cache and its integration tests.** The real `Cache`, built on valkey-go. Integration tests behind the `integration` tag: set and get, expiry after the TTL, delete. Then the cached repository on top of a real Valkey *and* DynamoDB Local: a miss, a hit, a change and a fresh read. *Recap:* lesson 5's integration tests run only with `-tags integration`, and only in GitHub Actions.
-  *Check:* comes with step 7. *Seen in lesson 5.*
+- [ ] **2c. A broken cache doesn't break the request.** A cache error on `Get` logs a WARN and falls back to the real repository; a failed `Set` is ignored. The course's "the cache must not become a single point of failure".
+  *Check:* a unit test with a broken cache (a plain struct whose methods all return an error) still answers from the repository. *Files:* the same two.
 
-- [ ] **7. A Valkey service container in the test job.** Next to DynamoDB Local: the `valkey/valkey` image, and `VALKEY_ENDPOINT` for the integration step.
-  *Check:* the integration step is green; removing one key from the invalidation on purpose turns it red. *Seen in lesson 5.*
+- [ ] **3. The lists through the cache.** `GetAllProducts` and `GetProductsByCategory`, keys `products:all` and `products:category:{category}`, 30 minutes - the same pattern as 2b, for lists.
+  *Check:* the same two kinds of unit test, for the lists. *Files:* the same two.
+
+- [ ] **4. Invalidation.** `InsertProduct` deletes the list keys. `UpdateProduct` and `SetImage` delete `product:{id}` and the list keys - every list, since a `PUT` can move a product to another category. Only after the real write succeeded.
+  *Check:* unit tests: read, change, read again - the second read has the new values, for `PUT`, `POST` and a new photo. *Files:* the same two. *New:* invalidation.
+
+##### Half 1, Part B — The real cache code, tested in GitHub Actions
+
+- [ ] **5. The Valkey cache, `ValkeyCache`.** The real `Cache`, built on valkey-go, in `cache/valkey.go`: a constructor that connects to an address, with TLS on (ElastiCache Serverless always encrypts in transit - a client without TLS doesn't fail, it hangs) and a short timeout, so a silent cache fails fast. TLS can be switched off, for the local Valkey in CI. `go get` valkey-go, recorded in `docs/go-setup.md`.
+  *Check:* `go build ./...` runs clean. *Files:* `cache/valkey.go`, `go.mod`, `docs/go-setup.md`. *New:* valkey-go.
+
+**6. Integration tests against a real Valkey**, in two sub-steps. *Recap:* lesson 5's integration tests run only with `-tags integration`, and only in GitHub Actions.
+
+- [ ] **6a. Valkey in the test job, and tests for the cache.** A `valkey/valkey` service container next to DynamoDB Local, `VALKEY_ENDPOINT` for the integration step, and integration tests for `ValkeyCache`: set and get, expiry after the TTL, delete.
+  *Check:* the integration step is green. *Files:* the workflow, `cache/valkey_integration_test.go`. *Seen in lesson 5.*
+
+- [ ] **6b. The cached repository on the real things.** An integration test with `CachedProductRepository` on a real Valkey *and* DynamoDB Local: a miss, a hit, a change, and a fresh read.
+  *Check:* the integration step is green; removing one key from the invalidation on purpose turns it red. *File:* `repository/cached_product_repo_integration_test.go`.
+
+##### Half 1, Part C — Switch it on only when there's a cache
+
+**7. The Lambdas use the cache when one is configured**, in two sub-steps. The connection is made **outside the handler**, so a reused Lambda keeps it - the course's tech talk traced a cache that made things *slower* to exactly this.
+
+- [ ] **7a. One function that builds the products store.** Seven Lambdas build a repository today, each with the same few lines. One shared function reads `PRODUCTS_TABLE` and `CACHE_ENDPOINT`: with a cache address, it connects and wraps the repository; without one, it returns the repository as now.
+  *Check:* `go build ./...` and the unit tests pass. *File:* one new file (where it lives is settled at this step).
+
+- [ ] **7b. The seven Lambdas use it.** The same small change in each `cmd/…/main.go`: the repository lines become one call. Seven files, but one identical change - mechanical, nothing new.
+  *Check:* `go build ./...`, `./build.sh`, and the apply button: nothing is deployed differently, since no Lambda has `CACHE_ENDPOINT` yet, and the end-to-end tests stay green. *Files:* the seven `main.go`.
 
 ##### Half 2 — The real cache (later)
 
-An outline; the details get settled when half 1 is done.
+An outline, already split; the details get settled when half 1 is done. Billed by the hour from step 10 on, so destroy straight after each session.
 
-- [ ] **8. The network.** A small VPC with private subnets in 2–3 availability zones (ElastiCache Serverless refuses fewer), and a **gateway endpoint for DynamoDB**: the free way for Lambdas inside a VPC to reach DynamoDB. Without it, they'd need a NAT gateway, which bills by the hour.
-  *Check:* `terraform plan`. *New:* VPC, subnets, VPC endpoints.
+**8. The network**, in two sub-steps.
+
+- [ ] **8a. The VPC and its private subnets.** A small VPC with private subnets in 2-3 availability zones (ElastiCache Serverless refuses fewer).
+  *Check:* `terraform plan`. *New:* VPC, subnets.
+
+- [ ] **8b. A way back to DynamoDB.** A **gateway endpoint for DynamoDB**: the free way for Lambdas inside a VPC to reach DynamoDB. Without it, they'd need a NAT gateway, which bills by the hour.
+  *Check:* `terraform plan`. *New:* VPC endpoints.
 
 - [ ] **9. Security groups.** One for the Lambdas, one for the cache. The cache's only inbound rule: Valkey's two ports (the endpoint and the reader endpoint), from the Lambdas' group - not from an IP range, so it keeps working as the Lambdas' addresses change.
-  *Check:* `terraform plan`. *New.*
+  *Check:* `terraform plan`. *New:* security groups.
 
-- [ ] **10. The cache.** ElastiCache Serverless for Valkey in those subnets, with only the cache's security group, and usage limits on storage and requests, so nothing runaway can grow the bill. The Lambdas that read or write products move into the VPC (and get the managed policy that lets Lambda create its network interfaces), with `CACHE_ENDPOINT` set.
-  *Check:* `terraform plan`, then the apply button; the end-to-end tests stay green. *New.*
+**10. The cache, and the Lambdas next to it**, in three sub-steps.
 
-- [ ] **11. Measure it.** A log line per read with hit or miss and how long it took, as in Dave's demo: the first read is a miss, the second a hit, much faster. Then the cache's hit rate in CloudWatch.
-  *Check:* a miss and then a hit in the logs, with the times. *New.*
+- [ ] **10a. The cache.** ElastiCache Serverless for Valkey in those subnets, with only the cache's security group, and usage limits on storage and requests, so nothing runaway can grow the bill.
+  *Check:* `terraform plan`. *New:* ElastiCache Serverless.
 
-- [ ] **12. Notes and clean-up.** Lesson 6 module 2 in the README, `docs/notes/caching.md`, then destroy - straight away, since the cache bills by the hour. (A Lambda inside a VPC can make destroy slower while AWS removes its network interfaces.)
+- [ ] **10b. The Lambdas move into the VPC.** The Lambdas that read or write products get the subnets and their security group, and the managed policy that lets Lambda create its network interfaces.
+  *Check:* `terraform plan`. *New:* a Lambda inside a VPC.
+
+- [ ] **10c. Switch the cache on.** `CACHE_ENDPOINT` on those Lambdas, then deploy.
+  *Check:* the apply button; the end-to-end tests stay green.
+
+**11. Measure it**, in two sub-steps.
+
+- [ ] **11a. A log line per read.** Hit or miss, and how long it took, as in Dave's demo: the first read is a miss, the second a hit, much faster.
+  *Check:* a miss and then a hit in the logs, with the times.
+
+- [ ] **11b. The hit rate.** The cache's hit rate in CloudWatch.
+  *Check:* the hit rate shows the reads from 11a. *New.*
+
+**12. Notes and clean-up**, in three sub-steps.
+
+- [ ] **12a. README.** Lesson 6 module 2: what I built, and what tripped me up.
+- [ ] **12b. Notes.** `docs/notes/caching.md`.
+- [ ] **12c. Destroy** - straight away, since the cache bills by the hour. (A Lambda inside a VPC can make destroy slower while AWS removes its network interfaces.)
 
 Left out on purpose:
 - **Write-through and write-behind:** the course names them for carts, sessions and inventory counts; 06 has none of those.
