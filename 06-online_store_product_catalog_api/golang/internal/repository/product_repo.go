@@ -33,6 +33,10 @@ var ErrVersionConflict = errors.New("product was modified by another user")
 // Service Unavailable - "try again later" - instead of 500.
 var ErrUnavailable = errors.New("service temporarily unavailable")
 
+// This line only checks, when the code compiles, that *ProductRepository has
+// all of Store's methods (Store is in cached_product_repo.go).
+var _ Store = (*ProductRepository)(nil)
+
 // ProductRepository reads the catalog from the Products table - the Go version
 // of the course's products_db.py.
 type ProductRepository struct {

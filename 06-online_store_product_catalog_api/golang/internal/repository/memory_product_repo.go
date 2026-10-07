@@ -5,6 +5,10 @@ import (
 	"context"
 )
 
+// This line only checks, when the code compiles, that *MemoryProductRepository
+// has all of Store's methods (Store is in cached_product_repo.go).
+var _ Store = (*MemoryProductRepository)(nil)
+
 // MemoryProductRepository holds the catalog in memory, like the course's catalog.py.
 // The Lambdas move to DynamoDB; this stays as the test data.
 //

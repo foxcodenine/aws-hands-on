@@ -594,7 +594,7 @@ Where I go a different way from the course, on purpose:
 
 **2. `GetProduct` through the cache**, in three sub-steps. A `CachedProductRepository` sits in front of the real repository and has the same methods, so the handlers don't change at all.
 
-- [ ] **2a. The wrapper, passing everything through.** `CachedProductRepository` holds the real repository and a cache, and every `ProductStore` method just calls the real one - no caching yet. It has to have all six methods to fit the interface, the same spread as `SetImage` in step 6 of module 1, so this step only makes it fit.
+- [x] **2a. The wrapper, passing everything through.** `CachedProductRepository` holds the real repository and a cache, and every `ProductStore` method just calls the real one - no caching yet. It has to have all six methods to fit the interface, the same spread as `SetImage` in step 6 of module 1, so this step only makes it fit.
   *Check:* `go build ./...`; a one-line compile check that it fits `ProductStore`. *File:* `repository/cached_product_repo.go`. *New:* wrapping one repository in another.
 
 - [ ] **2b. Cache-aside for one product.** `GetProduct` looks in the cache first (`product:{id}`). Hit: answer from the cache, DynamoDB never called. Miss: read the real repository, store the product as JSON for 1 hour, answer. A product that doesn't exist isn't stored.
