@@ -1,12 +1,16 @@
 # ==================================================================================================
 # API GATEWAY
 #
-#   GET     /products        -> query_products   (?category= to filter)
-#   POST    /products        -> insert_product   (501 for now)
-#   OPTIONS /products        -> options          (CORS preflight)
-#   GET     /products/{id}   -> get_product
-#   PUT     /products/{id}   -> update_product   (501 for now)
-#   OPTIONS /products/{id}   -> options
+#   GET     /products                   -> query_products   (?category= to filter)
+#   POST    /products                   -> insert_product
+#   OPTIONS /products                   -> options          (CORS preflight)
+#   GET     /products/{id}              -> get_product
+#   PUT     /products/{id}              -> update_product
+#   OPTIONS /products/{id}              -> options
+#   POST    /products/{id}/upload-url   -> upload_url       (a link to upload the photo)
+#   OPTIONS /products/{id}/upload-url   -> options
+#   GET     /products/{id}/image-url    -> image_url        (a link to download the photo)
+#   OPTIONS /products/{id}/image-url    -> options
 # ==================================================================================================
 
 resource "aws_api_gateway_rest_api" "api" {
@@ -39,6 +43,13 @@ resource "aws_api_gateway_resource" "upload_url" {
   path_part   = "upload-url"
 }
 
+# /products/{id}/image-url - asks for a link to download that product's photo.
+resource "aws_api_gateway_resource" "image_url" {
+  rest_api_id = aws_api_gateway_rest_api.api.id
+  parent_id   = aws_api_gateway_resource.product_id.id
+  path_part   = "image-url"
+}
+
 # --- The routes -----------------------------------------------------------------------------------
 
 # One entry per route, keyed by the route itself. Each says which path, which
@@ -55,6 +66,9 @@ locals {
 
     "POST /products/{id}/upload-url"    = { path = aws_api_gateway_resource.upload_url.id, method = "POST", function = "upload_url" }
     "OPTIONS /products/{id}/upload-url" = { path = aws_api_gateway_resource.upload_url.id, method = "OPTIONS", function = "options" }
+
+    "GET /products/{id}/image-url"     = { path = aws_api_gateway_resource.image_url.id, method = "GET", function = "image_url" }
+    "OPTIONS /products/{id}/image-url" = { path = aws_api_gateway_resource.image_url.id, method = "OPTIONS", function = "options" }
   }
 }
 

@@ -1,6 +1,6 @@
 # The URL changes every time the API is recreated. After each terraform apply,
 # paste the new one from: terraform output -raw api_url
-@baseUrl = https://iiobmhrr4c.execute-api.eu-west-1.amazonaws.com/dev
+@baseUrl = https://yes33t0ewg.execute-api.eu-west-1.amazonaws.com/dev
 
 # ----------------------------------------------------------------------------------------------------------------------
 ### List all products - expect 200 and all three
@@ -153,3 +153,20 @@ PUT {{uploadUrl}}
 Content-Type: image/png
 
 < ./photo.jpg
+
+# ======================================================================================================================
+# Download links. Upload the photo above first; a few seconds later the S3
+# trigger has saved image_key on the product.
+# ======================================================================================================================
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Ask for a photo download link - expect 200 with download_url and expires_in; the link opens the photo in a browser
+GET {{baseUrl}}/products/prod_001/image-url
+
+# ----------------------------------------------------------------------------------------------------------------------
+### A product with no photo - expect 404 "Product has no image"
+GET {{baseUrl}}/products/prod_002/image-url
+
+# ----------------------------------------------------------------------------------------------------------------------
+### A product that doesn't exist - expect 404 "Product not found"
+GET {{baseUrl}}/products/prod_999/image-url
