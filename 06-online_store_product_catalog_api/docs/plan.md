@@ -629,7 +629,7 @@ Where I go a different way from the course, on purpose:
 
 **6. Integration tests against a real Valkey**, in two sub-steps. *Recap:* lesson 5's integration tests run only with `-tags integration`, and only in GitHub Actions.
 
-- [ ] **6a. Valkey in the test job, and tests for the cache.** A `valkey/valkey` service container next to DynamoDB Local, `VALKEY_ENDPOINT` for the integration step, and integration tests for `ValkeyCache`: set and get, expiry after the TTL, delete.
+- [x] **6a. Valkey in the test job, and tests for the cache.** A `valkey/valkey` service container next to DynamoDB Local, `VALKEY_ENDPOINT` for the integration step, and integration tests for `ValkeyCache`: set and get, expiry after the TTL, delete.
   *Check:* the integration step is green. *Files:* the workflow, `cache/valkey_integration_test.go`. *Seen in lesson 5.*
 
 - [ ] **6b. The cached repository on the real things.** An integration test with `CachedProductRepository` on a real Valkey *and* DynamoDB Local: a miss, a hit, a change, and a fresh read.
