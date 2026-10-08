@@ -7,9 +7,8 @@ terraform {
     }
   }
 
-  # Nothing circular here: this folder creates an OIDC provider and two IAM
-  # roles, so its state can live in the bucket like any other. The bucket's own
-  # folder is the one that has to stay local.
+  # The state lives in the shared state bucket, like every other folder's. That
+  # bucket is created by 00-setup/remote-state-aws-buket.
   backend "s3" {
     bucket       = "aws-hands-on-tfstate-725211237961"
     key          = "00-setup/github-oidc/terraform.tfstate"
@@ -19,8 +18,11 @@ terraform {
   }
 }
 
-# Set the AWS region where the S3 bucket will be created
-# eu-west-1 = Ireland
+# eu-west-1 = Ireland. IAM roles are global, but the provider still needs a
+# region to talk to AWS.
+#
+# profile is set here, unlike the tutorials: this folder is only ever applied
+# from my machine, never by CI - it's what gives CI its permissions.
 provider "aws" {
   region  = "eu-west-1"
   profile = "developer"

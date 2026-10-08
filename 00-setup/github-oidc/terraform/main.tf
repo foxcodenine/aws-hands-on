@@ -1,13 +1,10 @@
 # ------------------------------------------------------------------------------
 # 1. The Terraform state bucket ARN
 #
-# The state bucket was created in:
-# 00-setup/remote-state-aws-buket
+# The state bucket is created in 00-setup/remote-state-aws-buket. That folder
+# has its own Terraform state, so this one can't refer to the bucket directly.
 #
-# That setup has its own Terraform state file, so we cannot reference the bucket
-# resource directly from here.
-#
-# Instead, we rebuild the bucket ARN using the current AWS account ID.
+# The bucket's name ends in the account ID, so the ARN is rebuilt from that.
 
 
 locals {
@@ -19,13 +16,11 @@ locals {
 #
 # This tells AWS that it can trust identity tokens created by GitHub Actions.
 #
-# This resource does not give GitHub any AWS permissions.
-# It only allows AWS to recognise GitHub as a valid identity provider.
+# On its own it gives GitHub no AWS permissions at all. The two roles (below,
+# and in iam-apply.tf) decide:
 #
-# The IAM role below decides:
-#
-# - which GitHub repository can connect;
-# - which AWS permissions it receives.
+# - which GitHub repository may connect;
+# - what it may do once connected.
 
 
 resource "aws_iam_openid_connect_provider" "github" {
@@ -43,11 +38,10 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 # ------------------------------------------------------------------------------
-# 3. Create the IAM role used by GitHub Actions - this role can only read
+# 3. The read-only role, for terraform plan
 #
-# A GitHub Actions workflow will temporarily assume this role.
-#
-# AWS then gives the workflow temporary AWS credentials for this role.
+# A GitHub Actions workflow assumes this role for a while, and AWS gives it
+# temporary credentials for it.
 #
 # The assume_role_policy below controls who is allowed to assume the role.
 
@@ -77,15 +71,12 @@ resource "aws_iam_role" "github_actions" {
             "token.actions.githubusercontent.com:aud" : "sts.amazonaws.com"
           },
 
-          # The token must come from the GitHub repository defined in the
-          # github_owner and github_repo variables.
+          # The token must come from this repository (github_owner and
+          # github_repo in variables.tf).
           #
-          # The :* allows workflows from any branch, tag or pull request in
-          # that repository.
-          #
-          # It could later be restricted to the main branch with:
-          #
-          # repo:owner/name:ref:refs/heads/main
+          # The :* means any branch, tag or pull request - on purpose, because
+          # this role can only read. The role that can change things
+          # (iam-apply.tf) accepts main only.
           "StringLike" : {
             "token.actions.githubusercontent.com:sub" : "repo:${var.github_owner}/${var.github_repo}:*"
           }
@@ -98,18 +89,11 @@ resource "aws_iam_role" "github_actions" {
 # ------------------------------------------------------------------------------
 # 4. Allow the role to read AWS resources
 #
-# terraform plan compares the Terraform configuration with the resources that
-# already exist in AWS.
+# terraform plan compares the configuration with what already exists in AWS, so
+# it has to read every resource it manages.
 #
-# To do this, it needs to read resources such as:
-#
-# - Lambda;
-# - DynamoDB;
-# - IAM;
-# - API Gateway.
-#
-# ReadOnlyAccess allows the workflow to inspect these resources, but it does not
-# allow it to create, update or delete them.
+# ReadOnlyAccess, a policy AWS provides, lets it look at everything but create,
+# change or delete nothing.
 
 
 resource "aws_iam_role_policy_attachment" "read_only" {
@@ -118,21 +102,13 @@ resource "aws_iam_role_policy_attachment" "read_only" {
 }
 
 # ------------------------------------------------------------------------------
-# 5. Allow the role to access the Terraform state
+# 5. Allow the role to use the Terraform state
 #
-# Terraform needs to read the state file stored in the S3 bucket.
+# The state file lives in the S3 bucket. Because use_lockfile = true, Terraform
+# also creates a .tflock file next to it while it works, and deletes it after.
 #
-# Because use_lockfile = true is enabled, Terraform also creates a temporary
-# .tflock file before using the state.
-#
-# When Terraform finishes, it deletes the .tflock file.
-#
-# The role therefore needs permission to:
-#
-# - list the bucket;
-# - read the state and lock files;
-# - create the lock file;
-# - delete the lock file.
+# So the role may list the bucket, read the state, and create and delete the
+# lock file.
 
 
 resource "aws_iam_role_policy" "state_access" {
@@ -163,4 +139,4 @@ resource "aws_iam_role_policy" "state_access" {
       }
     ]
   })
-} 
+}

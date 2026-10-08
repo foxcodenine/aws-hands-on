@@ -1,25 +1,19 @@
 # ------------------------------------------------------------------------------
 # The apply role
 #
-# main.tf creates a role that can only read. That is enough for terraform plan,
-# and it is safe to let any branch use it.
+# main.tf makes a role that can only read - enough for terraform plan, and safe
+# to let any branch use. terraform apply creates and deletes real things, so it
+# gets a second role, which only main can use:
 #
-# terraform apply needs to create and delete real resources, so it needs a
-# second role - and that role must be harder to reach.
+#  ┌───────────────────────────────────┬───────────────────────┬────────────────┐
+#  │ role                              │ permissions           │ who may use it │
+#  ├───────────────────────────────────┼───────────────────────┼────────────────┤
+#  │ aws-hands-on-github-actions       │ read + state          │ any branch     │
+#  │ aws-hands-on-github-actions-apply │ read + write + state  │ main only      │
+#  └───────────────────────────────────┴───────────────────────┴────────────────┘
 #
-# Two roles instead of one, because the trust and the permissions have to
-# differ:
-#
-#  ┌─────────────────────────────────────────┬────────────────────────┬──────────────┐
-#  |                  role                   │      permissions       │ trusted from │
-#  ├─────────────────────────────────────────┼────────────────────────┼──────────────┤
-#  │ aws-hands-on-github-actions (exists)    │ ReadOnlyAccess + state │ any branch   │
-#  ├─────────────────────────────────────────┼────────────────────────┼──────────────┤
-#  │ aws-hands-on-github-actions-apply (new) │ read + write           │ main only    │
-#  └─────────────────────────────────────────┴────────────────────────┴──────────────┘
-#
-# Keeping them apart means the permissive trust and the dangerous permissions
-# never sit on the same role.
+# Two roles keep the open door (any branch) and the dangerous permissions
+# (write) apart: no role has both.
 
 # ------------------------------------------------------------------------------
 # 1. Create the role the apply job will use
@@ -40,8 +34,7 @@ resource "aws_iam_role" "github_actions_apply" {
         "Effect" : "Allow",
 
         # Trust tokens created by the GitHub identity provider in main.tf.
-        # Both roles share the one provider - there is only ever one per
-        # account for a given URL.
+        # Both roles share it - an account has only one per URL.
         "Principal" : {
           "Federated" : aws_iam_openid_connect_provider.github.arn
         },
@@ -70,15 +63,11 @@ resource "aws_iam_role" "github_actions_apply" {
 
 # ------------------------------------------------------------------------------
 # 2. Allow the role to read AWS resources
-
-# Attach an existing AWS-managed policy. Two separate things already exist (role, policy); 
-# this resource just links them.
-
-# apply reads before it writes: it refreshes the state first, which means
-# describing every resource it manages to see what changed.
 #
-# So this role needs the same read access as the plan role, on top of the write
-# permissions further down.
+# apply reads before it writes: first it looks at every resource it manages, to
+# see what changed. So this role needs the same read access as the plan role.
+#
+# ReadOnlyAccess is a policy AWS already provides; this only attaches it.
 
 
 resource "aws_iam_role_policy_attachment" "apply_read_only" {
@@ -87,23 +76,14 @@ resource "aws_iam_role_policy_attachment" "apply_read_only" {
 }
 
 # ------------------------------------------------------------------------------
-# 3. Allow the role to access the Terraform state
+# 3. Allow the role to use the Terraform state
 #
-# The same policy body as the plan role in main.tf, repeated for this role.
+# The same as the plan role's in main.tf: list the bucket, read the state, and
+# create and delete the .tflock file that use_lockfile = true needs.
 #
-# Note this is an inline policy, not an attachment like step 2 above. An inline
-# policy is written into the role rather than existing on its own, so there is
-# no policy_arn here and nothing separate to attach. It is created and deleted
-# with the role.
-#
-# Inline suits it: only this role will ever use it. ReadOnlyAccess in step 2 is
-# the opposite case - it exists on its own and any role can attach it.
-#
-# Terraform reads the state file from S3, and because use_lockfile = true it
-# also creates a temporary .tflock file before writing and deletes it after.
-#
-# So the role needs to list the bucket, read the state, and create and delete
-# the lock file.
+# An inline policy: it's written into the role itself, so it has no ARN and is
+# deleted with the role. That suits a policy only this role uses - unlike
+# ReadOnlyAccess in step 2, which exists on its own for any role to attach.
 
 
 resource "aws_iam_role_policy" "apply_state_access" {
@@ -133,11 +113,11 @@ resource "aws_iam_role_policy" "apply_state_access" {
 }
 
 # ------------------------------------------------------------------------------
-# 4. Allow the role to create and delete the tutorial resources
+# 4. Allow the role to create and delete the tutorials' resources
 #
-# This is what the plan role deliberately does not have.
-#
-# The policy is in two halves, because the two halves need different limits.
+# What the plan role deliberately does not have. Three statements, each limited
+# in its own way: whole AWS services, IAM by name, and one role AWS makes for
+# ElastiCache.
 
 
 resource "aws_iam_role_policy" "apply_write" {
@@ -148,15 +128,16 @@ resource "aws_iam_role_policy" "apply_write" {
     "Version" : "2012-10-17",
     "Statement" : [
       {
-        # The services the tutorials actually build with.
+        # What the apply job may build and delete: everything in these services
+        # ("lambda:*" = every Lambda action), on any resource ("*").
         #
-        # Broad on purpose: a learning repo adds new resource types often, and a
-        # narrower list would mean a failed apply every time. The limit that
-        # matters is the one below.
+        # Whole services, not single actions: each lesson needs new actions, and
+        # a short list would make the apply fail every time. Any resource,
+        # because many can't be limited by name (AWS picks IDs like vpc-0a1b2c).
+        # The strict limit is on IAM, in the next statement.
         #
-        # s3:* on "*" also reaches the tfstate bucket, but that bucket's own
-        # policy denies s3:DeleteBucket regardless of what this role is allowed
-        # - the two layers described in AGENTS.md.
+        # s3:* also reaches the Terraform state bucket, but that bucket's own
+        # policy forbids deleting it, and a Deny always beats an Allow.
         "Sid" : "ManageTutorialResources",
         "Effect" : "Allow",
         "Action" : [
@@ -164,16 +145,26 @@ resource "aws_iam_role_policy" "apply_write" {
           "dynamodb:*",
           "apigateway:*",
           "logs:*",
-          "s3:*"
+          "s3:*",
+
+          # Added for 06's later lessons, all at once so this role only
+          # changes once:
+          "ec2:*",         # lesson 6: the VPC and everything in it
+          "elasticache:*", # lesson 6: the cache
+          "ssm:*",         # lesson 7: settings in Parameter Store
+          "sqs:*",         # lesson 8: queues
+          "sns:*",         # lesson 8: topics, for the email
+          "events:*",      # lesson 8: EventBridge
+          "pipes:*",       # lesson 8: EventBridge Pipes
+          "firehose:*"     # lesson 9: the stream of product views
         ],
         "Resource" : "*"
       },
       {
         # IAM is the dangerous one, so it is limited by name.
         #
-        # Everything Terraform creates here is called aws-hands-on-something, so
-        # the role can manage its own roles and policies and nothing else in the
-        # account.
+        # Every role and policy the tutorials create is named aws-hands-on-…, so
+        # this role can manage those and nothing else in the account.
         #
         # Without that limit, a role allowed iam:* could simply create itself an
         # administrator role and step around every other restriction here.
@@ -210,18 +201,17 @@ resource "aws_iam_role_policy" "apply_write" {
         ]
       },
       {
-        # S3 bucket ARNs carry no account id, so "*" can't be scoped the same
-        # way as the IAM statement above - the aws-hands-on-* name prefix is
-        # the only boundary available. The state bucket also matches this
-        # prefix; its own bucket policy (see AGENTS.md) denies s3:DeleteBucket
-        # regardless of what this role is allowed to do.
-        "Sid" : "ManageTutorialS3Buckets",
+        # The first cache in an account makes AWS create a role for ElastiCache
+        # itself, which it uses to manage its network connections in the VPC.
+        # AWS creates it, but on behalf of whoever makes the cache - so this
+        # role needs permission to trigger it.
+        #
+        # The IAM statement above can't cover it: its name is AWS's, not
+        # aws-hands-on-*. So it gets its own statement, for this one role only.
+        "Sid" : "CreateElastiCacheServiceRole",
         "Effect" : "Allow",
-        "Action" : ["s3:*"],
-        "Resource" : [
-          "arn:aws:s3:::aws-hands-on-*",
-          "arn:aws:s3:::aws-hands-on-*/*"
-        ]
+        "Action" : ["iam:CreateServiceLinkedRole"],
+        "Resource" : "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache"
       }
     ]
   })

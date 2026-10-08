@@ -5,7 +5,7 @@ variable "github_owner" {
 }
 
 variable "github_repo" {
-  description = "Repo allowed to assume the role"
+  description = "Repo allowed to assume the roles"
   type        = string
   default     = "aws-hands-on"
 }
