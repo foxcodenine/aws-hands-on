@@ -12,6 +12,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.106.0
 	github.com/aws/smithy-go v1.27.3
 	github.com/google/uuid v1.6.0
+	github.com/valkey-io/valkey-go v1.0.78
 )
 
 require (
@@ -30,4 +31,5 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sso v1.33.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.38.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.45.0 // indirect
+	golang.org/x/sys v0.47.0 // indirect
 )

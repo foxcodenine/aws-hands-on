@@ -619,8 +619,13 @@ Where I go a different way from the course, on purpose:
 
 ##### Half 1, Part B — The real cache code, tested in GitHub Actions
 
-- [ ] **5. The Valkey cache, `ValkeyCache`.** The real `Cache`, built on valkey-go, in `cache/valkey.go`: a constructor that connects to an address, with TLS on (ElastiCache Serverless always encrypts in transit - a client without TLS doesn't fail, it hangs) and a short timeout, so a silent cache fails fast. TLS can be switched off, for the local Valkey in CI. `go get` valkey-go, recorded in `docs/go-setup.md`.
-  *Check:* `go build ./...` runs clean. *Files:* `cache/valkey.go`, `go.mod`, `docs/go-setup.md`. *New:* valkey-go.
+**5. The Valkey cache, `ValkeyCache`**, in two sub-steps: the real `Cache`, built on valkey-go, in `cache/valkey.go`. Split by idea: three new ones at once (valkey-go, TLS, timeouts) is too many for one step. No workflow change yet: `go build` downloads valkey-go by itself; the Valkey service container comes in 6a.
+
+- [x] **5a. Talking to Valkey.** `go get` valkey-go, recorded in `docs/go-setup.md`. `ValkeyCache` with a plain connection and the three methods: `GET` (Valkey's "no such key" answer becomes a miss), `SET … EX` (Valkey deletes the key itself when the TTL runs out), and `DEL` - one per key, sent together with `DoMulti`, because in AWS the cache is a cluster split into parts and one `DEL` with keys in different parts is refused.
+  *Check:* `go build ./...` runs clean. *Files:* `cache/valkey.go`, `go.mod`, `go.sum`, `docs/go-setup.md`. *New:* valkey-go.
+
+- [ ] **5b. Safe for ElastiCache.** The constructor gets a TLS switch - on in AWS (ElastiCache Serverless only accepts encrypted connections, and a client without TLS doesn't fail, it hangs), off for the local Valkey in CI - and a short time limit per command, so a silent cache fails fast and 2c's fallback takes over.
+  *Check:* `go build ./...` runs clean. *File:* `cache/valkey.go`. *New:* TLS; failing fast.
 
 **6. Integration tests against a real Valkey**, in two sub-steps. *Recap:* lesson 5's integration tests run only with `-tags integration`, and only in GitHub Actions.
 

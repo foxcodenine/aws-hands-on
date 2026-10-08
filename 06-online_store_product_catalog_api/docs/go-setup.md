@@ -33,3 +33,8 @@ go mod tidy
 # would have upgraded the core SDK and smithy-go as well.
 go get github.com/aws/aws-sdk-go-v2/service/s3@v1.106.0
 go mod tidy
+
+# Install valkey-go, Valkey's own Go client, for the cache (lesson 6, module 2).
+# It only adds itself and golang.org/x/sys; nothing already here changed.
+go get github.com/valkey-io/valkey-go@v1.0.78
+go mod tidy
