@@ -66,7 +66,6 @@ jobs:
 
       - name: Unit test
         run: go test ./... -race -cover -v
-        continue-on-error: true
 
       - name: Wait for DynamoDB Local
         run: |

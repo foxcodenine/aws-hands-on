@@ -632,7 +632,7 @@ Where I go a different way from the course, on purpose:
 - [x] **6a. Valkey in the test job, and tests for the cache.** A `valkey/valkey` service container next to DynamoDB Local, `VALKEY_ENDPOINT` for the integration step, and integration tests for `ValkeyCache`: set and get, expiry after the TTL, delete.
   *Check:* the integration step is green. *Files:* the workflow, `cache/valkey_integration_test.go`. *Seen in lesson 5.*
 
-- [ ] **6b. The cached repository on the real things.** An integration test with `CachedProductRepository` on a real Valkey *and* DynamoDB Local: a miss, a hit, a change, and a fresh read.
+- [x] **6b. The cached repository on the real things.** An integration test with `CachedProductRepository` on a real Valkey *and* DynamoDB Local: a miss, a hit, a change, and a fresh read.
   *Check:* the integration step is green; removing one key from the invalidation on purpose turns it red. *File:* `repository/cached_product_repo_integration_test.go`.
 
 ##### Half 1, Part C — Switch it on only when there's a cache
