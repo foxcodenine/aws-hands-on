@@ -600,8 +600,16 @@ Where I go a different way from the course, on purpose:
 - [x] **2b. Cache-aside for one product.** `GetProduct` looks in the cache first (`product:{id}`). Hit: answer from the cache, DynamoDB never called. Miss: read the real repository, store the product as JSON for 1 hour, answer. A product that doesn't exist isn't stored.
   *Check:* unit tests: a second read is served from the cache (proved by changing the product in the in-memory repository after the first read, and still getting the old copy back). *Files:* `repository/cached_product_repo.go`, `repository/cached_product_repo_test.go`. *New:* cache-aside.
 
-- [x] **2c. A broken cache doesn't break the request.** A cache error on `Get` logs a WARN and falls back to the real repository; a failed `Set` is ignored. The course's "the cache must not become a single point of failure".
-  *Check:* a unit test with a broken cache (a plain struct whose methods all return an error) still answers from the repository. *Files:* the same two.
+- [x] **2c. A broken cache doesn't break the request.** In AWS the cache is a separate server, and a server can have a bad moment (a network blip, a restart). If it doesn't answer, there are two choices: fail the request (what 2b did - the customer gets a 500), or **ask DynamoDB instead** (what 2c does - the customer gets the product, just a little slower). The second is right, because the cache only holds copies: DynamoDB always has the real product, so a cache problem should cost speed, never the answer. A WARN in the logs tells me the cache is in trouble.
+
+  | What goes wrong | What happens |
+  |---|---|
+  | reading the cache fails | WARN, then ask DynamoDB, as on a miss |
+  | the copy is there but can't be read | WARN, then ask DynamoDB, as on a miss |
+  | saving the new copy fails | WARN, and still answer with the product |
+
+  Saving the copy is a small helper, `keepCopy`, that never fails the request. The course calls this "the cache must not become a single point of failure": it must never be the one thing that takes the API down.
+  *Check:* `brokenCache`, a fake cache that fails at everything (a plain struct, like `brokenStore`): `GetProduct` through it still returns the product, with no error. *Files:* the same two.
 
 - [x] **3. The lists through the cache.** `GetAllProducts` and `GetProductsByCategory`, keys `products:all` and `products:category:{category}`, 30 minutes - the same pattern as 2b, for lists.
   *Check:* the same two kinds of unit test, for the lists. *Files:* the same two.
