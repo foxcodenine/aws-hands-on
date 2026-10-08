@@ -639,8 +639,9 @@ Where I go a different way from the course, on purpose:
 
 **7. The Lambdas use the cache when one is configured**, in two sub-steps. The connection is made **outside the handler**, so a reused Lambda keeps it - the course's tech talk traced a cache that made things *slower* to exactly this.
 
-- [ ] **7a. One function that builds the products store.** Seven Lambdas build a repository today, each with the same few lines. One shared function reads `PRODUCTS_TABLE` and `CACHE_ENDPOINT`: with a cache address, it connects and wraps the repository; without one, it returns the repository as now.
-  *Check:* `go build ./...` and the unit tests pass. *File:* one new file (where it lives is settled at this step).
+- [x] **7a. One function that builds the products store.** Seven Lambdas build a repository today, each with the same few lines. One shared function reads `PRODUCTS_TABLE` and `CACHE_ENDPOINT`: with a cache address, it connects and wraps the repository; without one, it returns the repository as now.
+  It's `repository.NewStore(ctx, tableName, cacheEndpoint)`, next to `Store`. TLS is always on there (the cache in AWS is ElastiCache), and if the cache can't be reached when a Lambda starts, it logs a WARN and runs without it - step 2c's rule, at startup.
+  *Check:* `go build ./...` and the unit tests pass. *File:* `repository/new_store.go`.
 
 - [ ] **7b. The seven Lambdas use it.** The same small change in each `cmd/…/main.go`: the repository lines become one call. Seven files, but one identical change - mechanical, nothing new.
   *Check:* `go build ./...`, `./build.sh`, and the apply button: nothing is deployed differently, since no Lambda has `CACHE_ENDPOINT` yet, and the end-to-end tests stay green. *Files:* the seven `main.go`.
