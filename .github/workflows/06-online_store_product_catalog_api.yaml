@@ -28,6 +28,19 @@ jobs:
         ports:
           - 8000:8000
 
+      # A throwaway Valkey for the cache's integration tests - version 8, the
+      # same major version as ElastiCache's. The health check makes GitHub wait
+      # until it answers PING before any step runs.
+      valkey:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 10
+
     defaults:
       run:
         working-directory: 06-online_store_product_catalog_api/golang
@@ -67,6 +80,7 @@ jobs:
         run: go test -tags integration ./...
         env:
           DYNAMODB_ENDPOINT: http://localhost:8000
+          VALKEY_ENDPOINT: localhost:6379
 
       - name: Build
         run: ./build.sh
