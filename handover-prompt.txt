@@ -7,7 +7,7 @@ I'm continuing work from another machine. Before doing anything, get up to speed
    - README.md
    - docs/plan.md, especially the Interlude and all of
      "Lesson 5 — Testing and error handling" (steps 1–23)
-   - docs/notes/testing.md and docs/notes/error-handling.md
+   - docs/notes/05-1-testing.md and docs/notes/05-2-error-handling.md
    - .github/workflows/06-online_store_product_catalog_api.yaml
 4. Skim the course's code in
    aws-skill-builder/training/aws_developer/05-testing_and_error_handling/sample_code/

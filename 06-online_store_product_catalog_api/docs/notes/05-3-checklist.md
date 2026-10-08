@@ -1,6 +1,6 @@
 # Checklist: testing and error handling
 
-What I did in lesson 5, as a list to go through on a new project. Each point is the general idea, with how I did it in 06 in brackets. The why is in [testing](./testing.md) and [error handling](./error-handling.md).
+What I did in lesson 5, as a list to go through on a new project. Each point is the general idea, with how I did it in 06 in brackets. The why is in [testing](./05-1-testing.md) and [error handling](./05-2-error-handling.md).
 
 ## Testing
 

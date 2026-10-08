@@ -214,9 +214,9 @@ Not a course lesson: every other tutorial here has its own workflow, and on a re
 
 ### Lesson 5 — Testing and error handling
 
-The course's *Testing and Error Handling*, two modules. What I learnt is in [`notes/testing.md`](./notes/testing.md) and [`notes/error-handling.md`](./notes/error-handling.md). The course's Python code is in `aws-skill-builder/training/aws_developer/05-testing_and_error_handling/`.
+The course's *Testing and Error Handling*, two modules. What I learnt is in [`notes/05-1-testing.md`](./notes/05-1-testing.md) and [`notes/05-2-error-handling.md`](./notes/05-2-error-handling.md). The course's Python code is in `aws-skill-builder/training/aws_developer/05-testing_and_error_handling/`.
 
-**Done, 2026-10-02:** all 23 steps, deployed, checked for real, and destroyed. Both modules as a list to go through on a new project: [`notes/checklist.md`](./notes/checklist.md).
+**Done, 2026-10-02:** all 23 steps, deployed, checked for real, and destroyed. Both modules as a list to go through on a new project: [`notes/05-3-checklist.md`](./notes/05-3-checklist.md).
 
 #### Module 1 — Testing, in three tiers
 
@@ -455,7 +455,7 @@ The course's *Scaling with Data Storage*, two modules: S3 for product images, th
 
 **Before starting** (I write and apply this myself):
 
-- [ ] **0. Permissions for the CI apply role.** In `00-setup/github-oidc/terraform/iam-apply.tf`, the apply role can't create networks or caches yet, which module 2's second half needs:
+- [x] **0. Permissions for the CI apply role.** In `00-setup/github-oidc/terraform/iam-apply.tf`, the apply role can't create networks or caches yet, which module 2's second half needs:
   - add `"ec2:*"`, `"elasticache:*"`, `"ssm:*"`, `"sqs:*"`, `"sns:*"`, `"events:*"`, `"pipes:*"` and `"firehose:*"` to the `ManageTutorialResources` list, next to `"s3:*"`. EC2 covers the VPC, subnets, security groups and VPC endpoints, and the network interfaces a Lambda gets inside a VPC. SSM is for lesson 7's Parameter Store settings, SQS, SNS, EventBridge (`events`) and EventBridge Pipes (`pipes`) for lesson 8, and Amazon Data Firehose for lesson 9 - added now, so the role only changes once.
   - add a small statement allowing `iam:CreateServiceLinkedRole` on `arn:aws:iam::*:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache`. The first cache in an account makes AWS create that role for itself, and the `aws-hands-on-*` name limit on the IAM statement would block it.
   *Check:* `terraform plan` in `00-setup/github-oidc` shows only the apply role's policy changing; then I apply it.
@@ -551,8 +551,8 @@ Split because it's about 120 new lines with three new ideas in one file. Each su
 - [x] **10a. README.** Lesson 6 module 1: what I built, and what tripped me up - that part in my words.
   *File:* `README.md`.
 
-- [x] **10b. Notes.** `docs/notes/s3.md`: what I learnt about S3, in the same style as `testing.md` - first person, each point saying how it applies to 06 in Go.
-  *File:* `docs/notes/s3.md`.
+- [x] **10b. Notes.** `docs/notes/06-1-s3.md`: what I learnt about S3, in the same style as `05-1-testing.md` - first person, each point saying how it applies to 06 in Go.
+  *File:* `docs/notes/06-1-s3.md`.
 
 - [x] **10c. Destroy.** The destroy button.
   *Check:* the URL no longer answers.
@@ -683,7 +683,7 @@ An outline, already split; the details get settled when half 1 is done. Billed b
 **12. Notes and clean-up**, in three sub-steps.
 
 - [ ] **12a. README.** Lesson 6 module 2: what I built, and what tripped me up.
-- [ ] **12b. Notes.** `docs/notes/caching.md`.
+- [ ] **12b. Notes.** `docs/notes/06-2-caching.md`.
 - [ ] **12c. Destroy** - straight away, since the cache bills by the hour. (A Lambda inside a VPC can make destroy slower while AWS removes its network interfaces.)
 
 Left out on purpose:
@@ -731,7 +731,7 @@ A layer still has uses in Go - files that aren't Go code (a tool like `ffmpeg`),
 - [ ] **5. Change a setting without a deploy.** Apply, then switch the cache off with `aws ssm put-parameter --overwrite`. Within about 5 minutes, the logs show reads going straight to DynamoDB; switch it back on and the hits return.
   *Check:* the change shows in the logs with no deploy, and `terraform plan` afterwards shows no changes (thanks to `ignore_changes`). *New.*
 
-- [ ] **6. Notes and clean-up.** Lesson 7 module 1 in the README, `docs/notes/configuration.md` (including why no layers), then destroy.
+- [ ] **6. Notes and clean-up.** Lesson 7 module 1 in the README, `docs/notes/07-1-configuration.md` (including why no layers), then destroy.
 
 Left out on purpose:
 - **Layers**, explained above.
@@ -768,7 +768,7 @@ The lesson's four protections, each for a different failure: a **timeout** (a se
 - [ ] **5. See a timeout answer 503 for real.** Like the interlude's red check: set the per-attempt limit to 1 millisecond on purpose, deploy, and call `GET /products/prod_001` - it must answer **503 `service_unavailable` with a `request_id`**, not API Gateway's 502 or 504. Then put it back and deploy again.
   *Check:* 503 from 06 with the limit broken; 200 again once it's back; the end-to-end tests are green. *New.*
 
-- [ ] **6. The decisions, written down.** The course: "resilience trade-offs should be explicit, not buried in code". A short table in the README, one row per service 06 calls - DynamoDB, the cache, Parameter Store, S3 (presigning makes no network call), and the S3 trigger (async: Lambda retries twice; a DLQ waits in "After the course") - with the protection each has and why. Then `docs/notes/resilience.md`, and destroy.
+- [ ] **6. The decisions, written down.** The course: "resilience trade-offs should be explicit, not buried in code". A short table in the README, one row per service 06 calls - DynamoDB, the cache, Parameter Store, S3 (presigning makes no network call), and the S3 trigger (async: Lambda retries twice; a DLQ waits in "After the course") - with the protection each has and why. Then `docs/notes/07-2-resilience.md`, and destroy.
   *Check:* every service 06 calls has a row. 
 
 **Not built, and why** (decided 2026-10-03):
@@ -820,7 +820,7 @@ The lesson in one line: **a queue (SQS) is one job for one worker, kept until it
 - [ ] **5. A good photo, and a poison one.** Apply, then upload a photo for a real product: `image_key` appears on it as before. Then upload `products/not-a-product/main.jpg` - a photo for a product that doesn't exist, which fails every time (a *poison message*). Watch it fail 5 times, a minute apart (the visibility timeout), then land in the DLQ, where `aws sqs receive-message` on the DLQ shows it.
   *Check:* the real photo is saved; the poison one is in the DLQ after about 5 minutes, and the main queue is empty. *New.*
 
-- [ ] **6. Notes and clean-up.** The end-to-end photo test from lesson 6 still passes through the queue. Lesson 8 module 1 in the README, `docs/notes/async.md`, the DLQ row removed from "After the course", then destroy.
+- [ ] **6. Notes and clean-up.** The end-to-end photo test from lesson 6 still passes through the queue. Lesson 8 module 1 in the README, `docs/notes/08-1-async.md`, the DLQ row removed from "After the course", then destroy.
 
 Not built, and why (decided 2026-10-04):
 - **An SNS topic**, explained above: waits for module 2, and is built there if module 2 doesn't use SNS.
@@ -868,7 +868,7 @@ Products table ──► DynamoDB Stream ──► EventBridge Pipe ──► ev
 - [ ] **6. Change a product, get an email.** Apply, confirm the subscription, then `POST` a product and `PUT` it: two emails, and both events in the catch-all log. A new photo gives a "changed" email too.
   *Check:* the emails arrive within seconds; the log shows each event with its detail. *New.*
 
-- [ ] **7. Notes and clean-up.** Lesson 8 module 2 in the README, `docs/notes/async.md` (both modules), then destroy.
+- [ ] **7. Notes and clean-up.** Lesson 8 module 2 in the README, `docs/notes/08-1-async.md` (both modules), then destroy.
 
 Not built, and why (decided 2026-10-04):
 - **The API publishing events itself** (the course's `put_events`): it can lose an event, explained above.
@@ -944,7 +944,7 @@ The lesson in one line: **Firehose hands a Lambda each batch before delivering i
 - [ ] **11. See all three results for real.** Apply, then: a `GET` → a delivered line with `product_name` and `category` the event never had. An end-to-end run → none of its views delivered. A broken record sent by hand with the CLI (step 3) → under `errors/`, with the error code and the original data in `rawData`. Then the stream's monitoring tab: delivery success, data freshness about the buffer interval, and the Lambda's successful runs.
   *Check:* all three land where they should; the metrics show no delivery errors. *New.*
 
-- [ ] **12. Notes and clean-up.** Lesson 9 in the README (what I built, what tripped me up), `docs/notes/streaming.md`, then destroy.
+- [ ] **12. Notes and clean-up.** Lesson 9 in the README (what I built, what tripped me up), `docs/notes/09-1-streaming.md`, then destroy.
 
 Not built, and why (proposed 2026-10-04):
 - **Kinesis Data Streams:** one destination, no replay, no second consumer - Joe's heuristic says Firehose. It also bills per shard hour.

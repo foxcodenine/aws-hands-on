@@ -1,6 +1,6 @@
 # Error handling and resilience
 
-What I learnt from the Skill Builder course *Testing and Error Handling*, module 2 ("Error Handling and Resilience"), and how it applies to 06. The course is in Python; its code is in [`aws-skill-builder/…/05-testing_and_error_handling`](../../../aws-skill-builder/training/aws_developer/05-testing_and_error_handling/sample_code/02-error_handling_and_resilience/). Testing, module 1, is in [`testing.md`](./testing.md).
+What I learnt from the Skill Builder course *Testing and Error Handling*, module 2 ("Error Handling and Resilience"), and how it applies to 06. The course is in Python; its code is in [`aws-skill-builder/…/05-testing_and_error_handling`](../../../aws-skill-builder/training/aws_developer/05-testing_and_error_handling/sample_code/02-error_handling_and_resilience/). Testing, module 1, is in [`05-1-testing.md`](./05-1-testing.md).
 
 ## Why it matters
 
