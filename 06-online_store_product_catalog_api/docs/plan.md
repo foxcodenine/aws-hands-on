@@ -652,8 +652,8 @@ An outline, already split; the details get settled when half 1 is done. Billed b
 
 **8. The network**, in two sub-steps.
 
-- [ ] **8a. The VPC and its private subnets.** A small VPC with private subnets in 2-3 availability zones (ElastiCache Serverless refuses fewer).
-  *Check:* `terraform plan`. *New:* VPC, subnets.
+- [ ] **8a. The VPC and its private subnets.** A small VPC (`10.0.0.0/16`) with one private subnet in each of 2 availability zones, `eu-west-1a` and `eu-west-1b` - the fewest ElastiCache Serverless accepts. Private because the VPC has no internet gateway. What each piece is: [`notes/06-2-vpc.md`](./notes/06-2-vpc.md).
+  *Check:* `terraform plan`. *New:* VPC, subnets. *File:* `terraform/vpc.tf`.
 
 - [ ] **8b. A way back to DynamoDB.** A **gateway endpoint for DynamoDB**: the free way for Lambdas inside a VPC to reach DynamoDB. Without it, they'd need a NAT gateway, which bills by the hour.
   *Check:* `terraform plan`. *New:* VPC endpoints.
