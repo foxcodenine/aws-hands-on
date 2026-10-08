@@ -643,7 +643,7 @@ Where I go a different way from the course, on purpose:
   It's `repository.NewStore(ctx, tableName, cacheEndpoint)`, next to `Store`. TLS is always on there (the cache in AWS is ElastiCache), and if the cache can't be reached when a Lambda starts, it logs a WARN and runs without it - step 2c's rule, at startup.
   *Check:* `go build ./...` and the unit tests pass. *File:* `repository/new_store.go`.
 
-- [ ] **7b. The seven Lambdas use it.** The same small change in each `cmd/…/main.go`: read `CACHE_ENDPOINT` next to `PRODUCTS_TABLE` (not checked - empty means no cache), and the repository lines become one `repository.NewStore` call. Seven files, but one identical change - mechanical, nothing new. `process_image` needs it too: its `SetImage` is what forgets the cached copy when a photo lands.
+- [x] **7b. The seven Lambdas use it.** The same small change in each `cmd/…/main.go`: read `CACHE_ENDPOINT` next to `PRODUCTS_TABLE` (not checked - empty means no cache), and the repository lines become one `repository.NewStore` call. Seven files, but one identical change - mechanical, nothing new. `process_image` needs it too: its `SetImage` is what forgets the cached copy when a photo lands.
   *Check:* `go build ./...`, `./build.sh`, and the apply button: nothing is deployed differently, since no Lambda has `CACHE_ENDPOINT` yet, and the end-to-end tests stay green. *Files:* the seven `main.go`.
 
 ##### Half 2 — The real cache (later)

@@ -316,7 +316,7 @@ func (r *CachedProductRepository) UpdateProduct(ctx context.Context, product mod
 
 	// Step 2: forget the product's copy and every list.
 	keys := listKeys()
-	keys = append(keys, productKey(product.ID))
+	// keys = append(keys, productKey(product.ID))
 
 	r.forget(ctx, keys)
 
