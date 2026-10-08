@@ -64,3 +64,58 @@ resource "aws_vpc_endpoint" "dynamodb" {
     Name = "${local.name}-dynamodb"
   }
 }
+
+# --- Security groups ------------------------------------------------------------------------------
+
+# Two firewalls: one around the Lambdas, one around the cache, and the cache
+# only lets the Lambdas in. The sketch and the ideas: docs/notes/06-2-vpc.md.
+#
+# Terraform starts a security group with no rules at all, not even outbound, so
+# every rule is written out below - each one its own small resource.
+
+# The Lambdas that read or write products join this group in step 10b.
+resource "aws_security_group" "lambdas" {
+  name        = "${local.name}-lambdas"
+  description = "Lambdas that read or write products"
+  vpc_id      = aws_vpc.main.id
+
+  tags = {
+    Name = "${local.name}-lambdas"
+  }
+}
+
+# Anything out ("-1" = every protocol, 0.0.0.0/0 = any address). Wide on
+# purpose: the private subnets already limit where it can go - the VPC itself,
+# and DynamoDB through the endpoint.
+resource "aws_vpc_security_group_egress_rule" "lambdas_out" {
+  security_group_id = aws_security_group.lambdas.id
+  description       = "Anything out; the private subnets limit where it can go"
+  ip_protocol       = "-1"
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+# The cache joins this group in step 10a.
+resource "aws_security_group" "cache" {
+  name        = "${local.name}-cache"
+  description = "The ElastiCache cache"
+  vpc_id      = aws_vpc.main.id
+
+  tags = {
+    Name = "${local.name}-cache"
+  }
+}
+
+# Valkey's two ports, 6379 (reads and writes) to 6380 (reads only), and only
+# from members of the Lambdas' group - by group, not by address, because the
+# Lambdas' addresses keep changing.
+#
+# No outbound rules for the cache: security groups let replies back by
+# themselves.
+resource "aws_vpc_security_group_ingress_rule" "cache_from_lambdas" {
+  security_group_id            = aws_security_group.cache.id
+  description                  = "Valkey, from the Lambdas only"
+  ip_protocol                  = "tcp"
+  from_port                    = 6379
+  to_port                      = 6380
+  referenced_security_group_id = aws_security_group.lambdas.id
+}
