@@ -624,7 +624,7 @@ Where I go a different way from the course, on purpose:
 - [x] **5a. Talking to Valkey.** `go get` valkey-go, recorded in `docs/go-setup.md`. `ValkeyCache` with a plain connection and the three methods: `GET` (Valkey's "no such key" answer becomes a miss), `SET … EX` (Valkey deletes the key itself when the TTL runs out), and `DEL` - one per key, sent together with `DoMulti`, because in AWS the cache is a cluster split into parts and one `DEL` with keys in different parts is refused.
   *Check:* `go build ./...` runs clean. *Files:* `cache/valkey.go`, `go.mod`, `go.sum`, `docs/go-setup.md`. *New:* valkey-go.
 
-- [ ] **5b. Safe for ElastiCache.** The constructor gets a TLS switch - on in AWS (ElastiCache Serverless only accepts encrypted connections, and a client without TLS doesn't fail, it hangs), off for the local Valkey in CI - and a short time limit per command, so a silent cache fails fast and 2c's fallback takes over.
+- [x] **5b. Safe for ElastiCache.** The constructor gets a TLS switch - on in AWS (ElastiCache Serverless only accepts encrypted connections, and a client without TLS doesn't fail, it hangs), off for the local Valkey in CI - and a short time limit per command, so a silent cache fails fast and 2c's fallback takes over.
   *Check:* `go build ./...` runs clean. *File:* `cache/valkey.go`. *New:* TLS; failing fast.
 
 **6. Integration tests against a real Valkey**, in two sub-steps. *Recap:* lesson 5's integration tests run only with `-tags integration`, and only in GitHub Actions.
