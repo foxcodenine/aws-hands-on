@@ -9,6 +9,28 @@ import (
 	"time"
 )
 
+// ---------------------------------------------------------------------
+// CachedProductRepository is a wrapper around the real repository:
+// ProductRepository, which talks to DynamoDB. It has the same six methods, so
+// the handlers use it without knowing a cache is there. Every call goes through
+// it on its way to DynamoDB.
+//
+// Reads look in the cache first, and only ask DynamoDB on a miss:
+//
+//	handler ──GetProduct──▶ CachedProductRepository ──1. look──▶ cache
+//	                                   │
+//	                                   └──2. on a miss──▶ DynamoDB, then 3. keep a copy──▶ cache
+//
+// Writes go to DynamoDB, then delete the cached copies they made out of date:
+//
+//	handler ──InsertProduct──▶ CachedProductRepository ──InsertProduct──▶ DynamoDB
+//	                                      │
+//	                                      └──Delete lists──▶ cache
+//
+// In the unit tests, the real repository is the in-memory catalog, and the
+// cache is MemoryCache.
+// ---------------------------------------------------------------------
+
 // Store is what CachedProductRepository wraps: anything with a repository's
 // six methods - ProductRepository in the Lambdas, MemoryProductRepository in
 // the tests.
@@ -33,7 +55,7 @@ var _ Store = (*CachedProductRepository)(nil)
 
 // CachedProductRepository sits in front of a real repository and has the same
 // methods, so the handlers can use it without knowing it's there. The three
-// reads are cached; the writes still pass straight through to the real one.
+// reads are cached; the three writes delete the copies they make out of date.
 type CachedProductRepository struct {
 	store Store       // the real repository: DynamoDB, or the in-memory one in tests
 	cache cache.Cache // where the copies are kept
@@ -220,21 +242,105 @@ func (r *CachedProductRepository) GetProductsByCategory(ctx context.Context, cat
 
 // ---------------------------------------------------------------------
 
-// InsertProduct passes through to the real repository.
+// listKeys gives the names of every cached list: the full list, and one per
+// category. A write deletes them all, since it can change any of them.
+func listKeys() []string {
+	keys := []string{allProductsKey}
+
+	for _, category := range models.Categories() {
+		keys = append(keys, categoryKey(category))
+	}
+
+	return keys
+}
+
+// ---------------------------------------------------------------------
+
+// forget deletes copies that a write has made out of date, so the next read is
+// a miss and fetches the fresh data. A failed delete never fails the write: the
+// change is already saved, so it logs a WARN, and the old copy goes by itself
+// when its TTL runs out.
+func (r *CachedProductRepository) forget(ctx context.Context, keys []string) {
+	err := r.cache.Delete(ctx, keys...)
+
+	if err != nil {
+		slog.Warn("cache delete failed, old copies stay until their TTL runs out", "keys", keys, "err", err)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// InsertProduct saves a new product in the real repository, then deletes the
+// lists kept in the cache.
+//
+// Why: the cache may still hold the lists from before, e.g. "products:all"
+// with 3 products. The new product makes that the 4th, but the cached list
+// doesn't know - it would keep answering with only 3. Deleting the cached
+// lists means the next read can't find them, so it asks the real repository
+// and gets the new list, with all 4.
+//
+// Only the lists: a brand-new product has no copy of its own in the cache yet.
 func (r *CachedProductRepository) InsertProduct(ctx context.Context, product models.Product) error {
-	return r.store.InsertProduct(ctx, product)
+
+	// Step 1: the real write. If it fails, nothing changed, so the copies stay.
+	err := r.store.InsertProduct(ctx, product)
+
+	if err != nil {
+		return err
+	}
+
+	// Step 2: forget every list.
+	r.forget(ctx, listKeys())
+
+	return nil
 }
 
 // ---------------------------------------------------------------------
 
-// UpdateProduct passes through to the real repository.
+// UpdateProduct changes a product in the real repository, then deletes its copy
+// and every list from the cache.
+//
+// Why: after a PUT from 199.99 to 179.99, the cached copy still says 199.99.
+// Once it's deleted, the next read asks the real repository and gets 179.99.
+// Every list goes too, since they hold the old price as well - and a PUT can
+// move a product to another category, changing two lists at once.
 func (r *CachedProductRepository) UpdateProduct(ctx context.Context, product models.Product) (models.Product, error) {
-	return r.store.UpdateProduct(ctx, product)
+
+	// Step 1: the real write. If it fails (a 409, say), nothing changed, so the
+	// copies stay.
+	updated, err := r.store.UpdateProduct(ctx, product)
+
+	if err != nil {
+		return models.Product{}, err
+	}
+
+	// Step 2: forget the product's copy and every list.
+	keys := listKeys()
+	keys = append(keys, productKey(product.ID))
+
+	r.forget(ctx, keys)
+
+	return updated, nil
 }
 
 // ---------------------------------------------------------------------
 
-// SetImage passes through to the real repository.
+// SetImage saves a new photo on a product, then forgets its copy and every
+// list - the same as UpdateProduct, since the product changed.
 func (r *CachedProductRepository) SetImage(ctx context.Context, id, key string, size int64, uploadedAt string) error {
-	return r.store.SetImage(ctx, id, key, size, uploadedAt)
+
+	// Step 1: the real write. If it fails, nothing changed, so the copies stay.
+	err := r.store.SetImage(ctx, id, key, size, uploadedAt)
+
+	if err != nil {
+		return err
+	}
+
+	// Step 2: forget the product's copy and every list.
+	keys := listKeys()
+	keys = append(keys, productKey(id))
+
+	r.forget(ctx, keys)
+
+	return nil
 }

@@ -614,7 +614,7 @@ Where I go a different way from the course, on purpose:
 - [x] **3. The lists through the cache.** `GetAllProducts` and `GetProductsByCategory`, keys `products:all` and `products:category:{category}`, 30 minutes - the same pattern as 2b, for lists.
   *Check:* the same two kinds of unit test, for the lists. *Files:* the same two.
 
-- [ ] **4. Invalidation.** `InsertProduct` deletes the list keys. `UpdateProduct` and `SetImage` delete `product:{id}` and the list keys - every list, since a `PUT` can move a product to another category. Only after the real write succeeded.
+- [x] **4. Invalidation.** `InsertProduct` deletes the list keys. `UpdateProduct` and `SetImage` delete `product:{id}` and the list keys - every list, since a `PUT` can move a product to another category. Only after the real write succeeded.
   *Check:* unit tests: read, change, read again - the second read has the new values, for `PUT`, `POST` and a new photo. *Files:* the same two. *New:* invalidation.
 
 ##### Half 1, Part B — The real cache code, tested in GitHub Actions

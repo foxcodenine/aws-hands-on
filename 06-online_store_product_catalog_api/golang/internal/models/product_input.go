@@ -9,6 +9,15 @@ import (
 // The only categories a product may have - the course's list.
 var validCategories = []string{"Electronics", "Audio", "Computers", "Accessories", "Home"}
 
+// ---------------------------------------------------------------------
+
+// Categories gives the allowed categories, for code outside this package (the
+// cache uses it to know every category's list). It returns a copy, so no other
+// package can change the real list by mistake.
+func Categories() []string {
+	return slices.Clone(validCategories)
+}
+
 // ProductInput is what a client may send in a POST or PUT body - the Go version
 // of the course's Pydantic ProductInput. The id and the audit fields are never
 // taken from the client: the server sets them.

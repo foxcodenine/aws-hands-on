@@ -216,3 +216,109 @@ func TestCachedListsStillAnswerWhenTheCacheIsDown(t *testing.T) {
 		t.Errorf("GetProductsByCategory(Home): %d products, err = %v; want 1 and no error", len(home), err)
 	}
 }
+
+// ---------------------------------------------------------------------
+
+// Checks that a PUT through the wrapper forgets the old copy: read, change,
+// read again, and the second read has the new title, not the cached one.
+func TestCachedUpdateProductForgetsTheOldCopy(t *testing.T) {
+	// Arrange: read once, so the cache holds a copy of prod_001.
+	repo, _, _ := newCachedRepo()
+	ctx := context.Background()
+
+	product, _, err := repo.GetProduct(ctx, "prod_001")
+
+	if err != nil {
+		t.Fatalf("first read: %v", err)
+	}
+
+	// Act: change it through the wrapper - this time the cache knows.
+	product.Title = "Changed through the wrapper"
+
+	_, err = repo.UpdateProduct(ctx, product)
+
+	if err != nil {
+		t.Fatalf("UpdateProduct: %v", err)
+	}
+
+	again, _, err := repo.GetProduct(ctx, "prod_001")
+
+	// Assert: the second read has the new title.
+	if err != nil {
+		t.Fatalf("second read: %v", err)
+	}
+
+	if again.Title != "Changed through the wrapper" {
+		t.Errorf("Title = %q, want the new title - the old copy wasn't forgotten", again.Title)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// Checks that a POST through the wrapper forgets the lists: the new product
+// shows up in the full list and in its category's list.
+func TestCachedInsertProductForgetsTheLists(t *testing.T) {
+	repo, _, _ := newCachedRepo()
+	ctx := context.Background()
+
+	_, err := repo.GetAllProducts(ctx)
+
+	if err != nil {
+		t.Fatalf("first read of the full list: %v", err)
+	}
+
+	_, err = repo.GetProductsByCategory(ctx, "Home")
+
+	if err != nil {
+		t.Fatalf("first read of Home: %v", err)
+	}
+
+	err = repo.InsertProduct(ctx, models.Product{ID: "prod_004", Title: "Added through the wrapper", Category: "Home", Version: 1})
+
+	if err != nil {
+		t.Fatalf("InsertProduct: %v", err)
+	}
+
+	all, err := repo.GetAllProducts(ctx)
+
+	if err != nil || len(all) != 4 {
+		t.Errorf("full list: %d products, err = %v; want 4 - the old list wasn't forgotten", len(all), err)
+	}
+
+	home, err := repo.GetProductsByCategory(ctx, "Home")
+
+	if err != nil || len(home) != 2 {
+		t.Errorf("Home: %d products, err = %v; want 2 - the old list wasn't forgotten", len(home), err)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// Checks that a new photo through the wrapper forgets the old copy: the next
+// read shows the photo.
+func TestCachedSetImageForgetsTheOldCopy(t *testing.T) {
+	repo, _, _ := newCachedRepo()
+	ctx := context.Background()
+
+	_, _, err := repo.GetProduct(ctx, "prod_001")
+
+	if err != nil {
+		t.Fatalf("first read: %v", err)
+	}
+
+	err = repo.SetImage(ctx, "prod_001", "products/prod_001/main.jpg", 48213, "2026-10-08T10:00:00Z")
+
+	if err != nil {
+		t.Fatalf("SetImage: %v", err)
+	}
+
+	again, _, err := repo.GetProduct(ctx, "prod_001")
+
+	if err != nil {
+		t.Fatalf("second read: %v", err)
+	}
+
+	if again.ImageKey != "products/prod_001/main.jpg" {
+		t.Errorf("ImageKey = %q, want the new photo - the old copy wasn't forgotten", again.ImageKey)
+	}
+}
