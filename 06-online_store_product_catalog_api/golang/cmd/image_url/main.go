@@ -2,7 +2,6 @@ package main
 
 import (
 	"06-online_store_product_catalog_api/internal/api"
-	"06-online_store_product_catalog_api/internal/db"
 	"06-online_store_product_catalog_api/internal/logging"
 	"06-online_store_product_catalog_api/internal/repository"
 	"06-online_store_product_catalog_api/internal/storage"
@@ -44,14 +43,16 @@ func run() error {
 		return errors.New("PRODUCT_IMAGES_BUCKET is not set")
 	}
 
-	// Step 3: the products, to find the photo's key.
-	dbClient, err := db.NewClient(context.Background())
+	// The cache's address. Not checked: empty just means no cache.
+	cacheEndpoint := os.Getenv("CACHE_ENDPOINT")
+
+	// Step 3: the products, to find the photo's key (with the cache in front
+	// when CACHE_ENDPOINT is set).
+	repo, err := repository.NewStore(context.Background(), tableName, cacheEndpoint)
 
 	if err != nil {
 		return err
 	}
-
-	repo := repository.NewProductRepository(dbClient, tableName)
 
 	// Step 4: the presigner, to sign the download link.
 	s3Client, err := storage.NewClient(context.Background())

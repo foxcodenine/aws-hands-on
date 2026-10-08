@@ -2,7 +2,6 @@ package main
 
 import (
 	"06-online_store_product_catalog_api/internal/api"
-	"06-online_store_product_catalog_api/internal/db"
 	"06-online_store_product_catalog_api/internal/logging"
 	"06-online_store_product_catalog_api/internal/repository"
 	"context"
@@ -37,14 +36,17 @@ func run() error {
 		return errors.New("PRODUCTS_TABLE is not set")
 	}
 
-	// Step 3: the DynamoDB client, and the handler that uses it.
-	client, err := db.NewClient(context.Background())
+	// The cache's address. Not checked: empty just means no cache.
+	cacheEndpoint := os.Getenv("CACHE_ENDPOINT")
+
+	// Step 3: the products store (with the cache in front when
+	// CACHE_ENDPOINT is set), and the handler that uses it.
+	repo, err := repository.NewStore(context.Background(), tableName, cacheEndpoint)
 
 	if err != nil {
 		return err
 	}
 
-	repo := repository.NewProductRepository(client, tableName)
 	handler := api.NewProductHandler(repo)
 
 	// Step 4: hand S3's events to the handler. Lambda calls ProcessImage once
