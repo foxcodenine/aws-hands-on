@@ -43,3 +43,24 @@ resource "aws_subnet" "private" {
     Name = "${local.name}-private-${each.key}"
   }
 }
+
+# --- DynamoDB endpoint ----------------------------------------------------------------------------
+
+# The Lambdas' way to DynamoDB once they're inside the VPC (step 10b). The
+# subnets are private, so without this they couldn't reach DynamoDB at all.
+#
+# A gateway endpoint isn't a server or an address. It adds one route to the
+# route table - "DynamoDB's addresses go to this endpoint" - and AWS carries that
+# traffic privately. Free, unlike a NAT gateway.
+resource "aws_vpc_endpoint" "dynamodb" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.eu-west-1.dynamodb"
+  vpc_endpoint_type = "Gateway"
+
+  # The VPC's main route table: the one both subnets use (see above).
+  route_table_ids = [aws_vpc.main.main_route_table_id]
+
+  tags = {
+    Name = "${local.name}-dynamodb"
+  }
+}
