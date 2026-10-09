@@ -663,19 +663,19 @@ An outline, already split; the details get settled when half 1 is done. Billed b
 
 **10. The cache, and the Lambdas next to it**, in three sub-steps.
 
-- [ ] **10a. The cache.** ElastiCache Serverless for Valkey in those subnets, with only the cache's security group, and usage limits on storage and requests, so nothing runaway can grow the bill: at most 1 GB and 1,000 ECPUs a second. Valkey 8, the same as the CI container. A `cache_endpoint` output gives its address, for 10c.
+- [x] **10a. The cache.** ElastiCache Serverless for Valkey in those subnets, with only the cache's security group, and usage limits on storage and requests, so nothing runaway can grow the bill: at most 1 GB and 1,000 ECPUs a second. Valkey 8, the same as the CI container. A `cache_endpoint` output gives its address, for 10c.
   *Check:* `terraform plan`. *New:* ElastiCache Serverless. *Files:* `terraform/elasticache.tf`, `terraform/outputs.tf`.
 
-- [ ] **10b. The Lambdas move into the VPC.** All 8 Lambdas get the subnets and their security group (`vpc_config`; `options` doesn't need it, but they share one block), and all 5 roles get the managed policy that lets Lambda create its network interfaces (`AWSLambdaVPCAccessExecutionRole`), attached before the Lambdas change (`depends_on`). Still no `CACHE_ENDPOINT`, so the Lambdas reach DynamoDB only through the 8b endpoint - green end-to-end tests prove it works.
+- [x] **10b. The Lambdas move into the VPC.** All 8 Lambdas get the subnets and their security group (`vpc_config`; `options` doesn't need it, but they share one block), and all 5 roles get the managed policy that lets Lambda create its network interfaces (`AWSLambdaVPCAccessExecutionRole`), attached before the Lambdas change (`depends_on`). Still no `CACHE_ENDPOINT`, so the Lambdas reach DynamoDB only through the 8b endpoint - green end-to-end tests prove it works.
   *Check:* `terraform plan`. *New:* a Lambda inside a VPC. *Files:* `terraform/lambda.tf`, `terraform/iam.tf`.
 
-- [ ] **10c. Switch the cache on.** `CACHE_ENDPOINT` on the Lambdas (all 8 share the block), then deploy. The address is `local.cache_endpoint` in `elasticache.tf`, used by both the Lambdas and the `cache_endpoint` output.
+- [x] **10c. Switch the cache on.** `CACHE_ENDPOINT` on the Lambdas (all 8 share the block), then deploy. The address is `local.cache_endpoint` in `elasticache.tf`, used by both the Lambdas and the `cache_endpoint` output.
   *Check:* the apply button; the end-to-end tests stay green, **and** no cache WARNs in the logs - green alone isn't proof, since a cache that can't be reached only logs a WARN and falls back to DynamoDB (2c). *Files:* `terraform/lambda.tf`, `terraform/elasticache.tf`, `terraform/outputs.tf`.
 
 **11. Measure it**, in two sub-steps.
 
-- [ ] **11a. A log line per read.** Hit or miss, and how long it took, as in Dave's demo: the first read is a miss, the second a hit, much faster.
-  *Check:* a miss and then a hit in the logs, with the times.
+- [ ] **11a. A log line per read.** Hit or miss, and how long it took, as in Dave's demo: the first read is a miss, the second a hit, much faster. One INFO line, `cache read`, with `key`, `result` and `ms`, from `logRead` in the three cached reads. The time is to the answer: the cache lookup, plus DynamoDB on a miss.
+  *Check:* a miss and then a hit in the logs, with the times. *File:* `repository/cached_product_repo.go`.
 
 - [ ] **11b. The hit rate.** The cache's hit rate in CloudWatch.
   *Check:* the hit rate shows the reads from 11a. *New.*

@@ -4,5 +4,8 @@
         "titleBar.inactiveBackground": "#4ef069",
         "titleBar.activeForeground": "#000000",
         "titleBar.inactiveForeground": "#000000"
-    }
+    },
+    "editor.tokenColorCustomizations": {
+        "comments": "#9aa7b0"
+    },
 }

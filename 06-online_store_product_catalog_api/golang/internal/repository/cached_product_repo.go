@@ -95,16 +95,21 @@ func productKey(id string) string {
 // This pattern is called "cache-aside": the code checks the cache itself, and
 // fills it after a miss.
 func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (models.Product, bool, error) {
+	start := time.Now()
 
-	// Step 1: a copy in the cache is the answer.
+	// Step 1: look in the cache. If a copy is there (a hit), answer with it.
 	var product models.Product
 
 	if r.readCopy(ctx, productKey(id), &product) {
+		logRead(productKey(id), "hit", start)
+
 		return product, true, nil
 	}
 
-	// Step 2: a miss - ask the real repository.
+	// Step 2: not in the cache (a miss), so ask DynamoDB.
 	product, ok, err := r.store.GetProduct(ctx, id)
+
+	logRead(productKey(id), "miss", start)
 
 	if err != nil {
 		return models.Product{}, false, err
@@ -115,8 +120,8 @@ func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (mo
 		return models.Product{}, false, nil
 	}
 
-	// Step 3: keep a copy for next time, then answer. If keeping it fails, the
-	// product is still the right answer, so the request doesn't fail.
+	// Step 3: save a copy in the cache for next time, then answer. If saving
+	// fails, the answer is still right, so the request doesn't fail.
 	r.keepCopy(ctx, productKey(id), product, productTTL)
 
 	return product, true, nil
@@ -175,6 +180,20 @@ func (r *CachedProductRepository) keepCopy(ctx context.Context, key string, valu
 
 // ---------------------------------------------------------------------
 
+// logRead writes one INFO line per read: which key, "hit" or "miss", and how
+// many milliseconds it took to find the answer. A miss followed by a hit on the
+// same key shows what the cache saves, e.g.
+//
+//	{"level":"INFO","msg":"cache read","key":"product:prod_001","result":"miss","ms":18.4}
+//	{"level":"INFO","msg":"cache read","key":"product:prod_001","result":"hit","ms":1.2}
+func logRead(key, result string, start time.Time) {
+	ms := float64(time.Since(start).Microseconds()) / 1000
+
+	slog.Info("cache read", "key", key, "result", result, "ms", ms)
+}
+
+// ---------------------------------------------------------------------
+
 // listTTL is how long a copy of a list is kept: 30 minutes, as in the course.
 // Shorter than a product's hour, because a list changes whenever any of its
 // products does.
@@ -194,22 +213,27 @@ func categoryKey(category string) string {
 
 // GetAllProducts is GetProduct's cache-aside, for the full list.
 func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.Product, error) {
+	start := time.Now()
 
-	// Step 1: a copy in the cache is the answer.
+	// Step 1: look in the cache. If a copy is there (a hit), answer with it.
 	var products []models.Product
 
 	if r.readCopy(ctx, allProductsKey, &products) {
+		logRead(allProductsKey, "hit", start)
+
 		return products, nil
 	}
 
-	// Step 2: a miss - ask the real repository.
+	// Step 2: not in the cache (a miss), so ask DynamoDB.
 	products, err := r.store.GetAllProducts(ctx)
+
+	logRead(allProductsKey, "miss", start)
 
 	if err != nil {
 		return nil, err
 	}
 
-	// Step 3: keep a copy for next time, then answer.
+	// Step 3: save a copy in the cache for next time, then answer.
 	r.keepCopy(ctx, allProductsKey, products, listTTL)
 
 	return products, nil
@@ -219,22 +243,27 @@ func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.
 
 // GetProductsByCategory is the same, for one category's list.
 func (r *CachedProductRepository) GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error) {
+	start := time.Now()
 
-	// Step 1: a copy in the cache is the answer.
+	// Step 1: look in the cache. If a copy is there (a hit), answer with it.
 	var products []models.Product
 
 	if r.readCopy(ctx, categoryKey(category), &products) {
+		logRead(categoryKey(category), "hit", start)
+
 		return products, nil
 	}
 
-	// Step 2: a miss - ask the real repository.
+	// Step 2: not in the cache (a miss), so ask DynamoDB.
 	products, err := r.store.GetProductsByCategory(ctx, category)
+
+	logRead(categoryKey(category), "miss", start)
 
 	if err != nil {
 		return nil, err
 	}
 
-	// Step 3: keep a copy for next time, then answer.
+	// Step 3: save a copy in the cache for next time, then answer.
 	r.keepCopy(ctx, categoryKey(category), products, listTTL)
 
 	return products, nil
