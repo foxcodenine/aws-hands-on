@@ -37,3 +37,10 @@ resource "aws_elasticache_serverless_cache" "products" {
     }
   }
 }
+
+# The cache's address and port, e.g. aws-hands-on-06-dev-cache-xxxx.serverless
+# .euw1.cache.amazonaws.com:6379. Written once here; the Lambdas get it as
+# CACHE_ENDPOINT (lambda.tf), and the cache_endpoint output shows it.
+locals {
+  cache_endpoint = "${aws_elasticache_serverless_cache.products.endpoint[0].address}:${aws_elasticache_serverless_cache.products.endpoint[0].port}"
+}

@@ -14,6 +14,6 @@ output "s3_product_images" {
 }
 
 output "cache_endpoint" {
-  description = "The cache's address and port - what the Lambdas will get as CACHE_ENDPOINT (step 10c)"
-  value       = "${aws_elasticache_serverless_cache.products.endpoint[0].address}:${aws_elasticache_serverless_cache.products.endpoint[0].port}"
+  description = "The cache's address and port - what the Lambdas get as CACHE_ENDPOINT"
+  value       = local.cache_endpoint
 }

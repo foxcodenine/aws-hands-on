@@ -669,8 +669,8 @@ An outline, already split; the details get settled when half 1 is done. Billed b
 - [ ] **10b. The Lambdas move into the VPC.** All 8 Lambdas get the subnets and their security group (`vpc_config`; `options` doesn't need it, but they share one block), and all 5 roles get the managed policy that lets Lambda create its network interfaces (`AWSLambdaVPCAccessExecutionRole`), attached before the Lambdas change (`depends_on`). Still no `CACHE_ENDPOINT`, so the Lambdas reach DynamoDB only through the 8b endpoint - green end-to-end tests prove it works.
   *Check:* `terraform plan`. *New:* a Lambda inside a VPC. *Files:* `terraform/lambda.tf`, `terraform/iam.tf`.
 
-- [ ] **10c. Switch the cache on.** `CACHE_ENDPOINT` on those Lambdas, then deploy.
-  *Check:* the apply button; the end-to-end tests stay green.
+- [ ] **10c. Switch the cache on.** `CACHE_ENDPOINT` on the Lambdas (all 8 share the block), then deploy. The address is `local.cache_endpoint` in `elasticache.tf`, used by both the Lambdas and the `cache_endpoint` output.
+  *Check:* the apply button; the end-to-end tests stay green, **and** no cache WARNs in the logs - green alone isn't proof, since a cache that can't be reached only logs a WARN and falls back to DynamoDB (2c). *Files:* `terraform/lambda.tf`, `terraform/elasticache.tf`, `terraform/outputs.tf`.
 
 **11. Measure it**, in two sub-steps.
 

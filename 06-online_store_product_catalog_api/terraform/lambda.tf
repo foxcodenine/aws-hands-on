@@ -64,13 +64,18 @@ resource "aws_lambda_function" "functions" {
   # redeploys the function whenever the zipped code actually changes
   source_code_hash = data.archive_file.functions[each.key].output_base64sha256
 
-  # How main.go learns which table and bucket to use, instead of hardcoding them.
-  # Set on every function for simplicity; a function that doesn't need one
-  # ignores it. Knowing a bucket's name gives no access to it - the role does.
+  # How main.go learns which table, bucket and cache to use, instead of
+  # hardcoding them. Set on every function for simplicity; a function that
+  # doesn't need one ignores it. Knowing a bucket's name gives no access to it -
+  # the role does.
   environment {
     variables = {
       PRODUCTS_TABLE        = aws_dynamodb_table.products.name
       PRODUCT_IMAGES_BUCKET = aws_s3_bucket.product_images.bucket
+
+      # Switches the cache on: with an address, repository.NewStore puts the
+      # cache in front of DynamoDB (elasticache.tf).
+      CACHE_ENDPOINT = local.cache_endpoint
     }
   }
 
