@@ -73,4 +73,19 @@ resource "aws_lambda_function" "functions" {
       PRODUCT_IMAGES_BUCKET = aws_s3_bucket.product_images.bucket
     }
   }
+
+  # Inside the VPC, next to the cache: a door (a network interface, or ENI) in
+  # each private subnet, behind the Lambdas' security group (vpc.tf). From
+  # inside, they reach only the cache and DynamoDB (through its endpoint) -
+  # nothing else needed. options doesn't need it, but every Lambda shares this
+  # block, and inside it does no harm.
+  vpc_config {
+    subnet_ids         = [for subnet in aws_subnet.private : subnet.id]
+    security_group_ids = [aws_security_group.lambdas.id]
+  }
+
+  # Lambda checks the role may make ENIs when the function is created or
+  # changed, so the permission (iam.tf) has to be attached first. On destroy,
+  # the same line removes the Lambdas before the permission.
+  depends_on = [aws_iam_role_policy_attachment.vpc_access]
 }

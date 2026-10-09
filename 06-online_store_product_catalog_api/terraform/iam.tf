@@ -8,7 +8,8 @@
 #   trigger role   process_image                          save a photo on its product
 #
 # The first two are the course's grant_read_data and grant_read_write_data.
-# Which Lambda gets which role is set in lambda.tf (local.roles).
+# Which Lambda gets which role is set in lambda.tf (local.roles). All five may
+# also make network interfaces (ENIs) in the VPC (at the bottom of this file).
 
 # The trust policy every role shares: only the Lambda service may use them.
 locals {
@@ -249,4 +250,30 @@ resource "aws_iam_role_policy_attachment" "process_image_basic_execution" {
 resource "aws_iam_role_policy_attachment" "process_image_set_image" {
   role       = aws_iam_role.process_image.name
   policy_arn = aws_iam_policy.products_set_image.arn
+}
+
+# --- Network access, for every role ---------------------------------------------------------------
+
+# The Lambdas run inside the VPC (vpc_config in lambda.tf), through doors in my
+# subnets called Elastic Network Interfaces (ENIs). Lambda makes those doors
+# using each Lambda's own role, so every role gets this permission - one
+# attachment per role.
+resource "aws_iam_role_policy_attachment" "vpc_access" {
+  for_each = {
+    read     = aws_iam_role.lambda.name
+    write    = aws_iam_role.lambda_writer.name
+    upload   = aws_iam_role.upload_url.name
+    download = aws_iam_role.image_url.name
+    trigger  = aws_iam_role.process_image.name
+  }
+
+  role = each.value
+
+  # A ready-made policy, written and kept up to date by AWS. It lets Lambda
+  # itself (not my Go code):
+  #   - write logs
+  #   - create, look at and delete ENIs, and look at the subnets
+  #   - give an ENI a private address, and take it back
+  # On any resource ("*"), because an ENI has no name until it exists.
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
