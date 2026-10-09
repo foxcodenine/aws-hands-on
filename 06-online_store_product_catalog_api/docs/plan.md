@@ -682,9 +682,9 @@ An outline, already split; the details get settled when half 1 is done. Billed b
 
 **12. Notes and clean-up**, in three sub-steps.
 
-- [ ] **12a. README.** Lesson 6 module 2: what I built, and what tripped me up.
-- [ ] **12b. Notes.** `docs/notes/06-2-caching.md`.
-- [ ] **12c. Destroy** - straight away, since the cache bills by the hour. (A Lambda inside a VPC can make destroy slower while AWS removes its network interfaces.)
+- [x] **12a. README.** Lesson 6 module 2: what I built, and what tripped me up.
+- [x] **12b. Notes.** `docs/notes/06-2-caching.md`.
+- [x] **12c. Destroy** - straight away, since the cache bills by the hour. (A Lambda inside a VPC can make destroy slower while AWS removes its network interfaces.)
 
 Left out on purpose:
 - **Write-through and write-behind:** the course names them for carts, sessions and inventory counts; 06 has none of those.
