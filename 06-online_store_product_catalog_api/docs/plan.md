@@ -674,10 +674,10 @@ An outline, already split; the details get settled when half 1 is done. Billed b
 
 **11. Measure it**, in two sub-steps.
 
-- [ ] **11a. A log line per read.** Hit or miss, and how long it took, as in Dave's demo: the first read is a miss, the second a hit, much faster. One INFO line, `cache read`, with `key`, `result` and `ms`, from `logRead` in the three cached reads. The time is to the answer: the cache lookup, plus DynamoDB on a miss.
+- [x] **11a. A log line per read.** Hit or miss, and how long it took, as in Dave's demo: the first read is a miss, the second a hit, much faster. One INFO line, `cache read`, with `key`, `result` and `ms`, from `logRead` in the three cached reads. The time is to the answer: the cache lookup, plus DynamoDB on a miss.
   *Check:* a miss and then a hit in the logs, with the times. *File:* `repository/cached_product_repo.go`.
 
-- [ ] **11b. The hit rate.** The cache's hit rate in CloudWatch.
+- [x] **11b. The hit rate.** The cache's hit rate in CloudWatch.
   *Check:* the hit rate shows the reads from 11a. *New.*
 
 **12. Notes and clean-up**, in three sub-steps.

@@ -39,7 +39,7 @@ S3: aws-hands-on-06-dev-product-images-<account-id> (private, versioned)
 - `golang/http/products.http` — requests for trying the deployed API by hand
 - `terraform/` — the table, the photos bucket and its trigger, a role per kind of Lambda, the Lambdas, and the API Gateway wiring
 - `scripts/seed-products.sh` — puts the course's three products into the table
-- `docs/` — [`plan.md`](./docs/plan.md), [`go-setup.md`](./docs/go-setup.md), and `notes/` for what I learn along the way ([testing](./docs/notes/05-1-testing.md), [error handling](./docs/notes/05-2-error-handling.md), a [checklist](./docs/notes/05-3-checklist.md) of both for a new project, [S3](./docs/notes/06-1-s3.md), the [VPC](./docs/notes/06-2-vpc.md), and [security groups](./docs/notes/06-2-security-groups.md)), each named after its lesson and module
+- `docs/` — [`plan.md`](./docs/plan.md), [`go-setup.md`](./docs/go-setup.md), [`logs-insights.md`](./docs/logs-insights.md) (the CloudWatch log queries I use), and `notes/` for what I learn along the way ([testing](./docs/notes/05-1-testing.md), [error handling](./docs/notes/05-2-error-handling.md), a [checklist](./docs/notes/05-3-checklist.md) of both for a new project, [S3](./docs/notes/06-1-s3.md), the [VPC](./docs/notes/06-2-vpc.md), and [security groups](./docs/notes/06-2-security-groups.md)), each named after its lesson and module
 
 ## Pipeline
 
