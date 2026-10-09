@@ -663,8 +663,8 @@ An outline, already split; the details get settled when half 1 is done. Billed b
 
 **10. The cache, and the Lambdas next to it**, in three sub-steps.
 
-- [ ] **10a. The cache.** ElastiCache Serverless for Valkey in those subnets, with only the cache's security group, and usage limits on storage and requests, so nothing runaway can grow the bill.
-  *Check:* `terraform plan`. *New:* ElastiCache Serverless.
+- [ ] **10a. The cache.** ElastiCache Serverless for Valkey in those subnets, with only the cache's security group, and usage limits on storage and requests, so nothing runaway can grow the bill: at most 1 GB and 1,000 ECPUs a second. Valkey 8, the same as the CI container. A `cache_endpoint` output gives its address, for 10c.
+  *Check:* `terraform plan`. *New:* ElastiCache Serverless. *Files:* `terraform/elasticache.tf`, `terraform/outputs.tf`.
 
 - [ ] **10b. The Lambdas move into the VPC.** The Lambdas that read or write products get the subnets and their security group, and the managed policy that lets Lambda create its network interfaces.
   *Check:* `terraform plan`. *New:* a Lambda inside a VPC.
