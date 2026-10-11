@@ -1549,6 +1549,28 @@ CloudWatch dashboards and alarms, X-Ray and OpenTelemetry tracing, and cost opti
 
 ---
 
+## After the course — A showcase frontend (an idea, 2026-10-11)
+
+A small web page that shows off what the backend does, so the store can be seen and clicked, not only `curl`ed. Not a real shop: no cart, no checkout, no design work. Built **after the whole course** (decided 2026-10-11), so it shows the finished backend, Cognito's login (phase 4) included from the start, and nothing has to be reworked as later lessons change the API.
+
+**Who writes it:** Claude, and I review.
+
+**Stack (my choice):** Vue 3, TypeScript and Vite, tested with Vitest (and Vue Test Utils for components), in `06-online_store_product_catalog_api/frontend/`. `vue-tsc` checks the types.
+
+**What it would show, one page or panel per backend piece:**
+- **Lessons 3–4:** the product list, filtered by category (the GSI), a product page, create and update, with the error shape's messages on a bad form (400) and a conflict when two edits race (409, optimistic locking).
+- **Lesson 6:** the product's photo through a presigned URL, and an upload form: a presigned PUT straight from the browser to S3, then waiting until the S3 trigger has saved `image_key`.
+- **Lessons 10–11:** "you might also like" from the recommendations service, whichever platform the switch has on.
+- **Lesson 9:** opening a product page sends a real `product_view` (no `X-Traffic-Source: e2e`), so my clicks land in Firehose.
+
+**What it would need on the AWS side, to agree when it's planned:**
+- **Hosting:** a private S3 bucket behind CloudFront (origin access control), in Terraform. CloudFront's free tier covers it.
+- **CORS, for real at last:** the Lambdas already send CORS headers, but no browser has used them yet. The image bucket needs its own CORS rule for the browser's upload (lesson 6 skipped it: "`curl` and the Go tests don't need it").
+- **The recommendations service over HTTPS:** the load balancer is HTTP only, and a page served over HTTPS may not call an HTTP address (the browser blocks *mixed content*). CloudFront can pass `/recommendations/*` on to the load balancer, so the browser only ever talks HTTPS to CloudFront.
+- **The API's address at build time:** Vite bakes `VITE_API_URL` into the files, so the apply job would build the page *after* `terraform apply` (it needs the output), then `aws s3 sync` and a CloudFront invalidation.
+- **CI:** a job for `npm ci`, `vue-tsc`, Vitest and the build, on every push.
+- **Login:** Cognito's sign-in from phase 4, and the token sent with every request.
+
 ## After the course — things it mentions but never builds
 
 When a lesson names something and doesn't build it, it goes here. If no later lesson builds it either, I do it myself at the end.
