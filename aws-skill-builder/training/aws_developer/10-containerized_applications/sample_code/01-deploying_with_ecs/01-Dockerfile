@@ -1,0 +1,16 @@
+# A Dockerfile for the Python app in 02-app.py.
+# Build it with: finch build . -t sampleapp:latest
+FROM public.ecr.aws/docker/library/python:3.14-slim
+
+WORKDIR /app
+
+# Dependencies first, app code last: Docker only rebuilds a layer when its
+# inputs change, so a code change skips the slow pip install.
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+
+EXPOSE 8000
+
+CMD ["python", "app.py"]

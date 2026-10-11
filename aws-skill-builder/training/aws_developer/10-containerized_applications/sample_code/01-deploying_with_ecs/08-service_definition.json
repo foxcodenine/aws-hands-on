@@ -1,0 +1,14 @@
+{
+  "serviceName": "my-app-service",
+  "cluster": "my-app-cluster",
+  "taskDefinition": "my-app-task:1",
+  "desiredCount": 2,
+  "launchType": "FARGATE",
+  "networkConfiguration": {
+    "awsvpcConfiguration": {
+      "subnets": ["subnet-12345", "subnet-67890"],
+      "securityGroups": ["sg-abcdef"],
+      "assignPublicIp": "ENABLED"
+    }
+  }
+}

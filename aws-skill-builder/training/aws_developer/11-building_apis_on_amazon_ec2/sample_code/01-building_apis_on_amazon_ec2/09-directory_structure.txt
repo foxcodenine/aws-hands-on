@@ -1,0 +1,6 @@
+/home/ec2-user/
+├── app/
+│   ├── app.py           # Application entry point
+│   ├── requirements.txt # Python dependencies
+│   └── .env             # Environment variables
+└── venv/                # Virtual environment
