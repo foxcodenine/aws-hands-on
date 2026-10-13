@@ -698,9 +698,18 @@ The course's *Advanced Lambda Patterns for Optimization and Resilience*. The cou
 
 **Who writes it:** Claude, one step at a time, and I review, as in lesson 6.
 
+**Before starting:**
+
+- [ ] **0. The same code gives the same binary.** In `golang/build.sh`:
+  - `-buildvcs=false` and `-trimpath` on `go build`, so Go stops writing the commit id and the folder path into each binary;
+  - every build uses the Go version in `go.mod` (1.26.5 today): `GOTOOLCHAIN` set from `go list -m -f '{{.GoVersion}}'`, so my laptop (1.27) and CI build with the same compiler. The first build on my laptop downloads that version once;
+  - each binary's hash printed after it's built, so my build and CI's can be compared.
+  **Why:** today every commit changes every binary, even without a Go change: `go version -m build/get_product/bootstrap` shows the commit id (`vcs.revision`) and the Go version inside it. A new binary means a new `source_code_hash`, so every apply updates all 8 Lambdas, and inside the VPC each update takes minutes (lesson 6). Lesson 7 changes Lambdas often, so this comes first. A Lambda whose code did change still redeploys, as it should.
+  *Check:* `./build.sh`, then a commit that doesn't touch `golang/`, then `./build.sh` again: the same hashes. CI's build log shows the same hashes as mine. *File:* `golang/build.sh`. *New:* reproducible builds.
+
 #### Module 1 — Lambda layers and configuration
 
-**Scope agreed, 2026-10-03; the steps below are proposed, not agreed yet.** Built as a real Go project would do it, not just to practise the course's tools.
+**Scope agreed 2026-10-03, steps agreed 2026-10-13 (after the once-over that followed lesson 6).** Built as a real Go project would do it, not just to practise the course's tools.
 
 **Why no Lambda layers.** A layer is a zip that Lambda unpacks into `/opt`, shared by several functions. The course uses layers for two things, and Go needs neither:
 - **Shared code** (validation, response helpers, logging): Go shares code through packages at build time. 06 already does: `internal/api`, `internal/repository` and the rest go into every Lambda's binary.
@@ -714,22 +723,36 @@ A layer still has uses in Go - files that aren't Go code (a tool like `ffmpeg`),
 
 ##### Part A — On my machine only
 
-- [ ] **1. Reading the settings.** A small `internal/config` package. One `GetParameters` call reads both values from `/aws-hands-on/06/dev/cache/enabled` and `/aws-hands-on/06/dev/cache/product-ttl-seconds` (the environment is in the path, as the course's `/store/dev/...`). Each value gets a **default and limits**, like the course's timeout example: on by default; the TTL 1 hour by default, never under 1 minute or over 1 day. A missing or unreadable value uses the default instead of failing. Parameter Store is behind a small interface, so the unit tests use a plain struct holding the values.
+- [ ] **1. Reading the settings.** A small `internal/settings` package (not `config`: the AWS SDK's own `config` package is used in the same files). Its Parameter Store client is made the way `db.NewClient` makes DynamoDB's; module 2's step 1a joins them. One `GetParameters` call reads both values from `/aws-hands-on/06/dev/cache/enabled` and `/aws-hands-on/06/dev/cache/product-ttl-seconds` (the environment is in the path, as the course's `/store/dev/...`). Each value gets a **default and limits**, like the course's timeout example: on by default; the TTL 1 hour by default, never under 1 minute or over 1 day. A missing or unreadable value uses the default instead of failing. Parameter Store is behind a small interface, so the unit tests use a plain struct holding the values.
   *Check:* unit tests: good values are used; a missing, empty or out-of-range value gives the default or the nearest limit. *New:* Parameter Store.
 
-- [ ] **2. Keep the settings for 5 minutes.** The settings and the time they were read are kept in a struct. Within 5 minutes the copy is used; after that, they're read again - so a change in Parameter Store reaches every warm Lambda within 5 minutes, and Parameter Store isn't asked on every request. The time is passed in as a plain value, so a test can say "6 minutes later". If a fresh read fails, the last good settings are kept: like the cache, the settings must never fail a request.
-  *Check:* unit tests: a second read within 5 minutes uses the copy (changing the test struct's values doesn't show yet); 6 minutes later, the new values show; a failed read keeps the old values. *New.*
+- [ ] **2. Keep the settings for 5 minutes.** The settings and the time they were read (`readAt`) are kept in a struct, made once in `main`. Every call checks their age, in memory; only when they're more than 5 minutes old are they read again, and only a read moves `readAt` - so a change in Parameter Store reaches every warm Lambda within 5 minutes, and Parameter Store isn't asked on every request. The time is passed in as a plain value, so a test can say "6 minutes later".
+  Like the cache, the settings must never fail **or slow** a request:
+  - a read gets **1 second** at most (`context.WithTimeout`, as the cache's commands do; a read every 5 minutes often opens a fresh connection, like the cache's 1 second to connect);
+  - if it fails or runs out of time: a WARN, and the last good settings are kept (the defaults, if there are none yet);
+  - a failed read also waits 5 minutes before the next try, so while Parameter Store can't be reached, one request in 5 minutes loses a second, not every request.
+  *Check:* unit tests: a second read within 5 minutes uses the copy (changing the test struct's values doesn't show yet); 6 minutes later, the new values show; a failed read keeps the old values, and isn't tried again on the next call, only 5 minutes later. *Files:* `internal/settings`, `docs/logs-insights.md` (the new WARN). *New.*
 
-- [ ] **3. The cache uses the settings.** The cached repository from lesson 6 reads them: when the cache is off, reads go straight to DynamoDB; the product TTL comes from the settings. **Writes still delete cached copies when the cache is off**, so switching it back on can't serve a copy older than the switch.
-  *Check:* unit tests: off → the repository answers and nothing is stored in the cache; on → as in lesson 6; a write while off still deletes. *New.*
+- [ ] **3a. The cache uses the settings.** The cached repository from lesson 6 is handed step 2's settings when it's made, and reads them: when the cache is off, reads go straight to DynamoDB; the product TTL comes from the settings (lists keep their 30 minutes). **Writes still delete cached copies when the cache is off**, so switching it back on can't serve a copy older than the switch.
+  *Check:* unit tests: off → the repository answers and nothing is stored in the cache; on → as in lesson 6; a write while off still deletes. *Files:* `repository/cached_product_repo.go` and its tests. *New.*
+
+- [ ] **3b. Every Lambda gets the settings.** `repository.NewStore` gets a fourth input, the settings path, and makes step 2's settings from it; every `main.go` passes `os.Getenv("CONFIG_PATH")`. Empty means the defaults and no Parameter Store, as an empty `CACHE_ENDPOINT` means no cache, so local runs and tests need nothing. The settings are only asked for when a read needs them: `insert_product`, `update_product` and `process_image` only write, so they never ask.
+  *Check:* `go build ./...`, the unit tests, and `./build.sh` pass. *Files:* `repository/new_store.go`, `cmd/*/main.go` (the same lines in each). *Recap:* lesson 6's 7a and 7b.
 
 ##### Part B — Terraform, deploy, and try it
 
-- [ ] **4. The parameters and the permission.** Both parameters in Terraform (`aws_ssm_parameter`), with `ignore_changes` on their value: Terraform creates them, and after that the value belongs to whoever changes it in AWS - otherwise the next apply would quietly set it back. The parameter path as an environment variable (`CONFIG_PATH=/aws-hands-on/06/dev`), and `ssm:GetParameters` on that path only, for the Lambdas that read products. Inside the VPC (lesson 6, half 2) the Lambdas also need a VPC endpoint for Parameter Store, which bills by the hour like the cache.
-  *Check:* `terraform plan` shows the two parameters, the policy and the endpoint. *New.*
+- [ ] **4a. The parameters and the permission.** Both parameters in Terraform (`aws_ssm_parameter`), with `ignore_changes` on their value: Terraform creates them, and after that the value belongs to whoever changes it in AWS - otherwise the next apply would quietly set it back. The parameter path as an environment variable (`CONFIG_PATH=/aws-hands-on/06/dev`), and `ssm:GetParameters` on that path only, for the Lambdas that read through the cache: the read role (`get_product`, `query_products`), `upload_url` and `image_url` (both check the product exists). The writers never ask, so they don't get it.
+  *Check:* `terraform plan` shows the two parameters, the policy, and `CONFIG_PATH` on the Lambdas. *New:* `aws_ssm_parameter`, `ignore_changes`.
 
-- [ ] **5. Change a setting without a deploy.** Apply, then switch the cache off with `aws ssm put-parameter --overwrite`. Within about 5 minutes, the logs show reads going straight to DynamoDB; switch it back on and the hits return.
-  *Check:* the change shows in the logs with no deploy, and `terraform plan` afterwards shows no changes (thanks to `ignore_changes`). *New.*
+- [ ] **4b. A way to Parameter Store from inside the VPC.** In `terraform/vpc.tf`, next to the DynamoDB endpoint:
+  - an **interface endpoint** for `com.amazonaws.eu-west-1.ssm` in both private subnets, with private DNS on: a Parameter Store "desk" (an ENI) inside each subnet;
+  - a security group for it: in, port 443 (HTTPS) from the Lambdas' group, so the desk lets the Lambdas in;
+  - `enable_dns_hostnames = true` on the VPC, so Parameter Store's usual address leads to the desk instead of the internet. Lesson 6 left it off (the default), and AWS refuses private DNS without it. Changing it is free and doesn't rebuild the VPC.
+  **Why:** the Lambdas are in a closed VPC (lesson 6): they reach the cache, and DynamoDB through its free gateway endpoint, and nothing else. Gateway endpoints exist only for DynamoDB and S3; every other service needs an interface endpoint. Without it, reading the settings hangs until its time limit and the defaults are used: the API keeps working, but changing a setting does nothing. About $0.02/h (roughly $0.01 per subnet), so destroy as usual. Lesson 9's Firehose endpoint reuses the security group and the DNS setting.
+  *Check:* `terraform plan` shows the VPC changing in place, the security group, its rule and the endpoint. *File:* `terraform/vpc.tf`. *New:* interface endpoints, private DNS. *Recap:* lesson 6's gateway endpoint (8b) and security groups (9).
+
+- [ ] **5. Change a setting without a deploy.** Apply, then switch the cache off with `aws ssm put-parameter --overwrite`. Within about 5 minutes, the `cache read` log lines stop: with the cache off, reads go straight to DynamoDB and never touch the cache. Switch it back on and the lines, and the hits, return.
+  *Check:* the "Every cache read" query in `logs-insights.md` shows the lines stop and come back, with no deploy; and `terraform plan` afterwards shows no changes (thanks to `ignore_changes`). *New.*
 
 - [ ] **6. Notes and clean-up.** Lesson 7 module 1 in the README, `docs/notes/07-1-configuration.md` (including why no layers), then destroy.
 
@@ -741,20 +764,24 @@ Left out on purpose:
 
 #### Module 2 — Circuit breakers and retries
 
-**Scope agreed, 2026-10-03; the steps below are proposed, not agreed yet.** Built as a real Go project would do it.
+**Scope agreed 2026-10-03, steps agreed 2026-10-13.** Built as a real Go project would do it.
 
 The lesson's four protections, each for a different failure: a **timeout** (a service that hangs), a **retry with backoff and jitter** (a short blip), a **circuit breaker** (a service that is really down), and a **bulkhead** (one slow service dragging the rest down). Its advice: timeouts always; retries for temporary errors, using the SDK's first; a circuit breaker only for an important service you don't control; nothing added just because the pattern is interesting; and the decisions written down.
 
-**Where 06 starts from.** It calls DynamoDB, the cache (lesson 6) and Parameter Store (lesson 7, module 1). The Go SDK already retries with backoff and jitter (decided in lesson 5), but with numbers we never set; the cache already falls back to DynamoDB; each route already has its own Lambda. What's missing is **time limits**: today a hanging DynamoDB call waits until Lambda's 10 seconds run out, Lambda is stopped, and API Gateway answers with its own error instead of ours.
+**Where 06 starts from.** It calls DynamoDB, the cache (lesson 6) and Parameter Store (lesson 7, module 1). The Go SDK already retries with backoff and jitter (decided in lesson 5), but with numbers we never set; the cache already falls back to DynamoDB; each route already has its own Lambda. The cache has had time limits since lesson 6 (1 second to connect, 500 ms per command), and the settings since module 1 (1 second). What's missing is **time limits on DynamoDB**: today a hanging DynamoDB call waits until Lambda's 10 seconds run out, Lambda is stopped, and API Gateway answers with its own error instead of ours.
 
 **The time budget**, which the steps below make true. Lambda allows 10 seconds. One AWS call: 3 attempts × 2 seconds, plus at most 2 waits of 1 second = 8 seconds at worst. And a deadline for the whole request 1 second before Lambda's, so whatever happens, 06 answers itself.
 
 ##### Part A — On my machine only
 
-- [ ] **1. Explicit retry settings.** In `internal/db`, the client's retries are set instead of left to the defaults: *standard* mode (backoff with jitter, plus a retry quota so a struggling service isn't flooded), **3 attempts in total**, and at most 1 second between attempts. In Go, `MaxAttempts` counts *all* attempts; Dave's demo shows Python's boto3 counting only the *retries*, so the same number means one more call there. Not *adaptive* mode: the course says it can delay even the first request, and is for a narrow case.
+- [ ] **1a. One place for the AWS config.** A small `internal/awsconfig` package with `Load(ctx)`, which calls `config.LoadDefaultConfig`. `db.NewClient`, `storage.NewClient` and the settings' Parameter Store client (module 1) all build their client from it, instead of each loading their own.
+  **Why:** every AWS client is made from a settings pack: the Region, the credentials, and how it retries and waits. Steps 1b and 2 change how it retries and waits, for every client; with one place, they change one function, and no client is missed.
+  *Check:* `go build ./...` and the unit tests pass; nothing behaves differently yet. *Files:* `awsconfig/awsconfig.go`, `db/client.go`, `storage/client.go`, the settings' client. *New:* one shared AWS config.
+
+- [ ] **1b. Explicit retry settings.** In `internal/awsconfig`, the retries are set instead of left to the defaults, for every client: *standard* mode (backoff with jitter, plus a retry quota so a struggling service isn't flooded), **3 attempts in total**, and at most 1 second between attempts. In Go, `MaxAttempts` counts *all* attempts; Dave's demo shows Python's boto3 counting only the *retries*, so the same number means one more call there. Not *adaptive* mode: the course says it can delay even the first request, and is for a narrow case.
   *Check:* a unit test asks the client what it recorded - its retryer says 3 attempts - as Dave does in the demo. *New.*
 
-- [ ] **2. A time limit per attempt.** The AWS clients' HTTP client stops each attempt after 2 seconds. A timed-out attempt is retried like a throttle, within the 3 attempts. Parameter Store's client (module 1) is built from the same config, so it gets the same limits.
+- [ ] **2. A time limit per attempt.** In `internal/awsconfig`, the HTTP client stops each attempt after 2 seconds, for all three clients. A timed-out attempt is retried like a throttle, within the 3 attempts. The settings' read keeps its own 1-second limit (module 1, step 2): it's shorter, so it wins.
   *Check:* `go build ./...` and the unit tests pass. *New.*
 
 - [ ] **3. A deadline for the whole request.** Each handler runs with a deadline 1 second before Lambda's own (read from the `ctx` Lambda passes in). When it passes, every call still running stops, and the handler answers - so the caller always gets 06's error, never API Gateway's. In the unit tests there's no Lambda deadline, so none is added.
@@ -768,7 +795,7 @@ The lesson's four protections, each for a different failure: a **timeout** (a se
 - [ ] **5. See a timeout answer 503 for real.** Like the interlude's red check: set the per-attempt limit to 1 millisecond on purpose, deploy, and call `GET /products/prod_001` - it must answer **503 `service_unavailable` with a `request_id`**, not API Gateway's 502 or 504. Then put it back and deploy again.
   *Check:* 503 from 06 with the limit broken; 200 again once it's back; the end-to-end tests are green. *New.*
 
-- [ ] **6. The decisions, written down.** The course: "resilience trade-offs should be explicit, not buried in code". A short table in the README, one row per service 06 calls - DynamoDB, the cache, Parameter Store, S3 (presigning makes no network call), and the S3 trigger (async: Lambda retries twice; a DLQ waits in "After the course") - with the protection each has and why. Then `docs/notes/07-2-resilience.md`, and destroy.
+- [ ] **6. The decisions, written down.** The course: "resilience trade-offs should be explicit, not buried in code". A short table in the README, one row per service 06 calls - DynamoDB, the cache, Parameter Store, S3 (presigning makes no network call), and the S3 trigger (async: Lambda retries twice; a DLQ waits in "After the course") - with the protection each has and why, and where it was built (the cache's in lesson 6, the settings' in module 1). Then `docs/notes/07-2-resilience.md`, and destroy.
   *Check:* every service 06 calls has a row. 
 
 **Not built, and why** (decided 2026-10-03):
@@ -1041,10 +1068,11 @@ Where I go a different way from the course, on purpose:
 
 ##### Before starting (I write and apply this myself)
 
-- [ ] **0. Permissions for the CI apply role.** In `00-setup/github-oidc/terraform/iam-apply.tf`:
-  - add `"ecr:*"`, `"ecs:*"` and `"elasticloadbalancing:*"` to the `ManageTutorialResources` list;
-  - add ECS's and the load balancer's own roles (`AWSServiceRoleForECS`, `AWSServiceRoleForElasticLoadBalancing`) to the `iam:CreateServiceLinkedRole` statement, next to ElastiCache's.
-  **Why:** the apply job will push images and create the cluster, the service and the load balancer. And the first ECS cluster or load balancer in an account makes AWS create a role for *itself*, which the `aws-hands-on-*` name limit would block. That's the same as ElastiCache in lesson 6.
+- [ ] **0. Permissions for the CI apply role, for lessons 10 and 11 at once.** In `00-setup/github-oidc/terraform/iam-apply.tf`:
+  - add `"ecr:*"`, `"ecs:*"` and `"elasticloadbalancing:*"` (this lesson) and `"autoscaling:*"` (lesson 11) to the `ManageTutorialResources` list, and reword its "all at once so this role only changes once" comment, which is no longer true;
+  - add the instance profile actions (`iam:CreateInstanceProfile`, `DeleteInstanceProfile`, `GetInstanceProfile`, `AddRoleToInstanceProfile`, `RemoveRoleFromInstanceProfile`, `TagInstanceProfile`) to `ManageTutorialIAM`, with `instance-profile/aws-hands-on-*` next to the role and policy names (lesson 11);
+  - turn the `iam:CreateServiceLinkedRole` statement's one role into a list of four: ElastiCache's (there today), ECS's, the load balancer's and Auto Scaling's (`AWSServiceRoleForECS`, `AWSServiceRoleForElasticLoadBalancing`, `AWSServiceRoleForAutoScaling`). Rename it from `CreateElastiCacheServiceRole` to `CreateServiceLinkedRoles`, and make its comment about all four.
+  **Why:** the apply job will push images and create the cluster, the service and the load balancer, and in lesson 11 the Auto Scaling group and the instance profile. And the first ECS cluster, load balancer or Auto Scaling group in an account makes AWS create a role for *itself*, which the `aws-hands-on-*` name limit would block. That's the same as ElastiCache in lesson 6. Both lessons in one change, so `00-setup` is planned and applied once, not twice.
   *Check:* `terraform plan` in `00-setup/github-oidc` shows only the apply role's policy changing; then I apply it. *Seen in lesson 6.*
 
 ##### Part A — The Go service, on my machine (free, no AWS)
@@ -1072,7 +1100,7 @@ Where I go a different way from the course, on purpose:
 ##### Part B — The image, on my machine (free)
 
 - [ ] **6. The Dockerfile.** In `cmd/recommendations/`, built from the `golang/` folder (it needs the whole module). Stage 1, `public.ecr.aws/docker/library/golang:1.26`, copies `go.mod` and `go.sum` and runs `go mod download` *before* copying the code, then builds a static binary (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`). Stage 2, `gcr.io/distroless/static-debian12:nonroot`, gets only the binary. A `.dockerignore` keeps `build/` (the Lambda binaries) out.
-  **Why:** the image is what ECS runs. Two stages, because the Go compiler (hundreds of MB) is only needed to build. Dependencies before code is Dave's layer-order point, in Go: a code change skips the slow download. Base images come from ECR Public, as the course's do, because Docker Hub limits how often an unknown user can pull.
+  **Why:** the image is what ECS runs. Two stages, because the Go compiler (hundreds of MB) is only needed to build. Dependencies before code is Dave's layer-order point, in Go: a code change skips the slow download. The Go image comes from ECR Public, as the course's do, because Docker Hub limits how often an unknown user can pull. Distroless comes from Google's registry (`gcr.io`), where Google publishes it.
   *Check:* `docker build -f cmd/recommendations/Dockerfile -t recommendations:dev .` works, and `docker images` shows about 15 MB. *Files:* `cmd/recommendations/Dockerfile`, `golang/.dockerignore`. *New:* a Dockerfile, a multi-stage build.
 
 - [ ] **7. Run it as a container.** `docker run --rm -p 8000:8000 -e PRODUCTS_TABLE=none recommendations:dev`, then `curl localhost:8000/health`. Then `docker stop`: it sends `SIGTERM`, as ECS does, so step 4's shutdown line appears. Then change one line of Go and build again: Docker reports the dependency layers `CACHED`, Dave's demo.
@@ -1101,16 +1129,16 @@ Where I go a different way from the course, on purpose:
 
 *Recap:* lesson 6 built the VPC with two private subnets, no way to the internet, and a free gateway endpoint for DynamoDB ([`notes/06-2-vpc.md`](./notes/06-2-vpc.md)).
 
-- [ ] **11a. An internet gateway and two public subnets.** `10.0.101.0/24` in `eu-west-1a` and `10.0.102.0/24` in `eu-west-1b`, with their own route table: "anything not in the VPC goes to the internet gateway". Always built, whatever the switch says: none of them cost anything.
+- [ ] **11a. An internet gateway and two public subnets.** `10.0.101.0/24` in `eu-west-1a` and `10.0.102.0/24` in `eu-west-1b`, with their own route table: "anything not in the VPC goes to the internet gateway", and a link (`aws_route_table_association`) from each public subnet to it. A subnet without one quietly uses the VPC's main route table, and stays private. Always built, whatever the switch says: none of them cost anything.
   **Why:** an internet-facing load balancer has to sit in subnets with a route to the internet, and in at least two availability zones. A subnet is "public" only because of that route.
-  *Check:* `terraform plan`. *File:* `vpc.tf`. *New:* internet gateway, public subnets, route tables.
+  *Check:* `terraform plan`. *File:* `vpc.tf`. *New:* internet gateway, public subnets, route tables and their links.
 
 - [ ] **11b. The switch.** A variable `recommendations_platform`, default `none`, with a `validation` block that only allows `none`, `fargate` or `ec2`; and a local, `recommendations_on`, true unless it's `none`.
   **Why:** the agreed one-at-a-time design (top of this lesson). `none` is the default so a plain `apply`, in this lesson's early steps or any later lesson that doesn't need the service, builds none of the billed pieces. The validation turns a typo (`fargte`) into a clear error instead of quietly building nothing.
   *Check:* `terraform plan -var recommendations_platform=fargte` fails with the validation's message; a plain `terraform plan` shows no changes. *Files:* `variables.tf`, `recommendations.tf`. *New:* variable validation.
 
-- [ ] **11c. A NAT gateway, only while a platform is on.** One, in the `eu-west-1a` public subnet, with a fixed public address (an *Elastic IP*), and one new route in the private subnets' route table: "anything not in the VPC goes to the NAT". All three with `count = local.recommendations_on ? 1 : 0`.
-  **Why:** choice 2. The tasks have no public address, but they must reach ECR (for the image) and CloudWatch (for logs). Through the NAT they can call out, and nothing outside can call in. Billed by the hour, hence the `count`: `1` builds it, `0` doesn't. A real production VPC has one per zone; one is enough here.
+- [ ] **11c. A NAT gateway, only while a platform is on.** One, in the `eu-west-1a` public subnet, with a fixed public address (an *Elastic IP*), and one new route (`aws_route`) in the VPC's **main** route table, the one the private subnets use since they have none of their own (lesson 6's DynamoDB route is there too): "anything not in the VPC goes to the NAT". All three with `count = local.recommendations_on ? 1 : 0`.
+  **Why:** choice 2. The tasks have no public address, but they must reach ECR (for the image) and CloudWatch (for logs). Through the NAT they can call out, and nothing outside can call in. Billed by the hour, hence the `count`: `1` builds it, `0` doesn't. A real production VPC has one per zone; one is enough here. The Lambdas share that table, so while a platform is on they could reach the internet too: harmless, and gone at `none`. DynamoDB still goes through its endpoint, because the more exact route wins.
   *Check:* `terraform plan` shows nothing new; `terraform plan -var recommendations_platform=fargate` shows the NAT, its address and the route. *File:* `recommendations.tf`. *New:* NAT gateway, Elastic IP, `count` to switch a resource on or off.
 
 - [ ] **12. The load balancer's security group.** In, port 80 from anywhere. The rule out to the tasks comes in step 13b, from the module, since the tasks' group lives there. With the same `count` as the NAT.
@@ -1150,7 +1178,7 @@ Each step here is checked with `terraform plan -var recommendations_platform=far
   *Check:* `terraform plan`. *File:* `alb.tf`. *New:* target groups, health checks.
 
 - [ ] **17b. The load balancer, and its listener in the module.** In `terraform/recommendations.tf`, with the switch's `count`: an internet-facing ALB in the two public subnets with step 12's security group, and the output `recommendations_url` (`http://` plus its DNS name, empty while the switch is `none`). In the module: a listener on port 80 forwarding to step 17a's target group.
-  **Why:** the one stable address, shared by both platforms; the listener belongs to whichever module is on, so the switch decides where `:80` leads. No HTTPS yet: it needs a domain name and a certificate (see "After the course").
+  **Why:** the one stable address, shared by both platforms; the listener belongs to whichever module is on, so the switch decides where `:80` leads. No HTTPS yet: it needs a domain name and a certificate (see "After the course"). **The switch only changes from `none`.** To go from Fargate to EC2, apply `none` (or destroy) first. Straight across, the new listener is added while the old one is still draining, and AWS refuses a second listener on port 80 (`DuplicateListener`). Running apply again fixes it.
   *Check:* `terraform plan`. *Files:* `alb.tf`, and `terraform/recommendations.tf`, `terraform/outputs.tf`. *New:* the ALB, listeners.
 
 - [ ] **18a. The service.** On the cluster, with the task definition, `desired_count = 2`, Fargate, in the private subnets, with the tasks' security group, and no public IP.
@@ -1181,7 +1209,7 @@ Each step here is checked with `terraform plan -var recommendations_platform=far
 
 ##### Part G — The apply button does it all
 
-- [ ] **22a. The switch on the apply button.** A second `workflow_dispatch` input, `recommendations_platform`, a choice of `none`, `fargate` and `ec2` (`ec2` only works from lesson 11), default `none`. The plan and apply jobs pass it with `-var`, plus `-var recommendations_image_tag=${{ github.sha }}`. On a push there's no input, so the plan job plans `fargate`, the platform being built. The destroy job passes nothing: `terraform destroy` removes everything in the state, whatever the switch says.
+- [ ] **22a. The switch on the apply button.** A second `workflow_dispatch` input, `recommendations_platform`, a choice of `none`, `fargate` and `ec2` (`ec2` only works from lesson 11), default `none`. The input's `description` says "change platform only from none", so the rule shows on the button itself. The plan and apply jobs pass it with `-var`, plus `-var recommendations_image_tag=${{ github.sha }}`. On a push there's no input, so the plan job plans `fargate`, the platform being built. The destroy job passes nothing: `terraform destroy` removes everything in the state, whatever the switch says.
   **Why:** the button picks the platform as I pick it locally with `-var`. The plan never pulls the image, so the tag only has to look right.
   *Check:* a push: the plan job is green and shows the Fargate pieces. *File:* the workflow. *New:* a `choice` input feeding Terraform.
 
@@ -1266,9 +1294,9 @@ Where I go a different way from the course, on purpose:
 
 ##### Before starting (I write and apply this myself)
 
-- [ ] **0. Permissions for the CI apply role.** In `00-setup/github-oidc/terraform/iam-apply.tf`: add `"autoscaling:*"` to `ManageTutorialResources`; add the instance profile actions (`iam:CreateInstanceProfile`, `DeleteInstanceProfile`, `GetInstanceProfile`, `AddRoleToInstanceProfile`, `RemoveRoleFromInstanceProfile`, `TagInstanceProfile`) to `ManageTutorialIAM`, with `instance-profile/aws-hands-on-*` next to the role and policy names; add `AWSServiceRoleForAutoScaling` to the service-linked role statement.
-  **Why:** the apply job will create the launch template, the Auto Scaling group and the instance profile, and the first Auto Scaling group in an account makes AWS create a role for itself.
-  *Check:* `terraform plan` in `00-setup/github-oidc` shows only the apply role's policy changing; then I apply it. *Seen in lessons 6 and 10.*
+- [ ] **0. Permissions for the CI apply role: done in lesson 10's step 0.** It added `"autoscaling:*"`, the instance profile actions with `instance-profile/aws-hands-on-*`, and Auto Scaling's own role (`AWSServiceRoleForAutoScaling`). Nothing to change or apply.
+  *Recap:* the apply job will create the launch template, the Auto Scaling group and the instance profile, and the first Auto Scaling group in an account makes AWS create a role for itself.
+  *Check:* none; ticked with lesson 10's step 0. *Seen in lessons 6 and 10.*
 
 ##### Part A — The program as a plain Linux service, on my machine (free)
 
@@ -1338,7 +1366,7 @@ Each step from here is checked with `terraform plan -var recommendations_platfor
   *Check:* `terraform plan`. *File:* `alb.tf`. *Seen in lesson 10.*
 
 - [ ] **13. The `:80` listener, in this module.** A listener on port 80 forwarding to step 12's target group, as lesson 10's module has.
-  **Why:** the switch decides which module owns the `:80` door, so `recommendations_url` and lesson 10's end-to-end tests stay the same, whichever platform is on.
+  **Why:** the switch decides which module owns the `:80` door, so `recommendations_url` and lesson 10's end-to-end tests stay the same, whichever platform is on. *Recap:* the switch only changes from `none` (lesson 10, step 17b), so apply `none` or destroy before `ec2`.
   *Check:* `terraform plan`. *File:* `alb.tf`. *Seen in lesson 10.*
 
 - [ ] **14. Two instances, replaced when the program stops answering.** Minimum 2, desired 2, maximum 4, attached to the target group, `health_check_type = "ELB"`, and a grace period for the user data to finish.
