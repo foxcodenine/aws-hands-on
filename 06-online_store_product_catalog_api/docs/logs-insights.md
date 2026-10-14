@@ -98,6 +98,7 @@ Two `filter` lines one after the other mean "and"; I use that to keep each line 
 | `result`, `ms` | `cache read`: `hit` or `miss`, and milliseconds to the answer (11a) |
 | `keys` | `cache delete failed`: the keys that couldn't be deleted |
 | `endpoint` | `cache unreachable at startup`: the cache address it tried |
+| `path` | `settings unreadable, keeping the last ones`: the settings' path in Parameter Store (`CONFIG_PATH`) (lesson 7) |
 | `size` | `photo saved`: the photo's size in bytes |
 
 ## Queries I've used
@@ -156,6 +157,15 @@ Not run yet. When I use one, I check it works and move it up into "Queries I've 
 | stats count(*) as reads by key
 | sort reads desc
 | limit 10
+```
+
+**Settings that couldn't be read** (lesson 7, step 2). Expect no rows; any row means a Lambda couldn't reach Parameter Store and kept its last settings:
+
+```
+| fields @timestamp, @log, path, err
+| filter msg = "settings unreadable, keeping the last ones"
+| sort @timestamp desc
+| limit 50
 ```
 
 **Every error, newest first:**
