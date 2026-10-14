@@ -97,6 +97,13 @@ func productKey(id string) string {
 // This pattern is called "cache-aside": the code checks the cache itself, and
 // fills it after a miss.
 func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (models.Product, bool, error) {
+	// Ask the Keeper. Cache off: straight to DynamoDB, no copy read or kept.
+	current := r.settings.Get(ctx, time.Now())
+
+	if !current.CacheOn {
+		return r.store.GetProduct(ctx, id)
+	}
+
 	start := time.Now()
 
 	// Step 1: look in the cache. If a copy is there (a hit), answer with it.
@@ -215,6 +222,13 @@ func categoryKey(category string) string {
 
 // GetAllProducts is GetProduct's cache-aside, for the full list.
 func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.Product, error) {
+	// Ask the Keeper. Cache off: straight to DynamoDB, no copy read or kept.
+	current := r.settings.Get(ctx, time.Now())
+
+	if !current.CacheOn {
+		return r.store.GetAllProducts(ctx)
+	}
+
 	start := time.Now()
 
 	// Step 1: look in the cache. If a copy is there (a hit), answer with it.
@@ -245,6 +259,13 @@ func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.
 
 // GetProductsByCategory is the same, for one category's list.
 func (r *CachedProductRepository) GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error) {
+	// Ask the Keeper. Cache off: straight to DynamoDB, no copy read or kept.
+	current := r.settings.Get(ctx, time.Now())
+
+	if !current.CacheOn {
+		return r.store.GetProductsByCategory(ctx, category)
+	}
+
 	start := time.Now()
 
 	// Step 1: look in the cache. If a copy is there (a hit), answer with it.

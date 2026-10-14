@@ -324,3 +324,30 @@ func TestCachedSetImageForgetsTheOldCopy(t *testing.T) {
 		t.Errorf("ImageKey = %q, want the new photo - the old copy wasn't forgotten", again.ImageKey)
 	}
 }
+
+// ---------------------------------------------------------------------
+
+// Checks that with the cache switched off, a read gets the product from the
+// catalog and keeps no copy in the cache.
+func TestCachedGetProductWithTheCacheOff(t *testing.T) {
+	// Arrange: the settings say the cache is off.
+	store := NewMemoryProductRepository()
+	c := cache.NewMemoryCache()
+	off := settings.Always(settings.Settings{CacheOn: false})
+	repo := NewCachedProductRepository(store, c, off)
+	ctx := context.Background()
+
+	// Act
+	product, found, err := repo.GetProduct(ctx, "prod_001")
+
+	// Assert: the product, and nothing in the cache.
+	if err != nil || !found || product.ID != "prod_001" {
+		t.Fatalf("GetProduct: found = %v, id %q, err = %v; want prod_001", found, product.ID, err)
+	}
+
+	_, cached, _ := c.Get(ctx, "product:prod_001")
+
+	if cached {
+		t.Error("prod_001 is in the cache, want no copy kept with the cache off")
+	}
+}

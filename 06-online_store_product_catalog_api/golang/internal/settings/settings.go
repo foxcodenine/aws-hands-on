@@ -1,8 +1,7 @@
-// Package settings reads the values someone may change while the API is
-// running - the cache on or off, and how long a product stays cached - from
-// AWS Parameter Store. Unlike environment variables, they change without a
-// deploy.
-//
+// Package settings gets two settings from AWS Parameter Store: is the cache
+// on, and how long a product stays in the cache. How it works, with a
+// picture: docs/notes/07-1-configuration.md.
+
 // Three files, one job each, in the order a request goes through them:
 //
 //	keeper.go           WHEN to ask: at most every 5 minutes, 1 second at most,
@@ -13,6 +12,7 @@
 //
 // So a Lambda calls Keeper.Get, which calls Read, which calls
 // ParameterStore.Get.
+
 package settings
 
 import (
