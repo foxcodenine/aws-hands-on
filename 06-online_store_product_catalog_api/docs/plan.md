@@ -700,7 +700,7 @@ The course's *Advanced Lambda Patterns for Optimization and Resilience*. The cou
 
 **Before starting:**
 
-- [ ] **0. The same code gives the same binary.** In `golang/build.sh`:
+- [x] **0. The same code gives the same binary.** In `golang/build.sh`:
   - `-buildvcs=false` and `-trimpath` on `go build`, so Go stops writing the commit id and the folder path into each binary;
   - every build uses the Go version in `go.mod` (1.26.5 today): `GOTOOLCHAIN` set from `go list -m -f '{{.GoVersion}}'`, so my laptop (1.27) and CI build with the same compiler. The first build on my laptop downloads that version once;
   - each binary's hash printed after it's built, so my build and CI's can be compared.

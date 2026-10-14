@@ -38,3 +38,9 @@ go mod tidy
 # It only adds itself and golang.org/x/sys; nothing already here changed.
 go get github.com/valkey-io/valkey-go@v1.0.78
 go mod tidy
+
+# Install the Parameter Store SDK (Systems Manager, "ssm"), for the settings
+# that change without a deploy (lesson 7, module 1). v1.73.0 is the release
+# built against the core SDK already here (v1.43.0), as with S3.
+go get github.com/aws/aws-sdk-go-v2/service/ssm@v1.73.0
+go mod tidy
