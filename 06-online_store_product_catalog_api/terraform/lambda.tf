@@ -46,9 +46,10 @@ resource "aws_lambda_function" "functions" {
   # e.g. aws-hands-on-06-dev-get_product
   function_name = "${local.name}-${each.key}"
 
-  # The role from iam.tf - what the function is allowed to do while running.
-  # lookup finds this function's role in local.roles, or gives the read role
-  # when it isn't listed.
+  # Which role (from iam.tf) this function runs as: what it's allowed to do while running.
+  #
+  # lookup(list, name, fallback): find the name in the list; if it isn't there,
+  # use the fallback.
   role = lookup(local.roles, each.key, aws_iam_role.lambda.arn)
 
   # Lambda's default is 3 seconds; the SDK's retries need more room. Stays under
