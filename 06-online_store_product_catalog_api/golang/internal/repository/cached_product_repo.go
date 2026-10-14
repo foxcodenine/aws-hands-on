@@ -71,10 +71,6 @@ func NewCachedProductRepository(store Store, c cache.Cache, s *settings.Keeper) 
 
 // ---------------------------------------------------------------------
 
-// productTTL is how long a copy of one product is kept: an hour, as in the
-// course.
-const productTTL = time.Hour
-
 // productKey is a small helper that gives the name a product is saved under in
 // the cache. The cache works like a big map: every copy is stored under a
 // name, its "key". For prod_001 the key is "product:prod_001".
@@ -129,9 +125,10 @@ func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (mo
 		return models.Product{}, false, nil
 	}
 
-	// Step 3: save a copy in the cache for next time, then answer. If saving
-	// fails, the answer is still right, so the request doesn't fail.
-	r.keepCopy(ctx, productKey(id), product, productTTL)
+	// Step 3: save a copy in the cache for next time, for as long as the
+	// settings say (an hour by default), then answer. If saving fails, the
+	// answer is still right, so the request doesn't fail.
+	r.keepCopy(ctx, productKey(id), product, current.ProductTTL)
 
 	return product, true, nil
 }

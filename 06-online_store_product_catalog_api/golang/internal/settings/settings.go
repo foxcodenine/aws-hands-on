@@ -1,6 +1,15 @@
-// Package settings gets two settings from AWS Parameter Store: is the cache
-// on, and how long a product stays in the cache. How it works, with a
-// picture: docs/notes/07-1-configuration.md.
+// The settings package does three things:
+
+// 1. Read the two values from Parameter Store, in one call.
+// 2. Check them: Parameter Store holds only text,
+//    so "false" becomes false and "600" becomes 10 minutes.
+//    A missing or bad value gets its default (cache on, 1 hour).
+// 3. Hold them for 5 minutes, so Parameter Store isn't asked on every request.
+
+// Plus one safety rule: if Parameter Store doesn't answer within 1 second,
+// it keeps the copy it already has. Reading the settings must never break or slow down a request.
+
+// How it works, with a picture: docs/notes/07-1-configuration.md.
 
 // Three files, one job each, in the order a request goes through them:
 //
@@ -10,8 +19,7 @@
 //	                    text turned into Settings, defaults and limits
 //	parameter_store.go  TALKING to Parameter Store: names in, raw text out
 //
-// So a Lambda calls Keeper.Get, which calls Read, which calls
-// ParameterStore.Get.
+// So a Lambda calls Keeper.Get, which calls Read, which calls ParameterStore.Get.
 
 package settings
 

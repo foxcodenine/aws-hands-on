@@ -48,6 +48,28 @@ func (c brokenCache) Delete(ctx context.Context, keys ...string) error {
 }
 
 // ---------------------------------------------------------------------
+
+// ttlCache writes down the TTL it was last given, so a test can check how long
+// the wrapper asked for a copy to be kept. Get always misses.
+type ttlCache struct {
+	TTL time.Duration
+}
+
+func (c *ttlCache) Get(ctx context.Context, key string) (string, bool, error) {
+	return "", false, nil
+}
+
+func (c *ttlCache) Set(ctx context.Context, key, value string, ttl time.Duration) error {
+	c.TTL = ttl
+
+	return nil
+}
+
+func (c *ttlCache) Delete(ctx context.Context, keys ...string) error {
+	return nil
+}
+
+// ---------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------
 
@@ -349,5 +371,70 @@ func TestCachedGetProductWithTheCacheOff(t *testing.T) {
 
 	if cached {
 		t.Error("prod_001 is in the cache, want no copy kept with the cache off")
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// Checks that a product's copy is kept for as long as the settings say, not a
+// fixed hour.
+func TestCachedGetProductKeepsTheCopyForTheSettingsTTL(t *testing.T) {
+	// Arrange: the settings say 2 minutes, and the cache writes down the TTL.
+	c := &ttlCache{}
+	twoMinutes := settings.Always(settings.Settings{CacheOn: true, ProductTTL: 2 * time.Minute})
+	repo := NewCachedProductRepository(NewMemoryProductRepository(), c, twoMinutes)
+
+	// Act: a miss, so the wrapper saves a copy.
+	_, _, err := repo.GetProduct(context.Background(), "prod_001")
+
+	// Assert
+	if err != nil {
+		t.Fatalf("GetProduct: %v", err)
+	}
+
+	if c.TTL != 2*time.Minute {
+		t.Errorf("TTL = %v, want 2m0s from the settings", c.TTL)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// Checks that a write still deletes the old copy while the cache is off.
+// Otherwise, switching the cache back on would show the old version.
+func TestCachedUpdateProductWithTheCacheOffStillDeletesTheOldCopy(t *testing.T) {
+	// Arrange: an old copy of prod_001 in the cache, saved while the cache was
+	// on, and the settings now say off.
+	store := NewMemoryProductRepository()
+	c := cache.NewMemoryCache()
+	off := settings.Always(settings.Settings{CacheOn: false})
+	repo := NewCachedProductRepository(store, c, off)
+	ctx := context.Background()
+
+	err := c.Set(ctx, "product:prod_001", "an old copy", time.Hour)
+
+	if err != nil {
+		t.Fatalf("save the old copy: %v", err)
+	}
+
+	product, _, err := store.GetProduct(ctx, "prod_001")
+
+	if err != nil {
+		t.Fatalf("read prod_001: %v", err)
+	}
+
+	// Act: change the product through the wrapper.
+	product.Title = "Changed while the cache was off"
+
+	_, err = repo.UpdateProduct(ctx, product)
+
+	if err != nil {
+		t.Fatalf("UpdateProduct: %v", err)
+	}
+
+	// Assert: the old copy is gone.
+	_, cached, _ := c.Get(ctx, "product:prod_001")
+
+	if cached {
+		t.Error("the old copy of prod_001 is still in the cache, want it deleted")
 	}
 }
