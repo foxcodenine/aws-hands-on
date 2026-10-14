@@ -13,13 +13,21 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
+# The Go version in go.mod, on my laptop and in CI alike, so both build the
+# same binaries. The first time, Go downloads that version.
+GOTOOLCHAIN="go$(go list -m -f '{{.GoVersion}}')"
+export GOTOOLCHAIN
+
 rm -rf build
 
 for dir in cmd/*/; do
 	name=$(basename "$dir")
 
+	# -buildvcs=false: no commit id in the binary. -trimpath: no folder paths.
+	# Without them, every commit changes every binary, and every Lambda redeploys.
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
-		go build -o "build/$name/bootstrap" "./$dir"
+		go build -buildvcs=false -trimpath -o "build/$name/bootstrap" "./$dir"
 
-	echo "built build/$name/bootstrap"
+	# The start of its hash, to compare my build with CI's.
+	echo "built build/$name/bootstrap $(sha256sum "build/$name/bootstrap" | cut -c1-12)"
 done
