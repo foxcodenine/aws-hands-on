@@ -46,9 +46,13 @@ func run() error {
 	// The cache's address. Not checked: empty just means no cache.
 	cacheEndpoint := os.Getenv("CACHE_ENDPOINT")
 
+	// Where the cache's settings live in Parameter Store. Not checked: empty
+	// just means the defaults.
+	configPath := os.Getenv("CONFIG_PATH")
+
 	// Step 3: the products, to find the photo's key (with the cache in front
 	// when CACHE_ENDPOINT is set).
-	repo, err := repository.NewStore(context.Background(), tableName, cacheEndpoint)
+	repo, err := repository.NewStore(context.Background(), tableName, cacheEndpoint, configPath)
 
 	if err != nil {
 		return err

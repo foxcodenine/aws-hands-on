@@ -1,26 +1,16 @@
-// The settings package does three things:
-
-// 1. Read the two values from Parameter Store, in one call.
-// 2. Check them: Parameter Store holds only text,
-//    so "false" becomes false and "600" becomes 10 minutes.
-//    A missing or bad value gets its default (cache on, 1 hour).
-// 3. Hold them for 5 minutes, so Parameter Store isn't asked on every request.
-
-// Plus one safety rule: if Parameter Store doesn't answer within 1 second,
-// it keeps the copy it already has. Reading the settings must never break or slow down a request.
-
+// The settings package does three things, one file each:
+//
+//  1. parameter_store.go: read the two settings from Parameter Store, in one
+//     call: is the cache on, and how long to keep a product in it.
+//  2. settings.go: check them. Parameter Store holds only text, so "false"
+//     becomes false and "600" becomes 10 minutes. A missing or bad value gets
+//     its default (cache on, 1 hour).
+//  3. keeper.go: remember them for 5 minutes, so Parameter Store isn't asked
+//     on every request. If Parameter Store doesn't answer within 1 second,
+//     carry on with the settings from last time: reading the settings must
+//     never break or slow down a request.
+//
 // How it works, with a picture: docs/notes/07-1-configuration.md.
-
-// Three files, one job each, in the order a request goes through them:
-//
-//	keeper.go           WHEN to ask: at most every 5 minutes, 1 second at most,
-//	                    and the last good settings kept if a read fails
-//	settings.go         WHAT to ask, and making sense of the answer: the names,
-//	                    text turned into Settings, defaults and limits
-//	parameter_store.go  TALKING to Parameter Store: names in, raw text out
-//
-// So a Lambda calls Keeper.Get, which calls Read, which calls ParameterStore.Get.
-
 package settings
 
 import (

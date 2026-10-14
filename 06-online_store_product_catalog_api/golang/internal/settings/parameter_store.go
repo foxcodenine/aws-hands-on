@@ -1,11 +1,5 @@
-// parameter_store.go holds the call to Parameter Store itself: send the
-// settings' names, get their values back as text.
-//
-// In this file:
-//   - NewClient: makes the AWS client for Parameter Store
-//   - ParameterStore: the real Reader, used by the Lambdas (the tests use a
-//     pretend one instead)
-//   - Get: one call to Parameter Store, for several settings at once
+// parameter_store.go holds the code that talks to AWS Parameter Store: it
+// sends the two settings' names and gets their values back, as text.
 
 package settings
 

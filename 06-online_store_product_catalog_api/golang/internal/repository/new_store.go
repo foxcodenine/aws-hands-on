@@ -8,22 +8,16 @@ import (
 	"log/slog"
 )
 
-// NewStore builds the products store a Lambda uses: the DynamoDB repository,
-// with the cache in front of it when there is one. Every Lambda that reads or
-// writes products calls it once, when it starts.
+// NewStore runs once, when a Lambda starts. It gives back what the Lambda
+// uses to read and save products:
 //
-//   - cacheEndpoint empty (no CACHE_ENDPOINT on the Lambda): just the DynamoDB
-//     repository, exactly as before the cache existed.
-//   - cacheEndpoint set: connect to Valkey, and put CachedProductRepository in
-//     front of DynamoDB. TLS is always on here, because in AWS the cache is
-//     ElastiCache, which only accepts encrypted connections.
-//
-// If the cache can't be reached when the Lambda starts, it logs a WARN and
-// carries on without it: the cache must never be what stops the API from
-// working.
-func NewStore(ctx context.Context, tableName, cacheEndpoint string) (Store, error) {
+//   - no CACHE_ENDPOINT:           DynamoDB only
+//   - CACHE_ENDPOINT set:          the cache first, then DynamoDB
+//   - CACHE_ENDPOINT set, but the
+//     cache can't be reached:      DynamoDB only, and a WARN in the logs
+func NewStore(ctx context.Context, tableName, cacheEndpoint, configPath string) (Store, error) {
 
-	// Step 1: the DynamoDB repository, which every Lambda needs.
+	// Step 1: connect to DynamoDB.
 	client, err := db.NewClient(ctx)
 
 	if err != nil {
@@ -32,12 +26,13 @@ func NewStore(ctx context.Context, tableName, cacheEndpoint string) (Store, erro
 
 	store := NewProductRepository(client, tableName)
 
-	// Step 2: no cache configured - use DynamoDB directly.
+	// Step 2: no cache? Give back DynamoDB only.
 	if cacheEndpoint == "" {
 		return store, nil
 	}
 
-	// Step 3: connect to the cache. If that fails, carry on without it.
+	// Step 3: connect to the cache. true = encrypted, which ElastiCache needs.
+	// Can't connect? Give back DynamoDB only.
 	valkey, err := cache.NewValkeyCache(cacheEndpoint, true)
 
 	if err != nil {
@@ -46,8 +41,20 @@ func NewStore(ctx context.Context, tableName, cacheEndpoint string) (Store, erro
 		return store, nil
 	}
 
-	// Step 4: the cache in front of DynamoDB. For now the settings are fixed
-	// at the defaults (cache on, products kept an hour); they aren't read
-	// from Parameter Store yet.
-	return NewCachedProductRepository(store, valkey, settings.Always(settings.Defaults)), nil
+	// Step 4: the settings. With a path, a Keeper that asks Parameter Store;
+	// without one, the defaults.
+	keeper := settings.Always(settings.Defaults)
+
+	if configPath != "" {
+		ssmClient, err := settings.NewClient(ctx)
+
+		if err != nil {
+			return nil, err
+		}
+
+		keeper = settings.NewKeeper(settings.ParameterStore{Client: ssmClient}, configPath)
+	}
+
+	// Step 5: the cache in front of DynamoDB.
+	return NewCachedProductRepository(store, valkey, keeper), nil
 }

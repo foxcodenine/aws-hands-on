@@ -94,9 +94,9 @@ func productKey(id string) string {
 // fills it after a miss.
 func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (models.Product, bool, error) {
 	// Ask the Keeper. Cache off: straight to DynamoDB, no copy read or kept.
-	current := r.settings.Get(ctx, time.Now())
+	currentSettings := r.settings.Get(ctx, time.Now())
 
-	if !current.CacheOn {
+	if !currentSettings.CacheOn {
 		return r.store.GetProduct(ctx, id)
 	}
 
@@ -128,7 +128,7 @@ func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (mo
 	// Step 3: save a copy in the cache for next time, for as long as the
 	// settings say (an hour by default), then answer. If saving fails, the
 	// answer is still right, so the request doesn't fail.
-	r.keepCopy(ctx, productKey(id), product, current.ProductTTL)
+	r.keepCopy(ctx, productKey(id), product, currentSettings.ProductTTL)
 
 	return product, true, nil
 }
@@ -220,9 +220,9 @@ func categoryKey(category string) string {
 // GetAllProducts is GetProduct's cache-aside, for the full list.
 func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.Product, error) {
 	// Ask the Keeper. Cache off: straight to DynamoDB, no copy read or kept.
-	current := r.settings.Get(ctx, time.Now())
+	currentSettings := r.settings.Get(ctx, time.Now())
 
-	if !current.CacheOn {
+	if !currentSettings.CacheOn {
 		return r.store.GetAllProducts(ctx)
 	}
 
@@ -257,9 +257,9 @@ func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.
 // GetProductsByCategory is the same, for one category's list.
 func (r *CachedProductRepository) GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error) {
 	// Ask the Keeper. Cache off: straight to DynamoDB, no copy read or kept.
-	current := r.settings.Get(ctx, time.Now())
+	currentSettings := r.settings.Get(ctx, time.Now())
 
-	if !current.CacheOn {
+	if !currentSettings.CacheOn {
 		return r.store.GetProductsByCategory(ctx, category)
 	}
 
