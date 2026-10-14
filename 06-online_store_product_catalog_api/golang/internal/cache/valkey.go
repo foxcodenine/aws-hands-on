@@ -17,7 +17,7 @@ var _ Cache = (*ValkeyCache)(nil)
 // A healthy cache answers in about a millisecond. These limits are only for a
 // cache that has gone silent: without them, one command could hold a request
 // until Lambda's 10 seconds run out. With them, the command fails fast, and the
-// cached repository asks DynamoDB instead (step 2c).
+// cached repository asks DynamoDB instead.
 const (
 	connectTimeout = time.Second            // to connect, when a Lambda starts
 	commandTimeout = 500 * time.Millisecond // for each command after that

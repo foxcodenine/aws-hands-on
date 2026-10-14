@@ -2,6 +2,17 @@
 // running - the cache on or off, and how long a product stays cached - from
 // AWS Parameter Store. Unlike environment variables, they change without a
 // deploy.
+//
+// Three files, one job each, in the order a request goes through them:
+//
+//	keeper.go           WHEN to ask: at most every 5 minutes, 1 second at most,
+//	                    and the last good settings kept if a read fails
+//	settings.go         WHAT to ask, and making sense of the answer: the names,
+//	                    text turned into Settings, defaults and limits
+//	parameter_store.go  TALKING to Parameter Store: names in, raw text out
+//
+// So a Lambda calls Keeper.Get, which calls Read, which calls
+// ParameterStore.Get.
 package settings
 
 import (

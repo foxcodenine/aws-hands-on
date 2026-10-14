@@ -1,6 +1,6 @@
 # A private network for the cache: ElastiCache only lives inside a VPC, and the
-# Lambdas move in next to it in step 10b. What each piece is and why:
-# docs/notes/06-2-vpc.md.
+# Lambdas move in next to it (vpc_config in lambda.tf). What each piece is and
+# why: docs/notes/06-2-vpc.md.
 
 # --- VPC ------------------------------------------------------------------------------------------
 
@@ -46,8 +46,8 @@ resource "aws_subnet" "private" {
 
 # --- DynamoDB endpoint ----------------------------------------------------------------------------
 
-# The Lambdas' way to DynamoDB once they're inside the VPC (step 10b). The
-# subnets are private, so without this they couldn't reach DynamoDB at all.
+# The Lambdas' way to DynamoDB from inside the VPC. The subnets are private, so
+# without this they couldn't reach DynamoDB at all.
 #
 # A gateway endpoint isn't a server or an address. It adds one route to the
 # route table - "DynamoDB's addresses go to this endpoint" - and AWS carries that
@@ -73,7 +73,7 @@ resource "aws_vpc_endpoint" "dynamodb" {
 # Terraform starts a security group with no rules at all, not even outbound, so
 # every rule is written out below - each one its own small resource.
 
-# The Lambdas that read or write products join this group in step 10b.
+# The Lambdas join this group through vpc_config in lambda.tf.
 resource "aws_security_group" "lambdas" {
   name        = "${local.name}-lambdas"
   description = "Lambdas that read or write products"
@@ -94,7 +94,7 @@ resource "aws_vpc_security_group_egress_rule" "lambdas_out" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# The cache joins this group in step 10a.
+# The cache joins this group in elasticache.tf.
 resource "aws_security_group" "cache" {
   name        = "${local.name}-cache"
   description = "The ElastiCache cache"

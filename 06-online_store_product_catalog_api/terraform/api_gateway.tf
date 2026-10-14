@@ -54,7 +54,8 @@ resource "aws_api_gateway_resource" "image_url" {
 
 # One entry per route, keyed by the route itself. Each says which path, which
 # verb, and which Lambda answers it. Keyed by route rather than by Lambda,
-# because one Lambda can answer several routes (options will, in step 11).
+# because one Lambda can answer several routes (options answers all four
+# OPTIONS routes).
 locals {
   routes = {
     "GET /products"          = { path = aws_api_gateway_resource.products.id, method = "GET", function = "query_products" }

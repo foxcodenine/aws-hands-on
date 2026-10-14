@@ -1,3 +1,16 @@
+// keeper.go holds the Keeper: the thing a Lambda asks for the settings.
+//
+// The Keeper keeps a copy of the settings in memory. Most of the time it just
+// gives that copy back. Every 5 minutes it asks Parameter Store again, to pick
+// up any change. If Parameter Store doesn't answer within 1 second, it keeps
+// the copy it has.
+//
+// In this file:
+//   - Keeper: the copy of the settings, and when it was last asked for
+//   - NewKeeper: makes a Keeper
+//   - Get: gives the settings, and asks Parameter Store again when the copy
+//     is more than 5 minutes old
+
 package settings
 
 import (

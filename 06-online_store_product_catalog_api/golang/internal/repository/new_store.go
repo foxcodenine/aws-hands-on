@@ -18,8 +18,8 @@ import (
 //     ElastiCache, which only accepts encrypted connections.
 //
 // If the cache can't be reached when the Lambda starts, it logs a WARN and
-// carries on without it - the same rule as step 2c: the cache must never be
-// what stops the API from working.
+// carries on without it: the cache must never be what stops the API from
+// working.
 func NewStore(ctx context.Context, tableName, cacheEndpoint string) (Store, error) {
 
 	// Step 1: the DynamoDB repository, which every Lambda needs.

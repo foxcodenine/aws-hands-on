@@ -20,7 +20,7 @@ resource "aws_elasticache_serverless_cache" "products" {
 
   # Ceilings, so nothing runaway can grow the bill. 06's cache holds a few
   # products, far below either one. Hitting one doesn't break the API: the
-  # Lambdas ask DynamoDB instead (step 2c).
+  # Lambdas ask DynamoDB instead.
   cache_usage_limits {
     # At most 1 GB of data. When full, the cache throws out the least recently
     # used keys that have a TTL - all of 06's keys have one.
