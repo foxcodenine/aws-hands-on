@@ -5,6 +5,7 @@ package repository
 import (
 	"06-online_store_product_catalog_api/internal/cache"
 	"06-online_store_product_catalog_api/internal/models"
+	"06-online_store_product_catalog_api/internal/settings"
 	"context"
 	"errors"
 	"testing"
@@ -16,13 +17,14 @@ import (
 // ---------------------------------------------------------------------
 
 // newCachedRepo puts the cached repository in front of the in-memory catalog
-// and an in-memory cache. It also returns the catalog and the cache
-// themselves, so a test can look behind the wrapper's back.
+// and an in-memory cache, with the default settings: the cache on, as in
+// lesson 6. It also returns the catalog and the cache themselves, so a test
+// can look behind the wrapper's back.
 func newCachedRepo() (*CachedProductRepository, *MemoryProductRepository, *cache.MemoryCache) {
 	store := NewMemoryProductRepository()
 	c := cache.NewMemoryCache()
 
-	return NewCachedProductRepository(store, c), store, c
+	return NewCachedProductRepository(store, c, settings.Always(settings.Defaults)), store, c
 }
 
 // ---------------------------------------------------------------------
@@ -112,7 +114,7 @@ func TestCachedGetProductDoesNotKeepAMissingProduct(t *testing.T) {
 // answers, straight from the real repository. The cache must never become the
 // one thing that takes the API down.
 func TestCachedGetProductStillAnswersWhenTheCacheIsDown(t *testing.T) {
-	repo := NewCachedProductRepository(NewMemoryProductRepository(), brokenCache{Err: errors.New("connection refused")})
+	repo := NewCachedProductRepository(NewMemoryProductRepository(), brokenCache{Err: errors.New("connection refused")}, settings.Always(settings.Defaults))
 
 	product, found, err := repo.GetProduct(context.Background(), "prod_001")
 
@@ -201,7 +203,7 @@ func TestCachedGetProductsByCategoryServesASecondReadFromTheCache(t *testing.T) 
 
 // Checks that the lists still answer when the cache is down.
 func TestCachedListsStillAnswerWhenTheCacheIsDown(t *testing.T) {
-	repo := NewCachedProductRepository(NewMemoryProductRepository(), brokenCache{Err: errors.New("connection refused")})
+	repo := NewCachedProductRepository(NewMemoryProductRepository(), brokenCache{Err: errors.New("connection refused")}, settings.Always(settings.Defaults))
 	ctx := context.Background()
 
 	all, err := repo.GetAllProducts(ctx)

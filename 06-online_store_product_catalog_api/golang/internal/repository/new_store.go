@@ -3,6 +3,7 @@ package repository
 import (
 	"06-online_store_product_catalog_api/internal/cache"
 	"06-online_store_product_catalog_api/internal/db"
+	"06-online_store_product_catalog_api/internal/settings"
 	"context"
 	"log/slog"
 )
@@ -45,6 +46,8 @@ func NewStore(ctx context.Context, tableName, cacheEndpoint string) (Store, erro
 		return store, nil
 	}
 
-	// Step 4: the cache in front of DynamoDB.
-	return NewCachedProductRepository(store, valkey), nil
+	// Step 4: the cache in front of DynamoDB. For now the settings are fixed
+	// at the defaults (cache on, products kept an hour); they aren't read
+	// from Parameter Store yet.
+	return NewCachedProductRepository(store, valkey, settings.Always(settings.Defaults)), nil
 }

@@ -8,6 +8,7 @@
 // In this file:
 //   - Keeper: the copy of the settings, and when it was last asked for
 //   - NewKeeper: makes a Keeper
+//   - Always: makes a Keeper that never asks Parameter Store (for the tests)
 //   - Get: gives the settings, and asks Parameter Store again when the copy
 //     is more than 5 minutes old
 
@@ -41,7 +42,7 @@ const readTimeout = time.Second
 // No lock: a Lambda copy handles one request at a time, so two requests never
 // use a Keeper at once.
 type Keeper struct {
-	reader  Reader    // Parameter Store, or the pretend one in the tests
+	reader  Reader    // Parameter Store, or the pretend one in the tests; none if made by Always
 	path    string    // CONFIG_PATH, e.g. /aws-hands-on/06/dev
 	current Settings  // what it remembers: Defaults until a read works
 	readAt  time.Time // when it last asked; never at first, so the first call asks
@@ -55,12 +56,28 @@ func NewKeeper(reader Reader, path string) *Keeper {
 
 // ---------------------------------------------------------------------
 
+// Always makes a Keeper that holds the settings you give it, and never asks
+// Parameter Store for new ones. The tests use it to pick the settings, e.g.
+// the cache off:
+//
+//	settings.Always(settings.Settings{CacheOn: false})
+func Always(s Settings) *Keeper {
+	return &Keeper{current: s}
+}
+
+// ---------------------------------------------------------------------
+
 // Get returns the settings. Most calls just return what it remembers; only
 // when that's more than 5 minutes old does it ask Parameter Store again.
 //
 // now is passed in, not read from the clock here, so a test can say "6
 // minutes later" without waiting 6 minutes. The Lambdas pass time.Now().
 func (k *Keeper) Get(ctx context.Context, now time.Time) Settings {
+	// A Keeper made by Always has nothing to ask.
+	if k.reader == nil {
+		return k.current
+	}
+
 	if now.Sub(k.readAt) < refreshAfter {
 		return k.current
 	}

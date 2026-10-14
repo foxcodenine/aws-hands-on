@@ -3,6 +3,7 @@ package repository
 import (
 	"06-online_store_product_catalog_api/internal/cache"
 	"06-online_store_product_catalog_api/internal/models"
+	"06-online_store_product_catalog_api/internal/settings"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -57,14 +58,15 @@ var _ Store = (*CachedProductRepository)(nil)
 // methods, so the handlers can use it without knowing it's there. The three
 // reads are cached; the three writes delete the copies they make out of date.
 type CachedProductRepository struct {
-	store Store       // the real repository: DynamoDB, or the in-memory one in tests
-	cache cache.Cache // where the copies are kept
+	store    Store            // the real repository: DynamoDB, or the in-memory one in tests
+	cache    cache.Cache      // where the copies are kept
+	settings *settings.Keeper // cache on or off, and how long to keep a product
 }
 
 // ---------------------------------------------------------------------
 
-func NewCachedProductRepository(store Store, c cache.Cache) *CachedProductRepository {
-	return &CachedProductRepository{store: store, cache: c}
+func NewCachedProductRepository(store Store, c cache.Cache, s *settings.Keeper) *CachedProductRepository {
+	return &CachedProductRepository{store: store, cache: c, settings: s}
 }
 
 // ---------------------------------------------------------------------
