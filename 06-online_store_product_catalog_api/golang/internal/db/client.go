@@ -8,15 +8,17 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 )
 
-// NewClient creates a DynamoDB client. Inside Lambda, the Region and the
-// credentials (from the function's role) come from the environment, so nothing
-// needs setting here.
+// NewClient creates a DynamoDB client using the AWS Region and credentials.
+// AWS gives Lambda temporary credentials, so no AWS keys go in the code.
 func NewClient(ctx context.Context) (*dynamodb.Client, error) {
+
+	// Step 1: load the AWS Region and credentials.
 	cfg, err := config.LoadDefaultConfig(ctx)
 
 	if err != nil {
 		return nil, fmt.Errorf("unable to load AWS config: %w", err)
 	}
 
+	// Step 2: create the DynamoDB client using those settings.
 	return dynamodb.NewFromConfig(cfg), nil
 }

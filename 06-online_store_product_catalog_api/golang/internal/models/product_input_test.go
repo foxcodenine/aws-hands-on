@@ -7,10 +7,8 @@ import (
 	"testing"
 )
 
-// Checks Validate against a table of products: two valid ones, three that each
-// break a single field (the course's own data), and the course's bad example,
-// which breaks four fields at once. Table-driven, the Go version of the
-// course's subTest - a failure names the exact case, not just "TestValidate".
+// TestValidate checks valid inputs, invalid fields and the validation limits.
+// Each named case checks the number of problems and which fields they belong to.
 func TestValidate(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -46,12 +44,41 @@ func TestValidate(t *testing.T) {
 			want: []string{"title:"},
 		},
 		{
+			name: "title at 200 characters",
+			input: ProductInput{
+				Title:       strings.Repeat("a", 200),
+				Category:    "Electronics",
+				Description: "Valid description",
+				Price:       99.99,
+			},
+		},
+		{
+			name: "title at 201 characters",
+			input: ProductInput{
+				Title:       strings.Repeat("a", 201),
+				Category:    "Electronics",
+				Description: "Valid description",
+				Price:       99.99,
+			},
+			want: []string{"title:"},
+		},
+		{
 			name: "negative price",
 			input: ProductInput{
 				Title:       "Valid Product",
 				Category:    "Electronics",
 				Description: "Valid description",
 				Price:       -50,
+			},
+			want: []string{"price:"},
+		},
+		{
+			name: "zero price",
+			input: ProductInput{
+				Title:       "Valid Product",
+				Category:    "Electronics",
+				Description: "Valid description",
+				Price:       0,
 			},
 			want: []string{"price:"},
 		},
@@ -64,6 +91,25 @@ func TestValidate(t *testing.T) {
 				Price:       199.99,
 			},
 			want: []string{"category:"},
+		},
+		{
+			name: "description at 1000 characters",
+			input: ProductInput{
+				Title:       "Valid Product",
+				Category:    "Electronics",
+				Description: strings.Repeat("a", 1000),
+				Price:       99.99,
+			},
+		},
+		{
+			name: "description at 1001 characters",
+			input: ProductInput{
+				Title:       "Valid Product",
+				Category:    "Electronics",
+				Description: strings.Repeat("a", 1001),
+				Price:       99.99,
+			},
+			want: []string{"description:"},
 		},
 		{
 			// The course's bad example: an empty title, an unknown category, a
