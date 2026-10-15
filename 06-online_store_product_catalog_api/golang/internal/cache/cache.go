@@ -1,5 +1,4 @@
-// Package cache keeps short-lived copies of things that are read often, so
-// most reads never have to reach DynamoDB.
+// Package cache keeps temporary copies of product data to reduce DynamoDB reads.
 package cache
 
 import (
@@ -7,22 +6,20 @@ import (
 	"time"
 )
 
-// Cache is what the cached repository needs from a cache. Two kinds will fit
-// it: an in-memory one for the unit tests, and a Valkey one for the Lambdas -
-// the same trick as ProductStore, which lets the tests use the in-memory
-// catalog instead of DynamoDB.
-//
-// Values are strings: a product is stored as its JSON text.
+// Cache lists the methods a cache must have.
+// MemoryCache (unit tests) and ValkeyCache (Lambda) both provide these methods.
+// Values are strings, such as a product encoded as JSON.
 type Cache interface {
-	// Get looks a key up. found is false on a miss: the key isn't there, or
-	// its time ran out. err is only for "the cache itself failed".
+	// Get returns the value for key.
+	// found is false when the key is missing or has expired.
+	// err is set when reading from the cache fails.
 	Get(ctx context.Context, key string) (value string, found bool, err error)
 
-	// Set stores a value for ttl ("time to live"). After that, the cache
-	// forgets it by itself, so a copy can never stay out of date for longer.
+	// Set stores value under key for ttl (time to live).
+	// After that time, the value counts as missing.
 	Set(ctx context.Context, key, value string, ttl time.Duration) error
 
-	// Delete removes one or more keys, so the next read fetches the fresh
-	// version. keys ...string means "any number of keys".
+	// Delete removes the given keys. Missing keys are ignored.
+	// keys ...string accepts zero or more keys.
 	Delete(ctx context.Context, keys ...string) error
 }

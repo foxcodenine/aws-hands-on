@@ -5,13 +5,13 @@ import (
 	"time"
 )
 
-// This line only checks, when the code compiles, that *MemoryCache has every
-// method Cache needs. If one were missing, go build would fail right here.
+// Check at build time that *MemoryCache has all methods required by Cache.
+// The build fails if a method is missing.
 var _ Cache = (*MemoryCache)(nil)
 
 // ---------------------------------------------------------------------
 
-// entry is one stored value, and the moment it stops counting.
+// entry holds a cached value and the time it expires.
 type entry struct {
 	value     string
 	expiresAt time.Time
@@ -19,45 +19,50 @@ type entry struct {
 
 // ---------------------------------------------------------------------
 
-// MemoryCache is a cache in a plain Go map, for the unit tests - the cache's
-// counterpart of MemoryProductRepository. It behaves like a real cache: an
-// expired value is a miss. Its methods never fail; they return an error only
-// to fit the Cache interface.
+// MemoryCache stores cached values in a Go map for unit tests.
+// Expired values count as missing.
+// Its methods return nil for the error result required by Cache.
 type MemoryCache struct {
 	entries map[string]entry
 }
 
 // ---------------------------------------------------------------------
 
+// NewMemoryCache creates an empty cache ready to use in unit tests.
 func NewMemoryCache() *MemoryCache {
 	return &MemoryCache{entries: map[string]entry{}}
 }
 
 // ---------------------------------------------------------------------
 
-// Get returns the value for key, or found = false when it isn't there or its
-// time ran out.
+// Get returns the cached value for key.
+// found is false when the key is missing or its value has expired.
 func (c *MemoryCache) Get(ctx context.Context, key string) (string, bool, error) {
-	e, ok := c.entries[key]
+
+	// Step 1: look up the key. Return found = false if it is missing.
+	cachedEntry, ok := c.entries[key]
 
 	if !ok {
 		return "", false, nil
 	}
 
-	// An expired value counts as a miss, the same as in a real cache.
-	if time.Now().After(e.expiresAt) {
+	// Step 2: remove an expired value and return found = false.
+	if time.Now().After(cachedEntry.expiresAt) {
 		delete(c.entries, key)
 
 		return "", false, nil
 	}
 
-	return e.value, true, nil
+	// Step 3: return the value with found = true.
+	return cachedEntry.value, true, nil
 }
 
 // ---------------------------------------------------------------------
 
-// Set stores value under key, until ttl has passed.
+// Set stores value under key for ttl (time to live).
 func (c *MemoryCache) Set(ctx context.Context, key, value string, ttl time.Duration) error {
+
+	// Store the value with an expiry time of now plus ttl.
 	c.entries[key] = entry{value: value, expiresAt: time.Now().Add(ttl)}
 
 	return nil
@@ -65,8 +70,10 @@ func (c *MemoryCache) Set(ctx context.Context, key, value string, ttl time.Durat
 
 // ---------------------------------------------------------------------
 
-// Delete removes the keys. A key that isn't there is fine.
+// Delete removes the given keys from the cache. Missing keys are ignored.
 func (c *MemoryCache) Delete(ctx context.Context, keys ...string) error {
+
+	// Remove each key from the map.
 	for _, key := range keys {
 		delete(c.entries, key)
 	}

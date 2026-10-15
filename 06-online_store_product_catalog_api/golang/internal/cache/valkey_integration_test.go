@@ -87,7 +87,7 @@ func TestValkeyGetMissingKeyIsAMiss(t *testing.T) {
 
 // ---------------------------------------------------------------------
 
-// Checks that Valkey deletes a key by itself when its TTL runs out.
+// Checks that a saved value is present first, then missing after its TTL.
 func TestValkeyKeyExpiresAfterTheTTL(t *testing.T) {
 	c, ctx := newTestCache(t)
 	key := keyFor(t, "short-lived")
@@ -98,9 +98,15 @@ func TestValkeyKeyExpiresAfterTheTTL(t *testing.T) {
 		t.Fatalf("Set: %v", err)
 	}
 
+	_, found, err := c.Get(ctx, key)
+
+	if err != nil || !found {
+		t.Fatalf("Get before the TTL: found = %v, err = %v; want found", found, err)
+	}
+
 	time.Sleep(1500 * time.Millisecond)
 
-	_, found, err := c.Get(ctx, key)
+	_, found, err = c.Get(ctx, key)
 
 	if err != nil || found {
 		t.Errorf("Get after the TTL: found = %v, err = %v; want a miss", found, err)

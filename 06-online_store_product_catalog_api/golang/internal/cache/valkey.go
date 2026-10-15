@@ -10,57 +10,50 @@ import (
 	"github.com/valkey-io/valkey-go"
 )
 
-// This line only checks, when the code compiles, that *ValkeyCache has every
-// method Cache needs - the same check as for MemoryCache.
+// Check at build time that *ValkeyCache has all methods required by Cache.
+// The build fails if a method is missing.
 var _ Cache = (*ValkeyCache)(nil)
 
-// A healthy cache answers in about a millisecond. These limits are only for a
-// cache that has gone silent: without them, one command could hold a request
-// until Lambda's 10 seconds run out. With them, the command fails fast, and the
-// cached repository asks DynamoDB instead.
+// Limit how long the cache can keep a request waiting.
+// If it takes too long, the cached repository uses DynamoDB instead.
 const (
-	connectTimeout = time.Second            // to connect, when a Lambda starts
-	commandTimeout = 500 * time.Millisecond // for each command after that
+	connectTimeout = time.Second            // time allowed to open a connection
+	commandTimeout = 500 * time.Millisecond // time allowed for one cache operation
 )
 
 // ---------------------------------------------------------------------
 
-// ValkeyCache is the real Cache: a Valkey server, a fast store of keys and
-// values in memory that every Lambda shares. In AWS it's ElastiCache for
-// Valkey; in the CI tests, a Valkey container.
+// ValkeyCache reads and writes cached values on a shared Valkey server.
+// Lambda uses ElastiCache for Valkey. CI tests use a Valkey container.
 type ValkeyCache struct {
 	client valkey.Client
 }
 
 // ---------------------------------------------------------------------
 
-// NewValkeyCache connects to the Valkey server at address, e.g.
-// "localhost:6379". It's made once, when a Lambda starts, and then shared by
-// every request.
-//
-// useTLS turns on an encrypted connection - the same idea as https. It must be
-// on for ElastiCache Serverless, which only accepts encrypted connections: a
-// client without TLS doesn't get an error there, it just hangs. It's off for
-// the local Valkey in the CI tests, which doesn't use TLS.
+// NewValkeyCache connects to the Valkey server at address, e.g. "localhost:6379".
+// Each Lambda creates one client at startup and reuses it for later requests.
+// useTLS enables encryption: true for ElastiCache Serverless,
+// false for the Valkey container used in CI.
 func NewValkeyCache(address string, useTLS bool) (*ValkeyCache, error) {
 
-	// Step 1: where to connect, and how long to try.
-	option := valkey.ClientOption{
+	// Step 1: set the server address and connection timeout.
+	clientOptions := valkey.ClientOption{
 		InitAddress: []string{address},
 		Dialer:      net.Dialer{Timeout: connectTimeout},
 
-		// Client-side caching is a valkey-go extra 06 doesn't use. Off, so it
-		// works with any Valkey server.
+		// Turn off valkey-go's extra cache inside the client.
+		// Product data is cached on the shared Valkey server.
 		DisableCache: true,
 	}
 
-	// Step 2: encrypt the connection, with Go's safe default TLS settings.
+	// Step 2: enable encryption if useTLS is true.
 	if useTLS {
-		option.TLSConfig = &tls.Config{}
+		clientOptions.TLSConfig = &tls.Config{}
 	}
 
-	// Step 3: connect.
-	client, err := valkey.NewClient(option)
+	// Step 3: connect to Valkey and return the cache.
+	client, err := valkey.NewClient(clientOptions)
 
 	if err != nil {
 		return nil, fmt.Errorf("connect to valkey at %s: %w", address, err)
@@ -71,65 +64,76 @@ func NewValkeyCache(address string, useTLS bool) (*ValkeyCache, error) {
 
 // ---------------------------------------------------------------------
 
-// Get sends GET key. Valkey answers "no such key" with a special nil reply,
-// which is a miss, not a failure.
-//
-// Each method starts the same way: context.WithTimeout gives the command
-// commandTimeout at most, and cancel (run by defer when the method returns)
-// frees that timer straight away.
+// Get reads the cached value for key from Valkey.
+// A missing or expired key returns found = false and no error.
 func (c *ValkeyCache) Get(ctx context.Context, key string) (string, bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
-	defer cancel()
 
+	// Step 1: limit the read to commandTimeout.
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel() // clean up the timeout when this method returns
+
+	// Step 2: build the GET command for this key.
 	cmd := c.client.B().Get().Key(key).Build()
 
+	// Step 3: send the command and read the value as a string.
 	value, err := c.client.Do(ctx, cmd).ToString()
 
+	// Step 4: handle a missing or expired key.
 	if valkey.IsValkeyNil(err) {
 		return "", false, nil
 	}
 
+	// Step 5: return an error if reading from Valkey failed.
 	if err != nil {
 		return "", false, fmt.Errorf("valkey GET %s: %w", key, err)
 	}
 
+	// Step 6: return the value with found = true.
 	return value, true, nil
 }
 
 // ---------------------------------------------------------------------
 
-// Set sends SET key value EX <seconds>. Valkey keeps the TTL itself: it
-// deletes the key on its own when the time is up.
+// Set stores value under key for ttl (time to live).
+// Valkey expires the value automatically when that time passes.
 func (c *ValkeyCache) Set(ctx context.Context, key, value string, ttl time.Duration) error {
+	// Step 1: limit the write to commandTimeout.
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
-	defer cancel()
+	defer cancel() // clean up the timeout when this method returns
 
+	// Step 2: build the SET command with the value and expiry time.
 	cmd := c.client.B().Set().Key(key).Value(value).Ex(ttl).Build()
 
+	// Step 3: send the command and check for failure.
 	err := c.client.Do(ctx, cmd).Error()
 
 	if err != nil {
 		return fmt.Errorf("valkey SET %s: %w", key, err)
 	}
 
+	// Step 4: return nil to indicate success.
 	return nil
 }
 
 // ---------------------------------------------------------------------
 
-// Delete removes the keys. In AWS the cache is split into parts (a cluster),
-// and one DEL with keys in different parts is refused - so each key gets its
-// own DEL, all sent together in one trip (DoMulti).
+// Delete removes the given keys from Valkey.
+// A cluster rejects one DEL that spans different key groups (hash slots).
+// Use one DEL per key, sent together with DoMulti.
 func (c *ValkeyCache) Delete(ctx context.Context, keys ...string) error {
-	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
-	defer cancel()
 
+	// Step 1: limit the delete operation to commandTimeout.
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel() // clean up the timeout when this method returns
+
+	// Step 2: build a separate DEL command for each key.
 	cmds := make(valkey.Commands, 0, len(keys))
 
 	for _, key := range keys {
 		cmds = append(cmds, c.client.B().Del().Key(key).Build())
 	}
 
+	// Step 3: send the commands together and check each result for failure.
 	for _, result := range c.client.DoMulti(ctx, cmds...) {
 		err := result.Error()
 
@@ -138,5 +142,6 @@ func (c *ValkeyCache) Delete(ctx context.Context, keys ...string) error {
 		}
 	}
 
+	// Step 4: return nil to indicate success.
 	return nil
 }
