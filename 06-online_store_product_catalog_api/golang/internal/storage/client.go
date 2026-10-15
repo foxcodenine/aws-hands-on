@@ -8,9 +8,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-// NewClient creates an S3 client, the same way db.NewClient creates the
-// DynamoDB one: inside Lambda, the Region and the credentials (from the
-// function's role) come from the environment.
+// NewClient creates an S3 client using the AWS Region and credentials.
+// AWS gives Lambda temporary credentials, so no AWS keys go in the code.
 func NewClient(ctx context.Context) (*s3.Client, error) {
 	cfg, err := config.LoadDefaultConfig(ctx)
 

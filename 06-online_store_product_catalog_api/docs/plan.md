@@ -107,7 +107,7 @@ Each step adds the handler in `golang/` and its Lambda and route in `terraform/`
   - the category filter
 
   They use the in-memory catalog as their data, so they need no fakes and no AWS.
-  *Check:* `go test ./...` passes.
+  *Check:* `go test -tags unit ./...` passes.
 
 - [x] **14. Notes and clean-up.** A short `README.md` (what I built, what tripped me up), then `terraform destroy`.
   *Check:* the URL no longer answers.
@@ -127,10 +127,10 @@ Two of the module's Python topics don't carry over to Go: converting prices betw
 ##### Part A — Go, on my machine only
 
 - [x] **1. The stored product.** The model becomes the product as the course stores it, done once for both modules: `title` instead of `name` (the course renames it because `name` is a reserved word in DynamoDB expressions), plus `description` and the four audit fields `created_at`, `created_by`, `updated_at`, `updated_by`. Add `dynamodbav` tags, and update the in-memory catalog and the tests.
-  *Check:* `go test ./...` passes. *New:* DynamoDB reserved words.
+  *Check:* `go test -tags unit ./...` passes. *New:* DynamoDB reserved words.
 
 - [x] **2. A small interface for the handlers.** `ProductHandler` depends on an interface with the three read methods, now taking a `ctx` and returning an `error`, since a database call can fail. The in-memory repository satisfies it, so the tests keep using it.
-  *Check:* `go test ./...` passes. *New.*
+  *Check:* `go test -tags unit ./...` passes. *New.*
 
 - [x] **3. DynamoDB repository.** The DynamoDB client (from 05's `internal/db`) and a DynamoDB version of the three methods: `GetItem` by id, `Scan` for all products (as the course does — fine for three items, never for a real catalog), and `Query` on `category-index`. The table name comes from `PRODUCTS_TABLE`. Named `ProductRepository` (and the in-memory one `MemoryProductRepository`), so later tables can have their own, like `OrderRepository`.
   *Check:* `go vet ./...` runs clean. *Seen in 05; new:* querying a GSI.
@@ -182,7 +182,7 @@ The course validates with Pydantic, a Python library. Go has no direct equivalen
   *Check:* every request answers as listed.
 
 - [x] **15. Minimal tests.** Only the validation: a valid input passes, and the course's bad example fails on exactly four fields: title, category, description and price. (The course shows three, but its example leaves out description, which its own schema requires.)
-  *Check:* `go test ./...` passes.
+  *Check:* `go test -tags unit ./...` passes.
 
 - [x] **16. Notes and clean-up.** Add lesson 4 to the README (what I built, what tripped me up), then `terraform destroy`.
   *Check:* the URL no longer answers.
@@ -194,7 +194,7 @@ Not a course lesson: every other tutorial here has its own workflow, and on a re
 - [x] **1. No named profile.** Remove `profile = "developer"` from `providers.tf` (as 05 did), and the `AWS_PROFILE` export from `seed-products.sh`: CI runners have no named profile, so both would fail there. Locally, `export AWS_PROFILE=developer` before Terraform or the seed script instead.
   *Check:* with the export, `terraform plan` still works locally. *Seen in 05.*
 
-- [x] **2. Workflow and the test job.** `.github/workflows/06-online_store_product_catalog_api.yaml`, running on every push that touches the 06 folder or the workflow itself (a `paths:` filter): `go vet`, `go test` and `./build.sh`.
+- [x] **2. Workflow and the test job.** `.github/workflows/06-online_store_product_catalog_api.yaml`, running on every push that touches the 06 folder or the workflow itself (a `paths:` filter): `go vet -tags unit ./...`, `go test -tags unit ./...` and `./build.sh`.
   *Check:* a push shows a green run in the Actions tab. *Seen in 05.*
 
 - [x] **3. The plan job.** On every push too: `terraform fmt -check`, `init`, `validate` and `plan`, with the read-only OIDC role. It builds the binaries first, because `archive_file` zips them during `plan`.
@@ -224,15 +224,15 @@ The testing pyramid from the course: many fast tests at the bottom, a few slow o
 
 | Tier | Tests | Runs where | Runs when |
 |---|---|---|---|
-| **Unit** | my Go logic, with the in-memory catalog instead of DynamoDB | my PC and GitHub Actions | `go test ./...`, and every push |
+| **Unit** | my Go logic, with the in-memory catalog instead of DynamoDB | my PC and GitHub Actions | `go test -tags unit ./...`, and every push |
 | **Integration** | the real DynamoDB code, against DynamoDB Local | GitHub Actions only | every push |
 | **End-to-end** | the deployed API, through API Gateway | GitHub Actions only | after every apply |
 
-So locally I only ever run the unit tests. Nothing needs Docker on my machines.
+So locally I only ever run the unit tests. Nothing needs Docker on my machines. Each test file has a `unit`, `integration` or `e2e` tag; I pass that tag to choose one tier. A plain `go test ./...` runs no tests.
 
 ##### Unit tests
 
-Check coverage at any point with `go test ./... -race -cover`, run from `golang/`.
+Check coverage at any point with `go test -tags unit ./... -race -cover`, run from `golang/`.
 
 The aim is more coverage where unit tests make sense, not 100% everywhere:
 
@@ -252,19 +252,19 @@ The unit tests check status codes and the success bodies, and only lightly check
   *Check:* the existing `Get` tests use them and still pass. *New.*
 
 - [x] **2. `Insert` tests.** 201 with a new id and `version` 1; 400 on the course's bad example, and the catalog is unchanged (the Go version of `assert_not_called`).
-  *Check:* `go test ./...` passes.
+  *Check:* `go test -tags unit ./...` passes.
 
 - [x] **3. `Update` tests.** 200 with the version bumped; 404 for a missing product; 409 on a stale version; 400 without a version.
-  *Check:* `go test ./...` passes.
+  *Check:* `go test -tags unit ./...` passes.
 
 - [x] **4. `Query` tests.** All products; one category; `[]` for an unknown category.
-  *Check:* `go test ./...` passes.
+  *Check:* `go test -tags unit ./...` passes.
 
 - [x] **5. CORS on every answer.** One table-driven test: the CORS headers are on 200, 201, 400, 404 and 409, not only on success. A header missing on errors breaks a browser.
-  *Check:* `go test ./...` passes. *New.*
+  *Check:* `go test -tags unit ./...` passes. *New.*
 
 - [x] **7. The 500 path.** A small `brokenStore` whose methods all return an error. The handler must answer 500 with the generic message, never the real error. A plain struct, not a mock library.
-  *Check:* `go test ./...` passes. *New.*
+  *Check:* `go test -tags unit ./...` passes. *New.*
 
 ###### `internal/repository`, in-memory catalog — decent: the insert and update rules
 
@@ -272,13 +272,13 @@ No dedicated step: steps 2 and 3 already exercise `InsertProduct` and `UpdatePro
 
 ###### `internal/models` — 100%, reshaped into a table
 
-- [x] **6. Validation as a table.** `Validate()` is checked against six example products, in one test with a list of named cases: two good products, three each broken in one way (empty title, negative price, unknown category), and one broken in all four ways at once. Each case is named, so `go test -v` points straight at which product failed.
-  *Check:* `go test -v` names each case. *New.*
+- [x] **6. Validation as a table.** `Validate()` is checked against six example products, in one test with a list of named cases: two good products, three each broken in one way (empty title, negative price, unknown category), and one broken in all four ways at once. Each case is named, so `go test -tags unit -v` points straight at which product failed.
+  *Check:* `go test -tags unit -v` names each case. *New.*
 
 ###### Wrap-up
 
 - [x] **8. Coverage report.** No new tests - a check that nothing got missed, and a way to actually see the gaps instead of just a percentage:
-  - `go test -coverprofile=cover.out -coverpkg=./... ./...`, from `golang/`. The `-coverpkg=./...` matters: without it, code that one package's tests run through another package (the handler tests run the in-memory catalog) doesn't get counted.
+  - `go test -tags unit -coverprofile=cover.out -coverpkg=./... ./...`, from `golang/`. The `-coverpkg=./...` matters: without it, code that one package's tests run through another package (the handler tests run the in-memory catalog) doesn't get counted.
   - `go tool cover -func=cover.out` - a per-function % as plain text.
   - `go tool cover -html=cover.out -o cover.html`, then open `cover.html` in a browser: every source line, green if a test hit it, red if not.
   - `cover.out` and `cover.html` go in `.gitignore` - generated files, never committed.
@@ -294,7 +294,7 @@ The repository needs no changes to make this possible: `NewProductRepository(cli
 
 - [x] **9. The DynamoDB tests.** A new test file for the real `ProductRepository`:
   - Its very first line is `//go:build integration` - nothing above it, a blank line below it, then `package repository` as normal. That exact position is what makes Go's tool treat it as an instruction, not a comment for people: "only compile this file if I'm told to include the `integration` tag."
-  - Without the tag - `go test ./...`, what runs locally and everywhere else in CI - Go skips the file completely, as if it doesn't exist.
+  - With the unit tag - `go test -tags unit ./...` - Go skips the integration file completely, as if it doesn't exist.
   - With the tag - `go test -tags integration ./...` - Go includes it, and its tests run.
   - DynamoDB Local starts empty, so each test builds its own table first (same `id` key and `category-index` as `dynamodb.tf`), then deletes it when done, so one test's leftover data can't affect another.
   - About ten tests:
@@ -319,7 +319,7 @@ The repository needs no changes to make this possible: `NewProductRepository(cli
 
 ##### End-to-end tests
 
-The smoke test from the interlude already calls the deployed API, so it grows into the end-to-end tests - but in Go, not bash. Chaining requests and pulling values out of a JSON response (the new product's id, its version) is exactly where bash gets unreadable fast, and Go already has `net/http` and `encoding/json` for that. This reuses the same idea as the integration tests: a build tag, `//go:build e2e`, so it's excluded from every other `go test ./...` run and only runs when asked for.
+The smoke test from the interlude already calls the deployed API, so it grows into the end-to-end tests - but in Go, not bash. Chaining requests and pulling values out of a JSON response (the new product's id, its version) is exactly where bash gets unreadable fast, and Go already has `net/http` and `encoding/json` for that. This reuses the same idea as the integration tests: a build tag, `//go:build e2e`, so it runs only with `go test -tags e2e ./...`, from `golang/`.
 
 - [x] **11. The end-to-end test file.** A new package, `golang/e2e/e2e_test.go`, tagged `//go:build e2e`. It reads the deployed API's URL from `API_URL` - an environment variable, the same way the integration tests read `DYNAMODB_ENDPOINT` - and calls the real, deployed API over HTTP. Its three checks stay first, the same quick "is it up?" checks the smoke test already did, then the happy path of each route, plus two error checks worth doing for real:
 
@@ -336,9 +336,9 @@ The smoke test from the interlude already calls the deployed API, so it grows in
   | `OPTIONS /products` | 200, with the CORS headers | new |
 
   Everything else (validation errors, bad JSON, a missing version) stays in the unit tests, where it's fast. The test product stays in the table (there's no `DELETE` route), which is fine in dev: the table goes with every destroy.
-  *Check:* `API_URL=<dev URL> go test -tags e2e ./golang/e2e/...` passes, run by hand against the deployed dev API. *New.*
+  *Check:* `API_URL=<dev URL> go test -tags e2e ./...` passes from `golang/`, run by hand against the deployed dev API. *New.*
 
-- [x] **12. Run it in GitHub Actions.** Rename the workflow step `Smoke test` → `End-to-end tests`, and replace its `curl` lines with `API_URL=$(terraform output -raw api_url) go test -tags e2e ./golang/e2e/...`. The same "give API Gateway a few seconds after a deploy" idea as the old `curl --retry` flags, but now it's the test's own retry logic instead of a curl option.
+- [x] **12. Run it in GitHub Actions.** Rename the workflow step `Smoke test` → `End-to-end tests`, and replace its `curl` lines with `API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./...`, run from `golang/`. The same "give API Gateway a few seconds after a deploy" idea as the old `curl --retry` flags, but now it's the test's own retry logic instead of a curl option.
   *Check:* after the apply button, the step is green and its log shows each check passing. *New.*
 
 Left out on purpose:
@@ -380,7 +380,7 @@ So this module doesn't start over. It makes the **answers** clearer and the **lo
 Before lesson 5, an error answered `{"error": "Product not found"}`: a message only.
 
 - [x] **13. An error code.** Every error answers `{"error": {"code": …, "message": …}}`. The code is for programs, the message for people. The codes: `bad_request`, `validation_error`, `not_found`, `conflict`, `internal_error`. `reject()` gets a `code` argument, `fail()` always uses `internal_error`, and each `reject` call in the handlers names its code.
-  *Check:* `go test ./...` passes, after updating any test that reads the old `{"error": "…"}` shape. *New.*
+  *Check:* `go test -tags unit ./...` passes, after updating any test that reads the old `{"error": "…"}` shape. *New.*
 
 - [x] **14. Validation problems as a list.** Today they're joined into one string (`"Validation failed: title: …, price: …"`), and a client has to cut it apart to find the broken field. Instead: `"details": ["title: …", "price: …"]`, with the message just `"Validation failed"`. A small helper next to `reject()` builds it.
   *Check:* a unit test: the course's bad example answers 400, code `validation_error`, and four entries in `details`. *New.*
@@ -388,13 +388,13 @@ Before lesson 5, an error answered `{"error": "Product not found"}`: a message o
 - [x] **15. The request id in every error.** Lambda gives each call an id; `lambdacontext.FromContext(ctx)` reads it (part of `aws-lambda-go`, so nothing to `go get`). `reject()` and `fail()` take `ctx` and add `"request_id"`, so a customer's complaint can be matched to my logs.
   *Check:* a unit test with a context from `lambdacontext.NewContext` gets that id back in the body. *New.*
 
-- [x] **16. Look at them side by side.** One table test that sends a request for each error (400, 404, 409, 500) and prints each body with `t.Log`, so `go test -v` shows them all together.
+- [x] **16. Look at them side by side.** One table test that sends a request for each error (400, 404, 409, 500) and prints each body with `t.Log`, so `go test -tags unit -v` shows them all together.
   *Check:* every error has the same shape, and none shows internal details (table names, AWS error text).
 
 ##### Better logs
 
 - [x] **17. The request id on every log line.** The WARN lines from `reject()` and the ERROR lines from `fail()` carry `request_id`: the same one the caller got back.
-  *Check:* `go test -v` shows `request_id=…` on the log lines. (Tests print plain text; the Lambdas print JSON, because `logging.Setup()` only runs in `main`.) *New.*
+  *Check:* `go test -tags unit -v` shows `request_id=…` on the log lines. (Tests print plain text; the Lambdas print JSON, because `logging.Setup()` only runs in `main`.) *New.*
 
 - [x] **18. Log enough to debug, and nothing personal.** `fail()` lines also name the operation and the product id (`"op": "update_product", "id": "prod_001"`). A quick read of every log call: no request bodies, and nothing personal. (`callerARN` stays out of the logs.)
   *Check:* each ERROR line answers "which request, doing what, to which product, and what went wrong". *New.*
@@ -483,7 +483,7 @@ Where I go a different way from the course, on purpose:
 ##### Part B — Upload URL
 
 - [x] **3. The presigner.** A small `internal/storage` package with the S3 client's presigner: `UploadURL(ctx, key)` and, for step 8, `DownloadURL(ctx, key)`. Both last an hour, as the course has it. The object key is `products/{id}/main.jpg`. (The course's `signature_version='s3v4'` config line has no Go counterpart: the Go SDK always signs that way.) `go get` the S3 package and record it in `docs/go-setup.md`.
-  The Go SDK drops `Content-Type` from any presigned request without a body, so on its own an upload URL would accept any file type (Python's boto3, the course's, keeps it). A small `keepContentType` stage puts it back into the signature (decided 2026-10-05).
+  The Go SDK drops `Content-Type` from any presigned request without a body, so on its own an upload URL would accept any file type (Python's boto3, the course's, keeps it). A small `setContentType` stage puts it back into the signature (decided 2026-10-05).
   *Check:* `go build ./...` runs clean; unit tests sign with made-up credentials and check the bucket, key, one-hour expiry, and `content-type` among the signed headers. *New:* presigned URLs.
 
 - [x] **4. `POST /products/{id}/upload-url` handler.** 400 without an id, 404 if the product doesn't exist, otherwise 200 with `upload_url`, `object_key`, `content_type` and `expires_in`. (`content_type` is my addition: the client must send exactly `image/jpeg`, so the answer says so.) The URL is signed for `Content-Type: image/jpeg`, so S3 refuses anything sent as another type - the course's "restrict uploads to images". The photo routes get their own `ImageHandler` in `image_handler.go`, which needs both the repository and the presigner, so a photo route can't be built without one. It gets the presigner through a small interface, like the repository, so the unit tests use a plain struct that returns a fixed URL or an error.
@@ -535,9 +535,9 @@ Split because it mixes Go and Terraform (step 7 in one go was too much at once).
 ##### Part E — Finish
 
 **9. End-to-end test of the whole trip**, in three sub-steps, as `TestPhotoTrip` in `e2e/e2e_test.go`. Create a product, ask for an upload URL, upload a tiny photo, wait for the trigger to set `image_key`, ask for a download URL, and get the same bytes back. Plus the 404 for a product with no image.
-Split because it's about 120 new lines with three new ideas in one file. Each sub-step can be checked in seconds against the live stack, from my machine: `API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./e2e/... -run TestPhotoTrip -v`, from `golang/`.
+Split because it's about 120 new lines with three new ideas in one file. Each sub-step can be checked in seconds against the live stack, from my machine: `API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./... -run TestPhotoTrip -v`, from `golang/`.
 
-- [x] **9a. Upload.** `TestPhotoTrip` starts: create a fresh product (so the seed can't get in the way), ask for its upload link, and upload a few bytes as `image/jpeg` - S3 never looks inside the file, so they don't have to be a real JPEG. A small `putBytes` helper, since `doPut` only sends JSON. Before it, the same upload as `text/plain` answers 403 - the only automatic proof that `keepContentType` still works against the real S3 (`text/plain`, not `image/png`, so the check stays true if more image types are allowed later; decided 2026-10-07).
+- [x] **9a. Upload.** `TestPhotoTrip` starts: create a fresh product (so the seed can't get in the way), ask for its upload link, and upload a few bytes as `image/jpeg` - S3 never looks inside the file, so they don't have to be a real JPEG. A small `putBytes` helper, since `doPut` only sends JSON. Before it, the same upload as `text/plain` answers 403 - the only automatic proof that the signed Content-Type is enforced by the real S3 (`text/plain`, not `image/png`, so the check stays true if more image types are allowed later; decided 2026-10-07).
   *Check:* the test passes against the live stack. *File:* `e2e/e2e_test.go`.
 
 - [x] **9b. Wait for the trigger.** The trigger runs on its own a few seconds after the upload, so the test asks for the product every second, for up to about 15 seconds, until `image_key` appears.
@@ -1485,7 +1485,7 @@ Lesson 5 already built most of this course. Lesson 12 only adds what's new.
 
 ##### Part B — A coverage floor (free)
 
-- [ ] **3. Measure first.** `go test ./... -coverprofile=coverage.out`, then `go tool cover -func=coverage.out` for the numbers and `go tool cover -html=coverage.out` to see the untested lines in red. Compare with lesson 5's table.
+- [ ] **3. Measure first.** `go test -tags unit ./... -coverprofile=coverage.out`, then `go tool cover -func=coverage.out` for the numbers and `go tool cover -html=coverage.out` to see the untested lines in red. Compare with lesson 5's table.
   **Why:** Dave's demo: "measure before deciding". Go measures statements, not branches (the demo's `--cov-branch`), but the HTML view shows an untested `if` branch as red lines anyway.
   *Check:* mine. Lesson 5's table gets today's numbers. *New:* coverage profiles.
 

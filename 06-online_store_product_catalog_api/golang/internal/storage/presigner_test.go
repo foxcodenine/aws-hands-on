@@ -1,4 +1,4 @@
-//go:build !integration
+//go:build unit
 
 package storage
 
@@ -22,6 +22,18 @@ func newTestPresigner() *Presigner {
 	client := s3.New(s3.Options{
 		Region:      "eu-west-1",
 		Credentials: credentials.NewStaticCredentialsProvider("test-key", "test-secret", ""),
+	})
+
+	return NewPresigner(client, "test-bucket")
+}
+
+// ---------------------------------------------------------------------
+
+// Empty credentials make signing fail without contacting AWS.
+func newTestPresignerWithoutCredentials() *Presigner {
+	client := s3.New(s3.Options{
+		Region:      "eu-west-1",
+		Credentials: credentials.NewStaticCredentialsProvider("", "", ""),
 	})
 
 	return NewPresigner(client, "test-bucket")
@@ -75,6 +87,25 @@ func TestUploadURL(t *testing.T) {
 
 // ---------------------------------------------------------------------
 
+func TestUploadURLSigningFailure(t *testing.T) {
+	// Arrange
+	p := newTestPresignerWithoutCredentials()
+
+	// Act
+	raw, err := p.UploadURL(context.Background(), ImageKey("prod_001"))
+
+	// Assert
+	if err == nil {
+		t.Fatal("expected a signing error")
+	}
+
+	if raw != "" {
+		t.Errorf("URL = %q, want empty", raw)
+	}
+}
+
+// ---------------------------------------------------------------------
+
 // Checks that a download URL points at the right bucket and key, and lasts an
 // hour.
 func TestDownloadURL(t *testing.T) {
@@ -104,6 +135,25 @@ func TestDownloadURL(t *testing.T) {
 
 	if u.Query().Get("X-Amz-Expires") != "3600" {
 		t.Errorf("X-Amz-Expires = %q, want 3600 (one hour)", u.Query().Get("X-Amz-Expires"))
+	}
+}
+
+// ---------------------------------------------------------------------
+
+func TestDownloadURLSigningFailure(t *testing.T) {
+	// Arrange
+	p := newTestPresignerWithoutCredentials()
+
+	// Act
+	raw, err := p.DownloadURL(context.Background(), ImageKey("prod_001"))
+
+	// Assert
+	if err == nil {
+		t.Fatal("expected a signing error")
+	}
+
+	if raw != "" {
+		t.Errorf("URL = %q, want empty", raw)
 	}
 }
 

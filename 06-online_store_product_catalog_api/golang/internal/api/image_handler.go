@@ -83,7 +83,7 @@ func (h *ImageHandler) UploadURL(ctx context.Context, req events.APIGatewayProxy
 		UploadURL:   url,
 		ObjectKey:   key,
 		ContentType: storage.ImageContentType,
-		ExpiresIn:   int(storage.URLExpiry.Seconds()),
+		ExpiresIn:   int(storage.URLLifetime.Seconds()),
 	}
 
 	return respond(http.StatusOK, answer)
@@ -138,7 +138,7 @@ func (h *ImageHandler) DownloadURL(ctx context.Context, req events.APIGatewayPro
 
 	answer := downloadURLAnswer{
 		DownloadURL: url,
-		ExpiresIn:   int(storage.URLExpiry.Seconds()),
+		ExpiresIn:   int(storage.URLLifetime.Seconds()),
 	}
 
 	return respond(http.StatusOK, answer)

@@ -82,19 +82,19 @@ Three tiers, each running somewhere different:
 
 | Tier | Tests | Runs |
 |---|---|---|
-| Unit | every handler path, the input rules, the error answers, with the in-memory catalog as data | `go test ./...`, locally and on every push |
-| Integration | the real `ProductRepository` against DynamoDB Local, `ValkeyCache` and the cached repository against Valkey | GitHub Actions only, `-tags integration` |
-| End-to-end | the deployed API, through API Gateway | after every apply, `-tags e2e`; by hand with `API_URL` exported |
+| Unit | every handler path, the input rules, the error answers, with the in-memory catalog as data | `go test -tags unit ./...`, locally and on every push |
+| Integration | the real `ProductRepository` against DynamoDB Local, `ValkeyCache` and the cached repository against Valkey | `go test -tags integration ./...`, in GitHub Actions only |
+| End-to-end | the deployed API, through API Gateway | `go test -tags e2e ./...`, after every apply; by hand with `API_URL` exported |
 
 ```bash
-cd golang && go test ./...
+cd golang && go test -tags unit ./...
 ```
 
-Build tags keep the other two tiers out of a plain `go test ./...`, so locally I only ever run the unit tests. The end-to-end tests can also run by hand against a deployed stack:
+Each test file has a `unit`, `integration` or `e2e` tag. I choose one tier at a time; a plain `go test ./...` runs no tests. Locally I run the unit tests. The end-to-end tests can also run by hand against a deployed stack:
 
 ```bash
 cd golang
-API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./e2e/... -v
+API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./... -v
 ```
 
 ## What tripped me up

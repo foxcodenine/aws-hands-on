@@ -55,7 +55,7 @@ jobs:
           go-version-file: 06-online_store_product_catalog_api/golang/go.mod
           cache-dependency-path: 06-online_store_product_catalog_api/golang/go.sum
       - name: Vet
-        run: go vet ./...
+        run: go vet -tags unit ./...
 
       # Fails if any Go file is not formatted, and names the files in the log.
       # gofmt -l only lists them and never fails by itself, so test -z does the
@@ -65,7 +65,7 @@ jobs:
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
 
       - name: Unit test
-        run: go test ./... -race -cover -v
+        run: go test -tags unit ./... -race -cover -v
 
       - name: Wait for DynamoDB Local
         run: |
@@ -177,7 +177,7 @@ jobs:
         API_URL=$(terraform -chdir=terraform output -raw api_url)
         echo "Testing $API_URL"
         cd golang
-        API_URL="$API_URL" go test -tags e2e ./e2e/... -v
+        API_URL="$API_URL" go test -tags e2e ./... -v
 
   destroy:
     runs-on: ubuntu-latest

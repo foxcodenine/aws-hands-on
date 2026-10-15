@@ -1,4 +1,4 @@
-//go:build !integration
+//go:build unit
 
 package api
 
@@ -576,7 +576,7 @@ func TestFailReturns503WhenUnavailable(t *testing.T) {
 
 // Checks that every kind of error answers in the same shape - code, message,
 // request id - so a client parses one shape, not five. Each body is printed
-// with t.Log, so `go test -v -run TestErrorsShareOneShape ./internal/api/`
+// with t.Log, so `go test -tags unit -v -run TestErrorsShareOneShape ./internal/api/`
 // shows them side by side to compare by eye.
 func TestErrorsShareOneShape(t *testing.T) {
 	ctx := lambdacontext.NewContext(context.Background(), &lambdacontext.LambdaContext{

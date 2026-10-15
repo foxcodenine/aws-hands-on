@@ -3,7 +3,7 @@
 // Runs against the real, deployed API - never a fake, never local. go test
 // ./... skips this file; only go test -tags e2e ./... runs it, and only with
 // API_URL pointing at a real deployment. Can also be run by hand: export
-// API_URL, then go test -tags e2e ./e2e/... from golang/.
+// API_URL, then go test -tags e2e ./... from golang/.
 package e2e
 
 import (
@@ -440,7 +440,7 @@ func TestPhotoTrip(t *testing.T) {
 	}
 
 	// 3. The same upload as text/plain is refused with 403: the link was signed
-	// for image/jpeg only, so this proves keepContentType still works against
+	// for image/jpeg only, so this proves our Content-Type step works against
 	// the real S3. A refused upload stores nothing.
 	resp = putBytes(t, link.UploadURL, "text/plain", photo)
 	defer resp.Body.Close()

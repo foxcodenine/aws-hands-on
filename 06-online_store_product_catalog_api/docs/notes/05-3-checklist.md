@@ -12,20 +12,21 @@ What I did in lesson 5, as a list to go through on a new project. Each point is 
 
 ### Unit tests
 
+- [ ] Their own build tag (`//go:build unit`), run with `go test -tags unit ./...`.
 - [ ] Small helpers that build a request, so every test doesn't build it by hand (06: `getEvent`, `postEvent`, `putEvent`, `queryEvent`).
 - [ ] Every handler path: the success, each 4xx, and the 500.
 - [ ] A failing store as plain data, not a mock library (06: `brokenStore{Err: …}`).
-- [ ] Rule checks as one table of named cases, so `go test -v` points at the one that failed (06: the validation table).
+- [ ] Rule checks as one table of named cases, so `go test -tags unit -v` points at the one that failed (06: the validation table).
 - [ ] Check status codes and success bodies; only lightly check error message text, since it changes more often.
 - [ ] Headers that every response needs are on errors too, not only on success (06: CORS on 200, 201, 400, 404, 409).
-- [ ] `go vet`, a `gofmt` check and `go test -race` in CI.
+- [ ] `go vet -tags unit ./...`, a `gofmt` check and `go test -tags unit -race ./...` in CI.
 - [ ] Look at the coverage report, not just the % (`-coverprofile=cover.out -coverpkg=./...`, then `go tool cover -html`). Every red line is either left alone on purpose or worth a test.
 - [ ] Generated coverage files go in `.gitignore`.
 
 ### Integration tests
 
 - [ ] Run the real database code against a local copy of the database (06: DynamoDB Local).
-- [ ] Keep them out of a plain `go test ./...` with a build tag on the file's very first line (`//go:build integration`).
+- [ ] Their own build tag (`//go:build integration`), run with `go test -tags integration ./...`.
 - [ ] In CI, start the database as a service container, and wait for it to answer before testing.
 - [ ] Each test creates its own table (same keys and indexes as the Terraform) and deletes it afterwards.
 - [ ] Test what only a real database can catch: the condition expressions (exists, not exists, version check).
@@ -33,7 +34,7 @@ What I did in lesson 5, as a list to go through on a new project. Each point is 
 ### End-to-end tests
 
 - [ ] Run them against the deployed API after every deploy, so "apply complete" can't hide a broken API.
-- [ ] Their own build tag (`//go:build e2e`), and the URL from an env var set from `terraform output`.
+- [ ] Their own build tag (`//go:build e2e`), run with `go test -tags e2e ./...`, and the URL from an env var set from `terraform output`.
 - [ ] Retry the first request: API Gateway needs a few seconds after a deploy.
 - [ ] The happy path of every route, plus the errors worth checking for real (06: a real 404 and a real 409, and the CORS preflight).
 - [ ] Tests that build on each other save what they need (06: the new product's id from the `POST`).

@@ -95,14 +95,14 @@ Real requests to the deployed API, through every layer: API Gateway, (auth), val
 
 | Python (course) | What for | Go (06) |
 |---|---|---|
-| `pytest` | runs tests, fixtures, assertions | `go test`, built in |
-| `pytest-cov` | coverage report | `go test -cover`, built in |
+| `pytest` | runs tests, fixtures, assertions | `go test -tags unit ./...`, built in |
+| `pytest-cov` | coverage report | `go test -tags unit -cover ./...`, built in |
 | `moto` | fake AWS services | none; an interface + in-memory catalog for unit tests, DynamoDB Local for integration |
 | `unittest.mock` | replace a dependency | none; pass a different `ProductStore` in |
 | `flake8` | lint | `go vet`, `gofmt` |
 | `mypy` | type checks | the compiler |
 
-The course keeps these in a dev requirements file so local runs and the CI pipeline use the same tools. 06 does the same: CI runs `go vet`, the `gofmt` check and `go test -race -cover`, all of which I can run locally too.
+The course keeps these in a dev requirements file so local runs and the CI pipeline use the same tools. 06 does the same: CI runs `go vet -tags unit ./...`, the `gofmt` check and `go test -tags unit -race -cover ./...`, all of which I can run locally too.
 
 ### Version pins
 
@@ -120,7 +120,15 @@ If a test behaves differently on my machine, check the installed versions first 
 
 The course keeps tests in a separate `tests/unit/` and `tests/integration/` tree that mirrors the code.
 
-**Go:** a test sits next to the code it tests, in the same folder, named `…_test.go`. `go test` compiles them; `go build` ignores them. Integration tests can sit there too, behind a build tag (`//go:build integration`), so they only run with `go test -tags integration`.
+**Go:** a test sits next to the code it tests, in the same folder, named `…_test.go`; `go build` ignores it. In 06, each test file starts with `//go:build unit`, `//go:build integration` or `//go:build e2e`. From `golang/`, I choose which group to run:
+
+```bash
+go test -tags unit ./...
+go test -tags integration ./...
+go test -tags e2e ./...
+```
+
+The unit tests need no AWS connection. Integration tests need CI's DynamoDB Local and Valkey containers; end-to-end tests need `API_URL` pointing at a deployed API. A plain `go test ./...` runs no tests.
 
 ## Writing a test
 
@@ -205,7 +213,7 @@ Writing 06's unit tests wasn't "test everything" - each package in `golang/` lan
 | `internal/logging` | Skip | Three lines, no branching: points `slog` at JSON-on-stdout. |
 | `cmd/*` | End-to-end | Thin entrypoints - build a handler, call `lambda.Start`. Proven once the whole thing is deployed and hit for real. |
 
-The one surprising case: the in-memory catalog looked almost untested by itself (5%). That's because `go test -cover`'s normal number only counts a package's *own* test files. Running with `-coverpkg=./...` showed the real figure - 88.9%-100% - because `internal/api`'s handler tests call straight through it. A low per-package number doesn't always mean untested; it can mean tested from somewhere else.
+The one surprising case: the in-memory catalog looked almost untested by itself (5%). That's because `go test -tags unit -cover`'s normal number only counts a package's *own* test files. Running with `-coverpkg=./...` showed the real figure - 88.9%-100% - because `internal/api`'s handler tests call straight through it. A low per-package number doesn't always mean untested; it can mean tested from somewhere else.
 
 ## A plain-data test double: `brokenStore`
 
@@ -234,7 +242,7 @@ No closures, no mock library, no test-double framework - one struct, one field, 
 The percentage on its own told me almost nothing useful. What mattered was opening the actual report and asking, for every untested line: is this fine to leave, or a real gap?
 
 ```bash
-go test -coverprofile=cover.out -coverpkg=./... ./...
+go test -tags unit -coverprofile=cover.out -coverpkg=./... ./...
 go tool cover -func=cover.out                   # per-function %, as text
 go tool cover -html=cover.out -o cover.html      # open in a browser: green/red per line
 ```

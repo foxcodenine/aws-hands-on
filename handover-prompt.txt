@@ -16,7 +16,7 @@ I'm continuing work from another machine. Before doing anything, get up to speed
    (product_handler.go, response.go) and every *_test.go file, so you know
    what is already tested.
 6. Run git status and git log --oneline -10. The only command you may run
-   beyond that is go test -cover ./... in 06's golang/ folder, to confirm the
+   beyond that is go test -tags unit -cover ./... in 06's golang/ folder, to confirm the
    baseline (about 14.9% overall, internal/api 22.5%).
 
 Don't edit anything and don't run any Terraform or AWS commands yet.

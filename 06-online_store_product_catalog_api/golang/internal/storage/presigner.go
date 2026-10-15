@@ -1,6 +1,5 @@
-// Package storage hands out presigned URLs for the product photos in S3. The
-// photos never pass through Lambda: the client uploads and downloads them
-// straight from S3, with a link signed here.
+// Package storage creates temporary links to upload and download product photos.
+// The photos go directly between the client and S3, without passing through Lambda.
 package storage
 
 import (
@@ -15,29 +14,26 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
-// URLExpiry is how long a presigned URL works, as the course has it.
-const URLExpiry = time.Hour
+// URLLifetime is how long an upload or download link lasts.
+const URLLifetime = time.Hour
 
-// ImageContentType is the only type an upload URL accepts. It's part of the
-// signature, so S3 refuses an upload sent as anything else. Exported so the
-// upload-url answer can tell the client which Content-Type to send.
+// ImageContentType is the Content-Type header required when uploading a photo.
+// The client must send image/jpeg, or S3 rejects the upload.
 const ImageContentType = "image/jpeg"
 
 // ---------------------------------------------------------------------
 
-// Presigner makes signed links for the photos bucket. Whoever has a link can
-// upload or download one photo, without needing AWS credentials of their own.
-//
-// Making a link never talks to S3, so it's fast, and it works even for a photo
-// that isn't uploaded yet.
+// Presigner creates temporary upload and download links for one S3 bucket.
+// Anyone with a link can use it without their own AWS credentials.
+// Creating a link does not contact S3 or check whether the photo exists.
 type Presigner struct {
-	client *s3.PresignClient // makes signed links; never calls S3
+	client *s3.PresignClient // creates the links
 	bucket string            // the photos bucket's name
 }
 
 // ---------------------------------------------------------------------
 
-// NewPresigner makes a Presigner for one bucket, from a normal S3 client.
+// NewPresigner sets up a Presigner using an S3 client and a bucket name.
 func NewPresigner(client *s3.Client, bucket string) *Presigner {
 	return &Presigner{
 		client: s3.NewPresignClient(client),
@@ -47,41 +43,30 @@ func NewPresigner(client *s3.Client, bucket string) *Presigner {
 
 // ---------------------------------------------------------------------
 
-// ImageKey is a small helper: it gives the path of a product's photo in the
-// bucket, e.g. "products/prod_001/main.jpg". The upload-url handler uses it to
-// decide where a new photo goes.
-//
-// The path is built only here, so it's never typed twice. Terraform's
-// lifecycle rule and S3 trigger expect this same "products/…" shape.
+// ImageKey builds the S3 path for a product's photo.
+// Example: "prod_001" becomes "products/prod_001/main.jpg".
 func ImageKey(productID string) string {
 	return "products/" + productID + "/main.jpg"
 }
 
 // ---------------------------------------------------------------------
 
-// ProductIDFromKey is a small helper: it takes a photo's path in the bucket and
-// gives back the product id in it, e.g. "products/prod_001/main.jpg" gives
-// "prod_001". It's ImageKey in reverse.
-//
-// Why it's needed: when a photo lands, S3 tells the process_image Lambda only
-// the photo's path. This finds which product the photo belongs to, so the
-// Lambda can save the photo on that product.
-//
-// The bool is false when the path isn't a product photo (e.g. "other/file.txt"),
-// so the Lambda knows to skip it.
+// ProductIDFromKey gets the product ID from a photo's S3 path.
+// Example: "products/prod_001/main.jpg" gives "prod_001", true.
+// An invalid path gives "", false, so process_image can skip it.
 func ProductIDFromKey(key string) (string, bool) {
 
-	// Step 1: cut "products/" off the start. found is false if it wasn't there.
+	// Step 1: remove "products/" from the start.
 	rest, found := strings.CutPrefix(key, "products/")
 
 	if !found {
 		return "", false
 	}
 
-	// Step 2: cut "/main.jpg" off the end. What's left is the id - one part,
-	// not empty, with no "/" inside.
+	// Step 2: remove "/main.jpg" from the end.
 	id, found := strings.CutSuffix(rest, "/main.jpg")
 
+	// Reject a missing ending, an empty ID, or an ID containing "/".
 	if !found || id == "" || strings.Contains(id, "/") {
 		return "", false
 	}
@@ -91,16 +76,29 @@ func ProductIDFromKey(key string) (string, bool) {
 
 // ---------------------------------------------------------------------
 
-// UploadURL signs a PUT for key: whoever holds the URL can upload one JPEG to
-// that key, and nothing else, for an hour.
+// UploadURL creates a temporary upload link for the given S3 path (key).
+// The client uploads using HTTP PUT with Content-Type: image/jpeg.
 func (p *Presigner) UploadURL(ctx context.Context, key string) (string, error) {
+
+	// Step 1: set the bucket, photo path and required content type.
 	input := &s3.PutObjectInput{
 		Bucket:      aws.String(p.bucket),
 		Key:         aws.String(key),
 		ContentType: aws.String(ImageContentType),
 	}
 
-	req, err := p.client.PresignPutObject(ctx, input, s3.WithPresignExpires(URLExpiry), keepContentType)
+	// Step 2: include Content-Type in the link's signature.
+	// The SDK normally removes it, so add our step to put it back.
+	contentTypeOption := s3.WithAPIOptions(addContentTypeStage)
+	presignOption := s3.WithPresignClientFromClientOptions(contentTypeOption)
+
+	// Step 3: create the upload link with an expiry time.
+	req, err := p.client.PresignPutObject(
+		ctx,
+		input,
+		s3.WithPresignExpires(URLLifetime),
+		presignOption,
+	)
 
 	if err != nil {
 		return "", fmt.Errorf("sign upload url for %s: %w", key, err)
@@ -111,72 +109,52 @@ func (p *Presigner) UploadURL(ctx context.Context, key string) (string, error) {
 
 // ---------------------------------------------------------------------
 
-// keepContentType makes sure an upload link only accepts JPEGs.
-//
-// The problem: when the Go SDK makes a signed link, it drops the Content-Type
-// header, so the link would accept any file type.
-//
-// The fix: the SDK builds each request in stages, one after another. This adds
-// one extra stage, setContentType below, that puts the header back just before
-// the link is signed. UploadURL passes it to PresignPutObject.
-//
-// The three functions work as a chain:
-// keepContentType -> addContentTypeStage -> setContentType.
-func keepContentType(o *s3.PresignOptions) {
-
-	// Ask the SDK to run addContentTypeStage when it builds this link.
-	o.ClientOptions = append(o.ClientOptions, func(opts *s3.Options) {
-		opts.APIOptions = append(opts.APIOptions, addContentTypeStage)
-	})
-}
-
-// ---------------------------------------------------------------------
-
-// addContentTypeStage adds setContentType to the SDK's list of stages.
-// stack is that list; the SDK hands it over so we can add to it.
-func addContentTypeStage(stack *middleware.Stack) error {
-
-	// Turn setContentType into a stage. The name is only a label.
-	stage := middleware.BuildMiddlewareFunc("KeepContentType", setContentType)
-
-	// Put it last, so it runs after the SDK's own stage that drops the header.
-	return stack.Build.Add(stage, middleware.After)
-}
-
-// ---------------------------------------------------------------------
-
-// setContentType is the extra stage itself: it sets the Content-Type header
-// back to image/jpeg. Its long signature is just the shape every stage must
-// have; only the request in `in` and the `next` stage matter here.
-func setContentType(ctx context.Context, in middleware.BuildInput, next middleware.BuildHandler) (middleware.BuildOutput, middleware.Metadata, error) {
-
-	// The request arrives as a general type; check it's an HTTP request first.
-	req, ok := in.Request.(*smithyhttp.Request)
-
-	// Put the header back.
-	if ok {
-		req.Header.Set("Content-Type", ImageContentType)
-	}
-
-	// Pass the request on to the next stage, which ends with signing the link.
-	return next.HandleBuild(ctx, in)
-}
-
-// ---------------------------------------------------------------------
-
-// DownloadURL signs a GET for key: whoever holds the URL can download that one
-// photo, for an hour.
+// DownloadURL creates a temporary download link for the given S3 path (key).
+// The client downloads the photo using HTTP GET.
 func (p *Presigner) DownloadURL(ctx context.Context, key string) (string, error) {
+
+	// Step 1: set the bucket and photo path.
 	input := &s3.GetObjectInput{
 		Bucket: aws.String(p.bucket),
 		Key:    aws.String(key),
 	}
 
-	req, err := p.client.PresignGetObject(ctx, input, s3.WithPresignExpires(URLExpiry))
+	// Step 2: create the download link with an expiry time.
+	req, err := p.client.PresignGetObject(ctx, input, s3.WithPresignExpires(URLLifetime))
 
 	if err != nil {
 		return "", fmt.Errorf("sign download url for %s: %w", key, err)
 	}
 
 	return req.URL, nil
+}
+
+// ---------------------------------------------------------------------
+
+// addContentTypeStage adds our Content-Type step to the SDK's request setup.
+func addContentTypeStage(stack *middleware.Stack) error {
+
+	// Step 1: turn setContentType into an SDK step named KeepContentType.
+	stage := middleware.BuildMiddlewareFunc("KeepContentType", setContentType)
+
+	// Step 2: put it last, so it runs after the SDK removes the header.
+	return stack.Build.Add(stage, middleware.After)
+}
+
+// ---------------------------------------------------------------------
+
+// setContentType puts Content-Type: image/jpeg back on the request
+// before the SDK signs the upload link.
+func setContentType(ctx context.Context, in middleware.BuildInput, next middleware.BuildHandler) (middleware.BuildOutput, middleware.Metadata, error) {
+
+	// Step 1: check that we have an HTTP request.
+	req, ok := in.Request.(*smithyhttp.Request)
+
+	// Step 2: set its Content-Type to image/jpeg.
+	if ok {
+		req.Header.Set("Content-Type", ImageContentType)
+	}
+
+	// Step 3: let the SDK continue preparing the request.
+	return next.HandleBuild(ctx, in)
 }
