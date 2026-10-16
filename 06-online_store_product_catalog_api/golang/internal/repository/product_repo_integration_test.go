@@ -77,7 +77,7 @@ func newTestRepository(t *testing.T) (*ProductRepository, context.Context) {
 		},
 		GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{
 			{
-				IndexName:  aws.String(categoryIndex),
+				IndexName:  aws.String(categoryIndexName),
 				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
 				KeySchema: []types.KeySchemaElement{
 					{AttributeName: aws.String("category"), KeyType: types.KeyTypeHash},

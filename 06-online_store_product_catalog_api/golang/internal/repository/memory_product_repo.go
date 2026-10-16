@@ -5,22 +5,20 @@ import (
 	"context"
 )
 
-// This line only checks, when the code compiles, that *MemoryProductRepository
-// has all of Store's methods (Store is in cached_product_repo.go).
-var _ Store = (*MemoryProductRepository)(nil)
-
-// MemoryProductRepository holds the catalog in memory, like the course's catalog.py.
-// The Lambdas move to DynamoDB; this stays as the test data.
-//
-// Its methods take a ctx and return an error only so they match the DynamoDB
-// version, where a call can actually fail. Here they never do.
+// MemoryProductRepository stores products in memory for unit tests.
+// It follows the same product rules as the DynamoDB repository, without AWS calls.
 type MemoryProductRepository struct {
-	products []models.Product
+	products []models.Product // in-memory product list
 }
+
+// Check at build time that *MemoryProductRepository has all methods required by Store.
+// The build fails if a method is missing or its signature does not match.
+var _ Store = (*MemoryProductRepository)(nil)
 
 // ---------------------------------------------------------------------
 
-// NewMemoryProductRepository returns a repository with the course's three products.
+// NewMemoryProductRepository creates a repository with three sample products.
+// Each call starts with a fresh product list for tests.
 func NewMemoryProductRepository() *MemoryProductRepository {
 	return &MemoryProductRepository{
 		products: []models.Product{
@@ -36,12 +34,12 @@ func NewMemoryProductRepository() *MemoryProductRepository {
 
 // ---------------------------------------------------------------------
 
-// GetProduct returns the product with this id. The bool is false when there is
-// no such product, the same "comma ok" style as reading from a Go map.
+// GetProduct finds a product in memory using its ID.
+// A missing product returns found = false and no error.
 func (r *MemoryProductRepository) GetProduct(ctx context.Context, id string) (models.Product, bool, error) {
-	for _, p := range r.products {
-		if p.ID == id {
-			return p, true, nil
+	for _, product := range r.products {
+		if product.ID == id {
+			return product, true, nil
 		}
 	}
 	return models.Product{}, false, nil
@@ -49,41 +47,43 @@ func (r *MemoryProductRepository) GetProduct(ctx context.Context, id string) (mo
 
 // ---------------------------------------------------------------------
 
-// GetAllProducts returns every product in the catalog.
+// GetAllProducts returns all products currently stored in memory.
 func (r *MemoryProductRepository) GetAllProducts(ctx context.Context) ([]models.Product, error) {
 	return r.products, nil
 }
 
 // ---------------------------------------------------------------------
 
-// GetProductsByCategory returns the products in a category. The match is exact,
-// the same as the DynamoDB query: "electronics" doesn't find "Electronics".
+// GetProductsByCategory returns in-memory products in the given category.
+// The match is case-sensitive: "electronics" does not match "Electronics".
 func (r *MemoryProductRepository) GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error) {
-	// Start from an empty slice, not nil: nil turns into JSON null, and an API
-	// with no matches should answer [] instead.
+	// Step 1: use an empty slice so an empty result encodes as JSON [], not null.
 	matches := []models.Product{}
 
-	for _, p := range r.products {
-		if p.Category == category {
-			matches = append(matches, p)
+	// Step 2: add each product whose category matches.
+	for _, product := range r.products {
+		if product.Category == category {
+			matches = append(matches, product)
 		}
 	}
+
 	return matches, nil
 }
 
 // ---------------------------------------------------------------------
 
-// InsertProduct adds a product, or returns ErrProductExists if the id is taken -
-// the same rule as the DynamoDB version.
+// InsertProduct adds a product to memory.
+// If the ID already exists, it returns ErrProductExists.
 func (r *MemoryProductRepository) InsertProduct(ctx context.Context, product models.Product) error {
-	// Step 1: refuse an id that's already taken.
+	// Step 1: check whether a product already uses this ID.
+	// This in-memory lookup cannot fail, so its error result is ignored.
 	_, exists, _ := r.GetProduct(ctx, product.ID)
 
 	if exists {
 		return ErrProductExists
 	}
 
-	// Step 2: add it.
+	// Step 2: add the new product to the in-memory list.
 	r.products = append(r.products, product)
 
 	return nil
@@ -91,59 +91,63 @@ func (r *MemoryProductRepository) InsertProduct(ctx context.Context, product mod
 
 // ---------------------------------------------------------------------
 
-// UpdateProduct replaces an existing product's values - the same rules as the
-// DynamoDB version: ErrProductNotFound for a missing id, ErrVersionConflict for
-// a stale version.
+// UpdateProduct updates an existing product in memory.
+// Missing IDs return ErrProductNotFound; version mismatches return ErrVersionConflict.
 func (r *MemoryProductRepository) UpdateProduct(ctx context.Context, product models.Product) (models.Product, error) {
-	for i, existing := range r.products {
+	// Step 1: find the product with this ID.
+	for index, existing := range r.products {
 
 		if existing.ID != product.ID {
 			continue
 		}
 
-		// Step 1: the client must have read the current version.
+		// Step 2: require the same version as the stored product.
 		if existing.Version != product.Version {
 			return models.Product{}, ErrVersionConflict
 		}
 
-		// Step 2: keep when and by whom it was created, and move the version on.
+		// Step 3: keep the original creation details and increase the version.
 		product.CreatedAt = existing.CreatedAt
 		product.CreatedBy = existing.CreatedBy
 		product.Version = existing.Version + 1
 
-		// Step 3: keep the photo. A PUT never sends the photo fields, and the
-		// DynamoDB SET leaves them alone, so this copy must too.
+		// Step 4: keep the photo details; editing product data must not replace them.
 		product.ImageKey = existing.ImageKey
 		product.ImageSize = existing.ImageSize
 		product.ImageUploadedAt = existing.ImageUploadedAt
 
-		r.products[i] = product
+		// Step 5: replace the stored product and return the updated value.
+		r.products[index] = product
 
 		return product, nil
 	}
 
+	// No product matched this ID.
 	return models.Product{}, ErrProductNotFound
 }
 
 // ---------------------------------------------------------------------
 
-// SetImage saves a product's photo details - the same rules as the DynamoDB
-// version: only the three image fields change, never version, and a missing
-// product gives ErrProductNotFound instead of creating one.
+// SetImage updates a product's photo details in memory.
+// Only the S3 key, size and upload time change; version stays the same.
+// A missing product returns ErrProductNotFound.
 func (r *MemoryProductRepository) SetImage(ctx context.Context, id, key string, size int64, uploadedAt string) error {
-	for i := range r.products {
+	// Step 1: find the product with this ID.
+	for index := range r.products {
 
-		if r.products[i].ID != id {
+		if r.products[index].ID != id {
 			continue
 		}
 
-		r.products[i].ImageKey = key
-		r.products[i].ImageSize = size
-		r.products[i].ImageUploadedAt = uploadedAt
+		// Step 2: save the photo details on the matching product.
+		r.products[index].ImageKey = key
+		r.products[index].ImageSize = size
+		r.products[index].ImageUploadedAt = uploadedAt
 
 		return nil
 	}
 
+	// No product matched this ID.
 	return ErrProductNotFound
 }
 

@@ -13,51 +13,52 @@ import (
 	"github.com/aws/smithy-go"
 )
 
-// The GSI that lets products be queried by category without a scan.
-const categoryIndex = "category-index"
+// categoryIndexName is the name of the DynamoDB global secondary index (GSI).
+// It uses the category field to find products without scanning the whole table.
+const categoryIndexName = "category-index"
 
-// ErrProductExists means an insert found a product with that id already there.
-// The handler turns it into 409 Conflict.
+// ErrProductExists means a product with this ID already exists.
+// The API handler returns 409 Conflict.
 var ErrProductExists = errors.New("product already exists")
 
-// ErrProductNotFound means an update found no product with that id. The handler
-// turns it into 404 Not Found.
+// ErrProductNotFound means the product being updated does not exist.
+// The API handler returns 404 Not Found.
 var ErrProductNotFound = errors.New("product not found")
 
-// ErrVersionConflict means someone else updated the product since the client
-// read it. The handler turns it into 409 Conflict.
+// ErrVersionConflict means the update uses an old product version.
+// The product has changed since the client read it, so the API returns 409 Conflict.
 var ErrVersionConflict = errors.New("product was modified by another user")
 
-// ErrUnavailable means DynamoDB is busy (throttling us) even after the SDK's
-// own retries. It clears up on its own, so the handler turns it into 503
-// Service Unavailable - "try again later" - instead of 500.
+// ErrUnavailable means DynamoDB is limiting requests, even after SDK retries.
+// The API returns 503 Service Unavailable: the client can try again later.
 var ErrUnavailable = errors.New("service temporarily unavailable")
 
-// This line only checks, when the code compiles, that *ProductRepository has
-// all of Store's methods (Store is in cached_product_repo.go).
-var _ Store = (*ProductRepository)(nil)
-
-// ProductRepository reads the catalog from the Products table - the Go version
-// of the course's products_db.py.
+// ProductRepository reads and saves products in DynamoDB.
 type ProductRepository struct {
-	client    *dynamodb.Client
-	tableName string
+	client    *dynamodb.Client // sends requests to DynamoDB
+	tableName string           // name of the products table
 }
+
+// Check at build time that *ProductRepository has all methods required by Store.
+// The build fails if a method is missing or its signature does not match.
+var _ Store = (*ProductRepository)(nil)
 
 // ---------------------------------------------------------------------
 
+// NewProductRepository creates a repository using the given client and table name.
+// It does not contact AWS or create the table.
 func NewProductRepository(client *dynamodb.Client, tableName string) *ProductRepository {
 	return &ProductRepository{client: client, tableName: tableName}
 }
 
 // ---------------------------------------------------------------------
 
-// GetProduct looks one product up by its partition key - the fastest, cheapest
-// read DynamoDB has.
+// GetProduct reads one product from DynamoDB using its ID.
+// A missing product returns found = false and no error.
 func (r *ProductRepository) GetProduct(ctx context.Context, id string) (models.Product, bool, error) {
 
-	// Step 1: ask for the item with this id. The key's value is typed: S means
-	// a string attribute.
+	// Step 1: prepare the request with the table name and product ID.
+	// AttributeValueMemberS tells DynamoDB the ID is a string.
 	input := &dynamodb.GetItemInput{
 		TableName: aws.String(r.tableName),
 		Key: map[string]types.AttributeValue{
@@ -65,8 +66,10 @@ func (r *ProductRepository) GetProduct(ctx context.Context, id string) (models.P
 		},
 	}
 
-	out, err := r.client.GetItem(ctx, input)
+	// Step 2: send the request and check for errors.
+	response, err := r.client.GetItem(ctx, input)
 
+	// If DynamoDB still limits requests after SDK retries, return ErrUnavailable.
 	if isThrottled(err) {
 		return models.Product{}, false, fmt.Errorf("%w: get product %s: %v", ErrUnavailable, id, err)
 	}
@@ -75,36 +78,36 @@ func (r *ProductRepository) GetProduct(ctx context.Context, id string) (models.P
 		return models.Product{}, false, fmt.Errorf("get product %s: %w", id, err)
 	}
 
-	// Step 2: a missing product isn't an error in DynamoDB - the item just
-	// comes back empty.
-	if out.Item == nil {
+	// Step 3: return found = false if DynamoDB returned no item.
+	if response.Item == nil {
 		return models.Product{}, false, nil
 	}
 
-	// Step 3: DynamoDB item -> Go struct, using the dynamodbav tags.
+	// Step 4: convert the DynamoDB item into a Product using its dynamodbav tags.
 	var product models.Product
-	err = attributevalue.UnmarshalMap(out.Item, &product)
+	err = attributevalue.UnmarshalMap(response.Item, &product)
 
 	if err != nil {
 		return models.Product{}, false, fmt.Errorf("read product %s: %w", id, err)
 	}
 
+	// Step 5: return the product with found = true.
 	return product, true, nil
 }
 
 // ---------------------------------------------------------------------
 
-// GetAllProducts reads every item with a Scan, as the course does. Fine for a
-// handful of products; on a real catalog a Scan is slow and expensive, and one
-// call returns at most 1 MB, so it would also need pagination.
+// GetAllProducts reads products using one DynamoDB Scan call.
+// It returns only the first page (up to 1 MB); pagination is not implemented.
 func (r *ProductRepository) GetAllProducts(ctx context.Context) ([]models.Product, error) {
 
-	// Step 1: read the whole table.
+	// Step 1: prepare a Scan request for the products table.
 	input := &dynamodb.ScanInput{
 		TableName: aws.String(r.tableName),
 	}
 
-	out, err := r.client.Scan(ctx, input)
+	// Step 2: send the request and check for errors.
+	response, err := r.client.Scan(ctx, input)
 
 	if isThrottled(err) {
 		return nil, fmt.Errorf("%w: scan products: %v", ErrUnavailable, err)
@@ -114,29 +117,31 @@ func (r *ProductRepository) GetAllProducts(ctx context.Context) ([]models.Produc
 		return nil, fmt.Errorf("scan products: %w", err)
 	}
 
-	// Step 2: DynamoDB items -> products.
-	return toProducts(out.Items)
+	// Step 3: convert the returned DynamoDB items into products.
+	return decodeProducts(response.Items)
 }
 
 // ---------------------------------------------------------------------
 
-// GetProductsByCategory queries the category-index GSI, so it reads only the
-// products in that category. The match is exact: "electronics" won't find
-// "Electronics".
+// GetProductsByCategory reads products using the category-index GSI.
+// Category names must match exactly: "electronics" does not match "Electronics".
+// It returns only the first page (up to 1 MB); pagination is not implemented.
 func (r *ProductRepository) GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error) {
 
-	// Step 1: query the index for this category. :category is a placeholder,
-	// filled in from ExpressionAttributeValues.
+	// Step 1: prepare a Query request using the category index.
+	// In "category = :category", category is the field and :category is a
+	// placeholder filled from ExpressionAttributeValues below.
 	input := &dynamodb.QueryInput{
 		TableName:              aws.String(r.tableName),
-		IndexName:              aws.String(categoryIndex),
+		IndexName:              aws.String(categoryIndexName),
 		KeyConditionExpression: aws.String("category = :category"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":category": &types.AttributeValueMemberS{Value: category},
 		},
 	}
 
-	out, err := r.client.Query(ctx, input)
+	// Step 2: send the request and check for errors.
+	response, err := r.client.Query(ctx, input)
 
 	if isThrottled(err) {
 		return nil, fmt.Errorf("%w: query products in %s: %v", ErrUnavailable, category, err)
@@ -146,43 +151,43 @@ func (r *ProductRepository) GetProductsByCategory(ctx context.Context, category 
 		return nil, fmt.Errorf("query products in %s: %w", category, err)
 	}
 
-	// Step 2: DynamoDB items -> products.
-	return toProducts(out.Items)
+	// Step 3: convert the returned DynamoDB items into products.
+	return decodeProducts(response.Items)
 }
 
 // ---------------------------------------------------------------------
 
-// InsertProduct stores a new product - the course's insert_product.
+// InsertProduct saves a new product in DynamoDB.
+// If the ID already exists, it returns ErrProductExists instead of overwriting it.
 func (r *ProductRepository) InsertProduct(ctx context.Context, product models.Product) error {
 
-	// Step 1: turn the Go struct into a DynamoDB item, using the dynamodbav tags
-	// on models.Product.
+	// Step 1: convert the Product into a DynamoDB item using its dynamodbav tags.
 	item, err := attributevalue.MarshalMap(product)
 
 	if err != nil {
 		return fmt.Errorf("prepare product %s: %w", product.ID, err)
 	}
 
-	// Step 2: the write. On its own, PutItem would silently replace a product
-	// with the same id; the condition makes DynamoDB refuse instead, so this
-	// only ever creates.
+	// Step 2: prepare the write. The condition allows it only if this ID is unused.
+	// Without the condition, PutItem would replace an existing product.
 	input := &dynamodb.PutItemInput{
 		TableName:           aws.String(r.tableName),
 		Item:                item,
 		ConditionExpression: aws.String("attribute_not_exists(id)"),
 	}
 
+	// Step 3: send the request to DynamoDB.
 	_, err = r.client.PutItem(ctx, input)
 
-	// Step 3: a refused condition comes back as its own error type.
-	// errors.As checks whether err is that type, so the handler can answer
-	// 409 Conflict for it rather than 500.
+	// Step 4: return ErrProductExists if DynamoDB rejected the duplicate ID.
+	// errors.As checks for DynamoDB's ConditionalCheckFailedException error.
 	var conditionFailed *types.ConditionalCheckFailedException
 
 	if errors.As(err, &conditionFailed) {
 		return ErrProductExists
 	}
 
+	// Step 5: handle throttling or any other write error.
 	if isThrottled(err) {
 		return fmt.Errorf("%w: insert product %s: %v", ErrUnavailable, product.ID, err)
 	}
@@ -196,14 +201,12 @@ func (r *ProductRepository) InsertProduct(ctx context.Context, product models.Pr
 
 // ---------------------------------------------------------------------
 
-// UpdateProduct changes an existing product - the course's
-// update_product_with_version. product holds the id, the new values,
-// updated_at/updated_by, and the version the client read. It returns the
-// product as stored after the update.
+// UpdateProduct updates an existing product using the version the client read.
+// It increases the version by one and returns the updated product.
 func (r *ProductRepository) UpdateProduct(ctx context.Context, product models.Product) (models.Product, error) {
 
-	// Step 1: the new values. Each :name in the expressions below is a
-	// placeholder, filled in from this map.
+	// Step 1: prepare the new values and the expected and next version numbers.
+	// They fill placeholders such as :title and :expected_version below.
 	values, err := attributevalue.MarshalMap(map[string]any{
 		":title":            product.Title,
 		":category":         product.Category,
@@ -219,9 +222,8 @@ func (r *ProductRepository) UpdateProduct(ctx context.Context, product models.Pr
 		return models.Product{}, fmt.Errorf("prepare product %s: %w", product.ID, err)
 	}
 
-	// Step 2: the update. SET changes only the attributes it names, so
-	// created_at and created_by stay as they were. The condition only lets it
-	// through if the product exists AND is still at the version the client read.
+	// Step 2: prepare the update with an existence and version check.
+	// SET leaves created_at, created_by and the image fields unchanged.
 	input := &dynamodb.UpdateItemInput{
 		TableName: aws.String(r.tableName),
 		Key: map[string]types.AttributeValue{
@@ -234,26 +236,36 @@ func (r *ProductRepository) UpdateProduct(ctx context.Context, product models.Pr
 		ConditionExpression:       aws.String("attribute_exists(id) AND version = :expected_version"),
 		ExpressionAttributeValues: values,
 
-		// Return the whole product as it is after the update.
+		// Ask DynamoDB to return the whole product after updating it.
 		ReturnValues: types.ReturnValueAllNew,
 	}
 
-	out, err := r.client.UpdateItem(ctx, input)
+	// Step 3: send the request to DynamoDB.
+	response, err := r.client.UpdateItem(ctx, input)
 
-	// Step 3: a refused condition means one of two things - no such product,
-	// or a different version. One lookup tells them apart.
+	// Step 4: handle a missing product or an old version.
+	// errors.As recognises DynamoDB's failed-condition error.
 	var conditionFailed *types.ConditionalCheckFailedException
 
 	if errors.As(err, &conditionFailed) {
-		_, exists, _ := r.GetProduct(ctx, product.ID)
+		// Check whether the product exists with this ID.
+		_, exists, lookupErr := r.GetProduct(ctx, product.ID)
 
+		// The lookup failed: return its error, not "product not found".
+		if lookupErr != nil {
+			return models.Product{}, lookupErr
+		}
+
+		// The lookup worked, but no product was found.
 		if !exists {
 			return models.Product{}, ErrProductNotFound
 		}
 
+		// Product found: report a version conflict.
 		return models.Product{}, ErrVersionConflict
 	}
 
+	// Step 5: handle throttling or any other update error.
 	if isThrottled(err) {
 		return models.Product{}, fmt.Errorf("%w: update product %s: %v", ErrUnavailable, product.ID, err)
 	}
@@ -262,9 +274,9 @@ func (r *ProductRepository) UpdateProduct(ctx context.Context, product models.Pr
 		return models.Product{}, fmt.Errorf("update product %s: %w", product.ID, err)
 	}
 
-	// Step 4: DynamoDB item -> Go struct.
+	// Step 6: convert the returned item into a Product and return it.
 	var updated models.Product
-	err = attributevalue.UnmarshalMap(out.Attributes, &updated)
+	err = attributevalue.UnmarshalMap(response.Attributes, &updated)
 
 	if err != nil {
 		return models.Product{}, fmt.Errorf("read product %s: %w", product.ID, err)
@@ -275,13 +287,12 @@ func (r *ProductRepository) UpdateProduct(ctx context.Context, product models.Pr
 
 // ---------------------------------------------------------------------
 
-// SetImage saves a product's photo details - called by the S3 trigger once a
-// photo really lands. It only touches the three image fields, never version or
-// the rest, so it can't overwrite a PUT (and a PUT never touches these).
+// SetImage saves a product photo's S3 key, size and upload time.
+// The S3-triggered Lambda calls it after an upload. Other product fields,
+// including version, stay unchanged.
 func (r *ProductRepository) SetImage(ctx context.Context, id, key string, size int64, uploadedAt string) error {
 
-	// Step 1: the new values. Each :name below is a placeholder, filled in
-	// from this map.
+	// Step 1: prepare values for the :key, :size and :uploaded_at placeholders.
 	values, err := attributevalue.MarshalMap(map[string]any{
 		":key":         key,
 		":size":        size,
@@ -292,9 +303,8 @@ func (r *ProductRepository) SetImage(ctx context.Context, id, key string, size i
 		return fmt.Errorf("prepare image for product %s: %w", id, err)
 	}
 
-	// Step 2: the update. attribute_exists(id) means a photo for a product
-	// that doesn't exist fails, instead of creating a product that has nothing
-	// but a photo.
+	// Step 2: prepare an update that requires the product to exist.
+	// The condition prevents creating a product with only photo details.
 	input := &dynamodb.UpdateItemInput{
 		TableName: aws.String(r.tableName),
 		Key: map[string]types.AttributeValue{
@@ -305,15 +315,17 @@ func (r *ProductRepository) SetImage(ctx context.Context, id, key string, size i
 		ExpressionAttributeValues: values,
 	}
 
+	// Step 3: send the request to DynamoDB.
 	_, err = r.client.UpdateItem(ctx, input)
 
-	// Step 3: a refused condition here can only mean there's no such product.
+	// Step 4: a failed existence check means the product is missing.
 	var conditionFailed *types.ConditionalCheckFailedException
 
 	if errors.As(err, &conditionFailed) {
 		return ErrProductNotFound
 	}
 
+	// Step 5: handle throttling or any other update error.
 	if isThrottled(err) {
 		return fmt.Errorf("%w: set image for product %s: %v", ErrUnavailable, id, err)
 	}
@@ -327,11 +339,12 @@ func (r *ProductRepository) SetImage(ctx context.Context, id, key string, size i
 
 // ---------------------------------------------------------------------
 
-// toProducts turns a list of DynamoDB items into products. It always returns a
-// slice, never nil, so an empty result answers [] rather than null.
-func toProducts(items []map[string]types.AttributeValue) ([]models.Product, error) {
+// decodeProducts converts DynamoDB items into a slice of products.
+func decodeProducts(items []map[string]types.AttributeValue) ([]models.Product, error) {
+	// Step 1: use an empty slice so an empty result encodes as JSON [], not null.
 	products := []models.Product{}
 
+	// Step 2: convert each item into a Product and add it to the slice.
 	for _, item := range items {
 		var product models.Product
 		err := attributevalue.UnmarshalMap(item, &product)
@@ -348,24 +361,20 @@ func toProducts(items []map[string]types.AttributeValue) ([]models.Product, erro
 
 // ---------------------------------------------------------------------
 
-// isThrottled says whether err means DynamoDB is busy. By the time an error
-// gets here, the SDK has already retried it a few times (with backoff and
-// jitter), so there is no retry here - just a label, so the handler can
-// answer 503 "try again later" instead of 500.
+// isThrottled checks whether an error means DynamoDB is limiting requests.
+// The SDK handles retries; callers use this result to return ErrUnavailable.
 func isThrottled(err error) bool {
 
-	// Step 1: find the AWS error. The SDK wraps it in layers, and only the
-	// innermost has the code. errors.As opens them one by one and stops at the
-	// first with an ErrorCode() method, which every AWS error has. None found
-	// means not an AWS error (or nil), so not throttling.
+	// Step 1: find an AWS API error, including inside wrapped errors.
+	// No match (including nil) means this is not a throttling error.
 	var apiErr smithy.APIError
 
 	if !errors.As(err, &apiErr) {
 		return false
 	}
 
-	// Step 2: check the code. An interface, not one exact type like
-	// ConditionalCheckFailedException, because two of these codes have no Go type.
+	// Step 2: return true for these DynamoDB request-limit error codes.
+	// smithy.APIError lets us read the code from different AWS error types.
 	switch apiErr.ErrorCode() {
 	case "ProvisionedThroughputExceededException", "ThrottlingException", "RequestLimitExceeded":
 		return true

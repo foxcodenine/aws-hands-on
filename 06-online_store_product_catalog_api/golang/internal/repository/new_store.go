@@ -8,16 +8,11 @@ import (
 	"log/slog"
 )
 
-// NewStore runs once, when a Lambda starts. It gives back what the Lambda
-// uses to read and save products:
-//
-//   - no CACHE_ENDPOINT:           DynamoDB only
-//   - CACHE_ENDPOINT set:          the cache first, then DynamoDB
-//   - CACHE_ENDPOINT set, but the
-//     cache can't be reached:      DynamoDB only, and a WARN in the logs
+// NewStore creates the product repository used by a Lambda.
+// Without a cache endpoint, or if the cache connection fails, it uses DynamoDB only.
+// When the cache is connected, CacheOn controls whether reads use it.
 func NewStore(ctx context.Context, tableName, cacheEndpoint, configPath string) (Store, error) {
-
-	// Step 1: connect to DynamoDB.
+	// Step 1: create the DynamoDB client and product repository.
 	client, err := db.NewClient(ctx)
 
 	if err != nil {
@@ -26,13 +21,13 @@ func NewStore(ctx context.Context, tableName, cacheEndpoint, configPath string) 
 
 	store := NewProductRepository(client, tableName)
 
-	// Step 2: no cache? Give back DynamoDB only.
+	// Step 2: without a cache endpoint, return the DynamoDB repository directly.
 	if cacheEndpoint == "" {
 		return store, nil
 	}
 
-	// Step 3: connect to the cache. true = encrypted, which ElastiCache needs.
-	// Can't connect? Give back DynamoDB only.
+	// Step 3: connect to Valkey. true enables TLS (an encrypted connection).
+	// If the connection fails, log a warning and use DynamoDB only.
 	valkey, err := cache.NewValkeyCache(cacheEndpoint, true)
 
 	if err != nil {
@@ -41,8 +36,8 @@ func NewStore(ctx context.Context, tableName, cacheEndpoint, configPath string) 
 		return store, nil
 	}
 
-	// Step 4: the settings. With a path, cache settings from Parameter Store;
-	// without one, use the defaults.
+	// Step 4: start with default cache settings.
+	// With a parameter path, load CacheOn and ProductTTL on the first settings request.
 	cachedSettings := settings.Always(settings.Defaults)
 
 	if configPath != "" {
@@ -55,6 +50,6 @@ func NewStore(ctx context.Context, tableName, cacheEndpoint, configPath string) 
 		cachedSettings = settings.NewCachedSettings(settings.ParameterStore{Client: ssmClient}, configPath)
 	}
 
-	// Step 5: the cache in front of DynamoDB.
+	// Step 5: add the cache and settings to the product repository, then return it.
 	return NewCachedProductRepository(store, valkey, cachedSettings), nil
 }

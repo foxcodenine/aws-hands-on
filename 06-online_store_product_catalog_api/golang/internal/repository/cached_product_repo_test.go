@@ -8,6 +8,7 @@ import (
 	"06-online_store_product_catalog_api/internal/settings"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -243,37 +244,83 @@ func TestCachedListsStillAnswerWhenTheCacheIsDown(t *testing.T) {
 
 // ---------------------------------------------------------------------
 
-// Checks that a PUT through the wrapper forgets the old copy: read, change,
-// read again, and the second read has the new title, not the cached one.
-func TestCachedUpdateProductForgetsTheOldCopy(t *testing.T) {
-	// Arrange: read once, so the cache holds a copy of prod_001.
+// Checks that an update clears the product copy and cached lists.
+// A category change must refresh both the old and new category lists.
+func TestCachedUpdateProductForgetsTheOldCopyAndLists(t *testing.T) {
+	// Arrange: cache the product, full list and both category lists.
 	repo, _, _ := newCachedRepo()
 	ctx := context.Background()
 
-	product, _, err := repo.GetProduct(ctx, "prod_001")
+	product, found, err := repo.GetProduct(ctx, "prod_001")
 
-	if err != nil {
-		t.Fatalf("first read: %v", err)
+	if err != nil || !found {
+		t.Fatalf("first read: found = %v, err = %v", found, err)
 	}
 
-	// Act: change it through the wrapper - this time the cache knows.
-	product.Title = "Changed through the wrapper"
+	_, err = repo.GetAllProducts(ctx)
 
-	_, err = repo.UpdateProduct(ctx, product)
+	if err != nil {
+		t.Fatalf("cache the full list: %v", err)
+	}
+
+	for _, category := range []string{"Electronics", "Home"} {
+		_, err = repo.GetProductsByCategory(ctx, category)
+
+		if err != nil {
+			t.Fatalf("cache %s: %v", category, err)
+		}
+	}
+
+	// Act: change the details and move the product from Electronics to Home.
+	product.Title = "Changed through the wrapper"
+	product.Price = 249.99
+	product.Category = "Home"
+
+	updated, err := repo.UpdateProduct(ctx, product)
 
 	if err != nil {
 		t.Fatalf("UpdateProduct: %v", err)
 	}
 
-	again, _, err := repo.GetProduct(ctx, "prod_001")
+	// Assert: the product and lists show the updated details and category.
+	again, found, err := repo.GetProduct(ctx, "prod_001")
 
-	// Assert: the second read has the new title.
-	if err != nil {
-		t.Fatalf("second read: %v", err)
+	if err != nil || !found {
+		t.Fatalf("second read: found = %v, err = %v", found, err)
 	}
 
-	if again.Title != "Changed through the wrapper" {
-		t.Errorf("Title = %q, want the new title - the old copy wasn't forgotten", again.Title)
+	if again != updated {
+		t.Errorf("product = %+v, want %+v", again, updated)
+	}
+
+	all, err := repo.GetAllProducts(ctx)
+
+	if err != nil {
+		t.Fatalf("read the full list: %v", err)
+	}
+
+	if len(all) != 3 || !slices.Contains(all, updated) {
+		t.Errorf("full list = %+v, want 3 products including the updated product", all)
+	}
+
+	electronics, err := repo.GetProductsByCategory(ctx, "Electronics")
+
+	if err != nil {
+		t.Fatalf("read Electronics: %v", err)
+	}
+
+	if len(electronics) != 1 || electronics[0].ID != "prod_002" {
+		t.Errorf("Electronics = %+v, want only prod_002 after moving prod_001", electronics)
+	}
+
+	home, err := repo.GetProductsByCategory(ctx, "Home")
+
+	if err != nil {
+		t.Fatalf("read Home: %v", err)
+	}
+
+	if len(home) != 2 || !slices.Contains(home, updated) {
+		t.Errorf("Home = %+v, want 2 products including the updated product", home)
 	}
 }
 
@@ -318,32 +365,74 @@ func TestCachedInsertProductForgetsTheLists(t *testing.T) {
 
 // ---------------------------------------------------------------------
 
-// Checks that a new photo through the wrapper forgets the old copy: the next
-// read shows the photo.
-func TestCachedSetImageForgetsTheOldCopy(t *testing.T) {
+// Checks that a new photo appears in the product, full list and category list.
+func TestCachedSetImageForgetsTheOldCopyAndLists(t *testing.T) {
+	// Arrange: cache the product and the lists containing it.
 	repo, _, _ := newCachedRepo()
 	ctx := context.Background()
 
-	_, _, err := repo.GetProduct(ctx, "prod_001")
+	_, found, err := repo.GetProduct(ctx, "prod_001")
 
-	if err != nil {
-		t.Fatalf("first read: %v", err)
+	if err != nil || !found {
+		t.Fatalf("first read: found = %v, err = %v", found, err)
 	}
 
+	_, err = repo.GetAllProducts(ctx)
+
+	if err != nil {
+		t.Fatalf("cache the full list: %v", err)
+	}
+
+	_, err = repo.GetProductsByCategory(ctx, "Electronics")
+
+	if err != nil {
+		t.Fatalf("cache Electronics: %v", err)
+	}
+
+	// Act: save the photo through the wrapper.
 	err = repo.SetImage(ctx, "prod_001", "products/prod_001/main.jpg", 48213, "2026-10-08T10:00:00Z")
 
 	if err != nil {
 		t.Fatalf("SetImage: %v", err)
 	}
 
-	again, _, err := repo.GetProduct(ctx, "prod_001")
+	// Assert: the product and both lists show all three photo fields.
+	again, found, err := repo.GetProduct(ctx, "prod_001")
 
-	if err != nil {
-		t.Fatalf("second read: %v", err)
+	if err != nil || !found {
+		t.Fatalf("second read: found = %v, err = %v", found, err)
 	}
 
 	if again.ImageKey != "products/prod_001/main.jpg" {
 		t.Errorf("ImageKey = %q, want the new photo - the old copy wasn't forgotten", again.ImageKey)
+	}
+
+	if again.ImageSize != 48213 {
+		t.Errorf("ImageSize = %d, want 48213", again.ImageSize)
+	}
+
+	if again.ImageUploadedAt != "2026-10-08T10:00:00Z" {
+		t.Errorf("ImageUploadedAt = %q, want 2026-10-08T10:00:00Z", again.ImageUploadedAt)
+	}
+
+	all, err := repo.GetAllProducts(ctx)
+
+	if err != nil {
+		t.Fatalf("read the full list: %v", err)
+	}
+
+	if len(all) != 3 || !slices.Contains(all, again) {
+		t.Errorf("full list = %+v, want 3 products including the product with its new photo", all)
+	}
+
+	electronics, err := repo.GetProductsByCategory(ctx, "Electronics")
+
+	if err != nil {
+		t.Fatalf("read Electronics: %v", err)
+	}
+
+	if len(electronics) != 2 || !slices.Contains(electronics, again) {
+		t.Errorf("Electronics = %+v, want 2 products including the product with its new photo", electronics)
 	}
 }
 

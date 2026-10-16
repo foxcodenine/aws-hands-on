@@ -26,7 +26,7 @@ resource "aws_dynamodb_table" "products" {
   }
 
   # Used by ProductRepository.GetProductsByCategory. The name must match the
-  # categoryIndex constant in golang/internal/repository/product_repo.go.
+  # categoryIndexName constant in golang/internal/repository/product_repo.go.
   global_secondary_index {
     name = "category-index"
 
