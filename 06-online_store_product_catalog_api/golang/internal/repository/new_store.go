@@ -41,9 +41,9 @@ func NewStore(ctx context.Context, tableName, cacheEndpoint, configPath string) 
 		return store, nil
 	}
 
-	// Step 4: the settings. With a path, a Keeper that asks Parameter Store;
-	// without one, the defaults.
-	keeper := settings.Always(settings.Defaults)
+	// Step 4: the settings. With a path, cache settings from Parameter Store;
+	// without one, use the defaults.
+	cachedSettings := settings.Always(settings.Defaults)
 
 	if configPath != "" {
 		ssmClient, err := settings.NewClient(ctx)
@@ -52,9 +52,9 @@ func NewStore(ctx context.Context, tableName, cacheEndpoint, configPath string) 
 			return nil, err
 		}
 
-		keeper = settings.NewKeeper(settings.ParameterStore{Client: ssmClient}, configPath)
+		cachedSettings = settings.NewCachedSettings(settings.ParameterStore{Client: ssmClient}, configPath)
 	}
 
 	// Step 5: the cache in front of DynamoDB.
-	return NewCachedProductRepository(store, valkey, keeper), nil
+	return NewCachedProductRepository(store, valkey, cachedSettings), nil
 }

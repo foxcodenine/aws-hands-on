@@ -58,14 +58,14 @@ var _ Store = (*CachedProductRepository)(nil)
 // methods, so the handlers can use it without knowing it's there. The three
 // reads are cached; the three writes delete the copies they make out of date.
 type CachedProductRepository struct {
-	store    Store            // the real repository: DynamoDB, or the in-memory one in tests
-	cache    cache.Cache      // where the copies are kept
-	settings *settings.Keeper // cache on or off, and how long to keep a product
+	store    Store                    // the real repository: DynamoDB, or the in-memory one in tests
+	cache    cache.Cache              // where the copies are kept
+	settings *settings.CachedSettings // cache on or off, and how long to keep a product
 }
 
 // ---------------------------------------------------------------------
 
-func NewCachedProductRepository(store Store, c cache.Cache, s *settings.Keeper) *CachedProductRepository {
+func NewCachedProductRepository(store Store, c cache.Cache, s *settings.CachedSettings) *CachedProductRepository {
 	return &CachedProductRepository{store: store, cache: c, settings: s}
 }
 
@@ -93,7 +93,7 @@ func productKey(id string) string {
 // This pattern is called "cache-aside": the code checks the cache itself, and
 // fills it after a miss.
 func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (models.Product, bool, error) {
-	// Ask the Keeper. Cache off: straight to DynamoDB, no copy read or kept.
+	// Ask for the settings. Cache off: straight to DynamoDB, no copy read or kept.
 	currentSettings := r.settings.Get(ctx, time.Now())
 
 	if !currentSettings.CacheOn {
@@ -219,7 +219,7 @@ func categoryKey(category string) string {
 
 // GetAllProducts is GetProduct's cache-aside, for the full list.
 func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.Product, error) {
-	// Ask the Keeper. Cache off: straight to DynamoDB, no copy read or kept.
+	// Ask for the settings. Cache off: straight to DynamoDB, no copy read or kept.
 	currentSettings := r.settings.Get(ctx, time.Now())
 
 	if !currentSettings.CacheOn {
@@ -256,7 +256,7 @@ func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.
 
 // GetProductsByCategory is the same, for one category's list.
 func (r *CachedProductRepository) GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error) {
-	// Ask the Keeper. Cache off: straight to DynamoDB, no copy read or kept.
+	// Ask for the settings. Cache off: straight to DynamoDB, no copy read or kept.
 	currentSettings := r.settings.Get(ctx, time.Now())
 
 	if !currentSettings.CacheOn {

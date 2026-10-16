@@ -9,9 +9,9 @@ AWS Parameter Store            the real values, as text
           │
           │  asked at most every 5 minutes
           ▼
-a Keeper (one per Lambda copy, made when the Lambda starts)
+CachedSettings (one per Lambda copy, made when the Lambda starts)
   current: Settings{CacheOn: true, ProductTTL: 1 hour}   ← the copy, as Go values
-  readAt:  10:05                                         ← when it last asked
+  lastReadAttempt: 10:05                              ← when it last tried to read settings
           │
           │  r.settings.Get(ctx, time.Now())
           ▼
@@ -23,4 +23,4 @@ So:
 
 - **Parameter Store** holds the real values. I change them there.
 - **The settings package** is the code: how to ask, how to turn the text into Go values, and how long to remember them. It reads the values someone may change while the API is running. Unlike environment variables, they change without a deploy.
-- **The Keeper** holds the copy while the Lambda is running.
+- **CachedSettings** holds the copy while the Lambda is running.
