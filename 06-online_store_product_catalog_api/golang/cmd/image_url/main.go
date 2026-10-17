@@ -13,7 +13,8 @@ import (
 	"github.com/aws/aws-lambda-go/lambda"
 )
 
-// main is the only place that exits - everything below it returns errors.
+// main starts the image-url Lambda.
+// If startup fails, it logs the error and stops the program.
 func main() {
 	err := run()
 
@@ -25,12 +26,14 @@ func main() {
 
 // ---------------------------------------------------------------------
 
+// run prepares the handler once at startup, then starts Lambda's request loop.
+// Startup errors go back to main.
 func run() error {
-	// Step 1: JSON logs for CloudWatch.
+	// Step 1: set up JSON logging.
 	logging.Setup()
 
-	// Step 2: which table and which bucket. Both set by Terraform; checked here
-	// so a missing value fails at startup with a clear message.
+	// Step 2: read the Lambda's environment variables.
+	// A missing table or bucket name stops startup with a clear error.
 	tableName := os.Getenv("PRODUCTS_TABLE")
 
 	if tableName == "" {
@@ -43,22 +46,22 @@ func run() error {
 		return errors.New("PRODUCT_IMAGES_BUCKET is not set")
 	}
 
-	// The cache's address. Not checked: empty just means no cache.
+	// Optional: the Valkey cache address. Empty means DynamoDB only.
 	cacheEndpoint := os.Getenv("CACHE_ENDPOINT")
 
-	// Where the cache's settings live in Parameter Store. Not checked: empty
-	// just means the defaults.
+	// Optional: the cache settings path in Parameter Store.
+	// Empty uses defaults without reading Parameter Store.
 	configPath := os.Getenv("CONFIG_PATH")
 
-	// Step 3: the products, to find the photo's key (with the cache in front
-	// when CACHE_ENDPOINT is set).
+	// Step 3: create the product repository, with a cache if available.
+	// The handler reads the product's saved photo key to create its download link.
 	repo, err := repository.NewStore(context.Background(), tableName, cacheEndpoint, configPath)
 
 	if err != nil {
 		return err
 	}
 
-	// Step 4: the presigner, to sign the download link.
+	// Step 4: create the S3 client and link signer for the photos bucket.
 	s3Client, err := storage.NewClient(context.Background())
 
 	if err != nil {
@@ -67,11 +70,10 @@ func run() error {
 
 	presigner := storage.NewPresigner(s3Client, bucket)
 
-	// Step 5: the photo routes' handler needs both.
+	// Step 5: give the repository and signer to the image handler.
 	handler := api.NewImageHandler(repo, presigner)
 
-	// Step 6: hand requests to the handler. This blocks for the life of the
-	// execution environment.
+	// Step 6: start Lambda's request loop, using handler.DownloadURL for each invocation.
 	lambda.Start(handler.DownloadURL)
 
 	return nil

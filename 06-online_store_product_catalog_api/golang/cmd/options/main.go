@@ -7,10 +7,12 @@ import (
 	"github.com/aws/aws-lambda-go/lambda"
 )
 
+// main starts the OPTIONS Lambda for browser CORS checks.
+// No product repository or S3 client is needed.
 func main() {
+	// Step 1: set up JSON logging.
 	logging.Setup()
 
-	// Blocks for the life of the execution environment, so nothing after this
-	// line runs until Lambda shuts the container down.
+	// Step 2: start Lambda's request loop, using api.Options for each invocation.
 	lambda.Start(api.Options)
 }

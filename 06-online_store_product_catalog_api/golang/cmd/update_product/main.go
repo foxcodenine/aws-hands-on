@@ -12,7 +12,8 @@ import (
 	"github.com/aws/aws-lambda-go/lambda"
 )
 
-// main is the only place that exits - everything below it returns errors.
+// main starts the update-product Lambda.
+// If startup fails, it logs the error and stops the program.
 func main() {
 	err := run()
 
@@ -22,38 +23,41 @@ func main() {
 	}
 }
 
+// ---------------------------------------------------------------------
+
+// run prepares the handler once at startup, then starts Lambda's request loop.
+// Startup errors go back to main.
 func run() error {
-	// Step 1: JSON logs for CloudWatch.
+	// Step 1: set up JSON logging.
 	logging.Setup()
 
-	// Step 2: which table to use. Set by Terraform; checked here so a missing
-	// value fails at startup with a clear message, not on every request.
+	// Step 2: read the Lambda's environment variables.
+	// A missing table name stops startup with a clear error.
 	tableName := os.Getenv("PRODUCTS_TABLE")
 
 	if tableName == "" {
 		return errors.New("PRODUCTS_TABLE is not set")
 	}
 
-	// The cache's address. Not checked: empty just means no cache.
+	// Optional: Valkey address, used to clear outdated product and list copies.
+	// Empty means DynamoDB only.
 	cacheEndpoint := os.Getenv("CACHE_ENDPOINT")
 
-	// Where the cache's settings live in Parameter Store. Not checked: empty
-	// just means the defaults.
+	// Optional: cache settings path, passed to the shared repository setup.
+	// Updates do not read these settings.
 	configPath := os.Getenv("CONFIG_PATH")
 
-	// Step 3: the products store (with the cache in front when
-	// CACHE_ENDPOINT is set), and the handler that uses it.
+	// Step 3: create the product repository, with a cache if available.
 	repo, err := repository.NewStore(context.Background(), tableName, cacheEndpoint, configPath)
 
 	if err != nil {
 		return err
 	}
 
+	// Step 4: give the repository to the product handler.
 	handler := api.NewProductHandler(repo)
 
-	// Step 4: hand requests to the handler. This blocks for the life of the
-	// execution environment, so nothing after it runs until Lambda shuts the
-	// container down.
+	// Step 5: start Lambda's request loop, using handler.Update for each invocation.
 	lambda.Start(handler.Update)
 
 	return nil
