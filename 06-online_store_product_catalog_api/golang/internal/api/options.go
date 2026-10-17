@@ -7,12 +7,10 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 )
 
-// Options serves OPTIONS on every path: the browser's CORS preflight check,
-// sent before a cross-origin POST, PUT or DELETE. It only has to answer with the
-// CORS headers, which respond adds to every response, and an empty body.
-//
-// A plain function rather than a ProductHandler method, because it never
-// touches products.
+// Options answers a browser's CORS preflight request.
+// This check asks which API requests the browser may send.
+// It returns 200 with CORS headers from respond and an empty body.
+// No product repository is needed, so this is not a ProductHandler method.
 func Options(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 	return respond(http.StatusOK, nil)
 }

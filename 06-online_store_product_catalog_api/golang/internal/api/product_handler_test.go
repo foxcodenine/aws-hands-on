@@ -112,6 +112,7 @@ func TestGetReturns200WithTheProduct(t *testing.T) {
 	h := newHandler()
 
 	resp, err := h.Get(context.Background(), getEvent("prod_001"))
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,9 +122,12 @@ func TestGetReturns200WithTheProduct(t *testing.T) {
 	}
 
 	var product models.Product
-	if err := json.Unmarshal([]byte(resp.Body), &product); err != nil {
+	err = json.Unmarshal([]byte(resp.Body), &product)
+
+	if err != nil {
 		t.Fatalf("body is not a product: %v", err)
 	}
+
 	if product.Title != "Wireless Headphones" {
 		t.Errorf("Title = %q, want %q", product.Title, "Wireless Headphones")
 	}
@@ -135,7 +139,11 @@ func TestGetReturns200WithTheProduct(t *testing.T) {
 func TestGetReturns404WhenProductMissing(t *testing.T) {
 	h := newHandler()
 
-	resp, _ := h.Get(context.Background(), getEvent("prod_999"))
+	resp, err := h.Get(context.Background(), getEvent("prod_999"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 404 {
 		t.Errorf("StatusCode = %d, want 404", resp.StatusCode)
@@ -155,7 +163,11 @@ func TestGetErrorIncludesRequestID(t *testing.T) {
 	})
 
 	// Act: a missing product, so the answer is an error.
-	resp, _ := h.Get(ctx, getEvent("prod_999"))
+	resp, err := h.Get(ctx, getEvent("prod_999"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// Assert: the same id comes back in the error body.
 	var parsed struct {
@@ -164,7 +176,7 @@ func TestGetErrorIncludesRequestID(t *testing.T) {
 		} `json:"error"`
 	}
 
-	err := json.Unmarshal([]byte(resp.Body), &parsed)
+	err = json.Unmarshal([]byte(resp.Body), &parsed)
 
 	if err != nil {
 		t.Fatalf("body is not the error shape: %v", err)
@@ -183,7 +195,11 @@ func TestGetErrorIncludesRequestID(t *testing.T) {
 func TestGetReturns400WithoutID(t *testing.T) {
 	h := newHandler()
 
-	resp, _ := h.Get(context.Background(), events.APIGatewayProxyRequest{})
+	resp, err := h.Get(context.Background(), events.APIGatewayProxyRequest{})
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 400 {
 		t.Errorf("StatusCode = %d, want 400", resp.StatusCode)
@@ -200,6 +216,7 @@ func TestInsertReturns201WithNewIDAndVersion1(t *testing.T) {
 	body := `{"title":"Gaming Mouse","category":"Electronics","description":"RGB gaming mouse","price":49.99}`
 
 	resp, err := h.Insert(context.Background(), postEvent(body))
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,15 +226,45 @@ func TestInsertReturns201WithNewIDAndVersion1(t *testing.T) {
 	}
 
 	var product models.Product
-	if err := json.Unmarshal([]byte(resp.Body), &product); err != nil {
+	err = json.Unmarshal([]byte(resp.Body), &product)
+
+	if err != nil {
 		t.Fatalf("body is not a product: %v", err)
 	}
 
 	if product.ID == "" {
 		t.Error("ID is empty, want a generated id")
 	}
+
 	if product.Version != 1 {
 		t.Errorf("Version = %d, want 1", product.Version)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// POST rejects client-supplied IDs because the server generates them.
+func TestInsertReturns400WithClientSuppliedID(t *testing.T) {
+	// Arrange
+	h := newHandler()
+	body := `{"id":"custom-id","title":"Gaming Mouse","category":"Electronics","description":"RGB gaming mouse","price":49.99}`
+
+	// Act
+	resp, err := h.Insert(context.Background(), postEvent(body))
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if resp.StatusCode != 400 {
+		t.Fatalf("StatusCode = %d, want 400", resp.StatusCode)
+	}
+
+	want := `{"error":{"code":"bad_request","message":"Product id is not allowed"}}`
+
+	if resp.Body != want {
+		t.Errorf("Body = %s, want %s", resp.Body, want)
 	}
 }
 
@@ -232,13 +279,22 @@ func TestInsertReturns400OnInvalidInputAndCatalogUnchanged(t *testing.T) {
 
 	body := `{"title":"","category":"InvalidCategory","price":-10}`
 
-	resp, _ := h.Insert(context.Background(), postEvent(body))
+	resp, err := h.Insert(context.Background(), postEvent(body))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 400 {
 		t.Errorf("StatusCode = %d, want 400", resp.StatusCode)
 	}
 
-	products, _ := repo.GetAllProducts(context.Background())
+	products, err := repo.GetAllProducts(context.Background())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	if len(products) != 3 {
 		t.Errorf("got %d products, want 3: the catalog must be unchanged", len(products))
 	}
@@ -253,7 +309,11 @@ func TestInsertReturns400WithValidationDetails(t *testing.T) {
 
 	body := `{"title":"","category":"InvalidCategory","price":-10}`
 
-	resp, _ := h.Insert(context.Background(), postEvent(body))
+	resp, err := h.Insert(context.Background(), postEvent(body))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 400 {
 		t.Fatalf("StatusCode = %d, want 400", resp.StatusCode)
@@ -267,7 +327,7 @@ func TestInsertReturns400WithValidationDetails(t *testing.T) {
 		} `json:"error"`
 	}
 
-	err := json.Unmarshal([]byte(resp.Body), &parsed)
+	err = json.Unmarshal([]byte(resp.Body), &parsed)
 
 	if err != nil {
 		t.Fatalf("body is not the error shape: %v", err)
@@ -276,6 +336,7 @@ func TestInsertReturns400WithValidationDetails(t *testing.T) {
 	if parsed.Error.Code != "validation_error" {
 		t.Errorf("Code = %q, want %q", parsed.Error.Code, "validation_error")
 	}
+
 	if len(parsed.Error.Details) != 4 {
 		t.Errorf("got %d details, want 4: %v", len(parsed.Error.Details), parsed.Error.Details)
 	}
@@ -292,7 +353,11 @@ func TestInsertReturns409WhenIDAlreadyExists(t *testing.T) {
 
 	body := `{"title":"Gaming Mouse","category":"Electronics","description":"RGB gaming mouse","price":49.99}`
 
-	resp, _ := h.Insert(context.Background(), postEvent(body))
+	resp, err := h.Insert(context.Background(), postEvent(body))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 409 {
 		t.Errorf("StatusCode = %d, want 409", resp.StatusCode)
@@ -309,6 +374,7 @@ func TestUpdateReturns200WithVersionBumped(t *testing.T) {
 	body := `{"title":"Wireless Headphones","category":"Electronics","description":"Over-ear headphones with active noise cancellation","price":179.99,"version":1}`
 
 	resp, err := h.Update(context.Background(), putEvent("prod_001", body))
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,11 +384,60 @@ func TestUpdateReturns200WithVersionBumped(t *testing.T) {
 	}
 
 	var product models.Product
-	if err := json.Unmarshal([]byte(resp.Body), &product); err != nil {
+	err = json.Unmarshal([]byte(resp.Body), &product)
+
+	if err != nil {
 		t.Fatalf("body is not a product: %v", err)
 	}
+
 	if product.Version != 2 {
 		t.Errorf("Version = %d, want 2", product.Version)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// Invalid PUT fields must not change the saved product.
+func TestUpdateReturns400OnInvalidInputAndProductUnchanged(t *testing.T) {
+	// Arrange
+	h := newHandler()
+	ctx := context.Background()
+	before, found, err := h.Repo.GetProduct(ctx, "prod_001")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !found {
+		t.Fatal("prod_001 is missing from the test catalog")
+	}
+
+	body := `{"title":"Changed title","category":"Electronics","description":"Changed description","price":-10,"version":1}`
+
+	// Act
+	resp, err := h.Update(ctx, putEvent("prod_001", body))
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if resp.StatusCode != 400 {
+		t.Errorf("StatusCode = %d, want 400", resp.StatusCode)
+	}
+
+	after, found, err := h.Repo.GetProduct(ctx, "prod_001")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !found {
+		t.Fatal("prod_001 disappeared after the invalid update")
+	}
+
+	if after != before {
+		t.Errorf("product changed after invalid update: got %+v, want %+v", after, before)
 	}
 }
 
@@ -335,7 +450,11 @@ func TestUpdateReturns404WhenProductMissing(t *testing.T) {
 
 	body := `{"title":"Wireless Headphones","category":"Electronics","description":"Over-ear headphones with active noise cancellation","price":179.99,"version":1}`
 
-	resp, _ := h.Update(context.Background(), putEvent("prod_999", body))
+	resp, err := h.Update(context.Background(), putEvent("prod_999", body))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 404 {
 		t.Errorf("StatusCode = %d, want 404", resp.StatusCode)
@@ -351,12 +470,21 @@ func TestUpdateReturns409OnStaleVersion(t *testing.T) {
 
 	body := `{"title":"Wireless Headphones","category":"Electronics","description":"Over-ear headphones with active noise cancellation","price":179.99,"version":1}`
 
-	_, err := h.Update(context.Background(), putEvent("prod_001", body))
+	firstUpdate, err := h.Update(context.Background(), putEvent("prod_001", body))
+
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	resp, _ := h.Update(context.Background(), putEvent("prod_001", body))
+	if firstUpdate.StatusCode != 200 {
+		t.Fatalf("first update StatusCode = %d, want 200", firstUpdate.StatusCode)
+	}
+
+	resp, err := h.Update(context.Background(), putEvent("prod_001", body))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 409 {
 		t.Errorf("StatusCode = %d, want 409", resp.StatusCode)
@@ -372,7 +500,11 @@ func TestUpdateReturns400WithoutVersion(t *testing.T) {
 
 	body := `{"title":"Wireless Headphones","category":"Electronics","description":"Over-ear headphones with active noise cancellation","price":179.99}`
 
-	resp, _ := h.Update(context.Background(), putEvent("prod_001", body))
+	resp, err := h.Update(context.Background(), putEvent("prod_001", body))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 400 {
 		t.Errorf("StatusCode = %d, want 400", resp.StatusCode)
@@ -386,6 +518,7 @@ func TestQueryReturnsAllProducts(t *testing.T) {
 	h := newHandler()
 
 	resp, err := h.Query(context.Background(), queryEvent(""))
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,9 +528,12 @@ func TestQueryReturnsAllProducts(t *testing.T) {
 	}
 
 	var products []models.Product
-	if err := json.Unmarshal([]byte(resp.Body), &products); err != nil {
+	err = json.Unmarshal([]byte(resp.Body), &products)
+
+	if err != nil {
 		t.Fatalf("body is not a product list: %v", err)
 	}
+
 	if len(products) != 3 {
 		t.Errorf("got %d products, want 3", len(products))
 	}
@@ -409,16 +545,23 @@ func TestQueryReturnsAllProducts(t *testing.T) {
 func TestQueryFiltersByCategory(t *testing.T) {
 	h := newHandler()
 
-	resp, _ := h.Query(context.Background(), queryEvent("Electronics"))
+	resp, err := h.Query(context.Background(), queryEvent("Electronics"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	var products []models.Product
-	if err := json.Unmarshal([]byte(resp.Body), &products); err != nil {
+	err = json.Unmarshal([]byte(resp.Body), &products)
+
+	if err != nil {
 		t.Fatalf("body is not a product list: %v", err)
 	}
 
 	if len(products) != 2 {
 		t.Errorf("got %d products, want 2", len(products))
 	}
+
 	for _, p := range products {
 		if p.Category != "Electronics" {
 			t.Errorf("got category %q, want Electronics", p.Category)
@@ -433,7 +576,11 @@ func TestQueryFiltersByCategory(t *testing.T) {
 func TestQueryReturnsEmptyArrayForUnknownCategory(t *testing.T) {
 	h := newHandler()
 
-	resp, _ := h.Query(context.Background(), queryEvent("Toys"))
+	resp, err := h.Query(context.Background(), queryEvent("Toys"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.Body != "[]" {
 		t.Errorf("Body = %q, want []", resp.Body)
@@ -452,37 +599,52 @@ func TestCORSHeaderOnEveryStatus(t *testing.T) {
 	insertBody := `{"title":"Gaming Mouse","category":"Electronics","description":"RGB gaming mouse","price":49.99}`
 	updateBody := `{"title":"Wireless Headphones","category":"Electronics","description":"Over-ear headphones with active noise cancellation","price":179.99,"version":1}`
 
-	getOK, _ := h.Get(context.Background(), getEvent("prod_001"))
-	insertOK, _ := h.Insert(context.Background(), postEvent(insertBody))
-	getMissingID, _ := h.Get(context.Background(), events.APIGatewayProxyRequest{})
-	getMissingProduct, _ := h.Get(context.Background(), getEvent("prod_999"))
+	getOK, getOKErr := h.Get(context.Background(), getEvent("prod_001"))
+	insertOK, insertOKErr := h.Insert(context.Background(), postEvent(insertBody))
+	getMissingID, getMissingIDErr := h.Get(context.Background(), events.APIGatewayProxyRequest{})
+	getMissingProduct, getMissingProductErr := h.Get(context.Background(), getEvent("prod_999"))
 
 	// The first update succeeds and moves the version on, so the same version
 	// again is now stale.
-	h.Update(context.Background(), putEvent("prod_001", updateBody))
-	updateStale, _ := h.Update(context.Background(), putEvent("prod_001", updateBody))
+	firstUpdate, err := h.Update(context.Background(), putEvent("prod_001", updateBody))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if firstUpdate.StatusCode != 200 {
+		t.Fatalf("first update StatusCode = %d, want 200", firstUpdate.StatusCode)
+	}
+
+	updateStale, updateStaleErr := h.Update(context.Background(), putEvent("prod_001", updateBody))
 
 	cases := []struct {
 		name   string
 		status int
 		resp   events.APIGatewayProxyResponse
+		err    error
 	}{
-		{"200 Get", 200, getOK},
-		{"201 Insert", 201, insertOK},
-		{"400 Get without id", 400, getMissingID},
-		{"404 Get missing product", 404, getMissingProduct},
-		{"409 Update stale version", 409, updateStale},
+		{"200 Get", 200, getOK, getOKErr},
+		{"201 Insert", 201, insertOK, insertOKErr},
+		{"400 Get without id", 400, getMissingID, getMissingIDErr},
+		{"404 Get missing product", 404, getMissingProduct, getMissingProductErr},
+		{"409 Update stale version", 409, updateStale, updateStaleErr},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if c.err != nil {
+				t.Fatal(c.err)
+			}
 
 			if c.resp.StatusCode != c.status {
 				t.Fatalf("StatusCode = %d, want %d", c.resp.StatusCode, c.status)
 			}
 
-			if got := c.resp.Headers["Access-Control-Allow-Origin"]; got != "*" {
-				t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, "*")
+			allowOrigin := c.resp.Headers["Access-Control-Allow-Origin"]
+
+			if allowOrigin != "*" {
+				t.Errorf("Access-Control-Allow-Origin = %q, want %q", allowOrigin, "*")
 			}
 		})
 	}
@@ -499,29 +661,34 @@ func TestFailHidesTheRealErrorBehindA500(t *testing.T) {
 	insertBody := `{"title":"Gaming Mouse","category":"Electronics","description":"RGB gaming mouse","price":49.99}`
 	updateBody := `{"title":"Wireless Headphones","category":"Electronics","description":"Over-ear headphones with active noise cancellation","price":179.99,"version":1}`
 
-	getResp, _ := h.Get(context.Background(), getEvent("prod_001"))
-	queryResp, _ := h.Query(context.Background(), queryEvent(""))
-	insertResp, _ := h.Insert(context.Background(), postEvent(insertBody))
-	updateResp, _ := h.Update(context.Background(), putEvent("prod_001", updateBody))
+	getResp, getErr := h.Get(context.Background(), getEvent("prod_001"))
+	queryResp, queryErr := h.Query(context.Background(), queryEvent(""))
+	insertResp, insertErr := h.Insert(context.Background(), postEvent(insertBody))
+	updateResp, updateErr := h.Update(context.Background(), putEvent("prod_001", updateBody))
 
 	cases := []struct {
 		name string
 		resp events.APIGatewayProxyResponse
+		err  error
 	}{
-		{"Get", getResp},
-		{"Query", queryResp},
-		{"Insert", insertResp},
-		{"Update", updateResp},
+		{"Get", getResp, getErr},
+		{"Query", queryResp, queryErr},
+		{"Insert", insertResp, insertErr},
+		{"Update", updateResp, updateErr},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if c.err != nil {
+				t.Fatal(c.err)
+			}
 
 			if c.resp.StatusCode != 500 {
 				t.Fatalf("StatusCode = %d, want 500", c.resp.StatusCode)
 			}
 
 			want := `{"error":{"code":"internal_error","message":"Internal server error"}}`
+
 			if c.resp.Body != want {
 				t.Errorf("Body = %s, want %s", c.resp.Body, want)
 			}
@@ -542,29 +709,34 @@ func TestFailReturns503WhenUnavailable(t *testing.T) {
 	insertBody := `{"title":"Gaming Mouse","category":"Electronics","description":"RGB gaming mouse","price":49.99}`
 	updateBody := `{"title":"Wireless Headphones","category":"Electronics","description":"Over-ear headphones with active noise cancellation","price":179.99,"version":1}`
 
-	getResp, _ := h.Get(context.Background(), getEvent("prod_001"))
-	queryResp, _ := h.Query(context.Background(), queryEvent(""))
-	insertResp, _ := h.Insert(context.Background(), postEvent(insertBody))
-	updateResp, _ := h.Update(context.Background(), putEvent("prod_001", updateBody))
+	getResp, getErr := h.Get(context.Background(), getEvent("prod_001"))
+	queryResp, queryErr := h.Query(context.Background(), queryEvent(""))
+	insertResp, insertErr := h.Insert(context.Background(), postEvent(insertBody))
+	updateResp, updateErr := h.Update(context.Background(), putEvent("prod_001", updateBody))
 
 	cases := []struct {
 		name string
 		resp events.APIGatewayProxyResponse
+		err  error
 	}{
-		{"Get", getResp},
-		{"Query", queryResp},
-		{"Insert", insertResp},
-		{"Update", updateResp},
+		{"Get", getResp, getErr},
+		{"Query", queryResp, queryErr},
+		{"Insert", insertResp, insertErr},
+		{"Update", updateResp, updateErr},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if c.err != nil {
+				t.Fatal(c.err)
+			}
 
 			if c.resp.StatusCode != 503 {
 				t.Fatalf("StatusCode = %d, want 503", c.resp.StatusCode)
 			}
 
 			want := `{"error":{"code":"service_unavailable","message":"Service temporarily unavailable. Please try again later."}}`
+
 			if c.resp.Body != want {
 				t.Errorf("Body = %s, want %s", c.resp.Body, want)
 			}
@@ -593,35 +765,49 @@ func TestErrorsShareOneShape(t *testing.T) {
 	updateBody := `{"title":"Wireless Headphones","category":"Electronics","description":"Over-ear headphones with active noise cancellation","price":179.99,"version":1}`
 
 	// Make every request first; the table below only reads the answers.
-	badJSON, _ := h.Insert(ctx, postEvent(`{not json`))
-	invalid, _ := h.Insert(ctx, postEvent(`{"title":"","category":"InvalidCategory","price":-10}`))
-	notFound, _ := h.Get(ctx, getEvent("prod_999"))
+	badJSON, badJSONErr := h.Insert(ctx, postEvent(`{not json`))
+	invalid, invalidErr := h.Insert(ctx, postEvent(`{"title":"","category":"InvalidCategory","price":-10}`))
+	notFound, notFoundErr := h.Get(ctx, getEvent("prod_999"))
 
 	// The first PUT moves prod_001 to version 2, so the second one is stale.
-	_, _ = h.Update(ctx, putEvent("prod_001", updateBody))
-	conflict, _ := h.Update(ctx, putEvent("prod_001", updateBody))
+	firstUpdate, err := h.Update(ctx, putEvent("prod_001", updateBody))
 
-	internal, _ := broken.Get(ctx, getEvent("prod_001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if firstUpdate.StatusCode != 200 {
+		t.Fatalf("first update StatusCode = %d, want 200", firstUpdate.StatusCode)
+	}
+
+	conflict, conflictErr := h.Update(ctx, putEvent("prod_001", updateBody))
+
+	internal, internalErr := broken.Get(ctx, getEvent("prod_001"))
 
 	busy := NewProductHandler(brokenStore{Err: repository.ErrUnavailable})
-	unavailable, _ := busy.Get(ctx, getEvent("prod_001"))
+	unavailable, unavailableErr := busy.Get(ctx, getEvent("prod_001"))
 
 	cases := []struct {
 		name     string
 		resp     events.APIGatewayProxyResponse
 		status   int
 		wantCode string
+		err      error
 	}{
-		{"400 bad request", badJSON, 400, codeBadRequest},
-		{"400 validation", invalid, 400, codeValidationError},
-		{"404 not found", notFound, 404, codeNotFound},
-		{"409 conflict", conflict, 409, codeConflict},
-		{"500 internal", internal, 500, codeInternalError},
-		{"503 unavailable", unavailable, 503, codeServiceUnavailable},
+		{"400 bad request", badJSON, 400, codeBadRequest, badJSONErr},
+		{"400 validation", invalid, 400, codeValidationError, invalidErr},
+		{"404 not found", notFound, 404, codeNotFound, notFoundErr},
+		{"409 conflict", conflict, 409, codeConflict, conflictErr},
+		{"500 internal", internal, 500, codeInternalError, internalErr},
+		{"503 unavailable", unavailable, 503, codeServiceUnavailable, unavailableErr},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if c.err != nil {
+				t.Fatal(c.err)
+			}
+
 			t.Log(c.resp.Body)
 
 			if c.resp.StatusCode != c.status {
@@ -695,7 +881,15 @@ func TestProcessImageSavesThePhoto(t *testing.T) {
 		t.Fatalf("ProcessImage: %v", err)
 	}
 
-	got, _, _ := h.Repo.GetProduct(ctx, "prod_001")
+	got, found, err := h.Repo.GetProduct(ctx, "prod_001")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !found {
+		t.Fatal("prod_001 is missing after saving its photo")
+	}
 
 	if got.ImageKey != "products/prod_001/main.jpg" {
 		t.Errorf("ImageKey = %q, want products/prod_001/main.jpg", got.ImageKey)
@@ -728,7 +922,11 @@ func TestProcessImageSkipsOtherKeys(t *testing.T) {
 		t.Errorf("err = %v, want nil - a key that isn't a photo is skipped", err)
 	}
 
-	products, _ := h.Repo.GetAllProducts(ctx)
+	products, err := h.Repo.GetAllProducts(ctx)
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, p := range products {
 		if p.ImageKey != "" {

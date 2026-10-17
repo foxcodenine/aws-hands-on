@@ -252,7 +252,7 @@ Running this on 06 after finishing the handler tests found two real gaps the pla
 - `Options`, the CORS preflight handler, had zero tests - not a missing branch, the whole function.
 - `Insert`'s 409-on-duplicate path had never been exercised, since ids are server-generated UUIDs and a real collision can't be forced by hand without a fake store.
 
-Both got small, targeted tests, not a hunt to raise a number. Everything else that stayed untested (the JSON-marshal-failure branch in `respond`, the "has a real ARN" branch in `callerARN`) got a written reason instead of a test - which is the actual point of this step: not 100%, an explanation for every gap.
+Both got small, targeted tests, not a hunt to raise a number. Everything else that stayed untested (the JSON-marshal-failure branch in `respond`, the "has a real ARN" branch in `callerIdentityARN`) got a written reason instead of a test - which is the actual point of this step: not 100%, an explanation for every gap.
 
 ## Where 06 is
 

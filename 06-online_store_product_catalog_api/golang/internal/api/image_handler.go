@@ -8,39 +8,41 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 )
 
-// ImageSigner is what the photo routes need to make signed links. The real one
-// is *storage.Presigner, which already has both methods; the tests use a plain
-// struct that returns a fixed link or an error.
+// ImageSigner lists the methods used to create temporary S3 photo links.
+// Lambda uses *storage.Presigner; tests use a fake that returns a fixed URL or error.
 type ImageSigner interface {
-	UploadURL(ctx context.Context, key string) (string, error)
-	DownloadURL(ctx context.Context, key string) (string, error)
+	// UploadURL creates an upload link for the given S3 object key.
+	UploadURL(ctx context.Context, objectKey string) (string, error)
+
+	// DownloadURL creates a download link for the given S3 object key.
+	DownloadURL(ctx context.Context, objectKey string) (string, error)
 }
 
 // ---------------------------------------------------------------------
 
-// ImageHandler serves the photo routes. It needs the products, to check one
-// exists, and a signer for the links - both are required, so a photo route
-// can't be built without a signer.
+// ImageHandler handles the product photo upload-link and download-link routes.
 type ImageHandler struct {
-	Repo   ProductStore
-	Signer ImageSigner
+	Repo   ProductStore // finds products and their saved photo details
+	Signer ImageSigner  // creates temporary S3 upload and download links
 }
 
 // ---------------------------------------------------------------------
 
+// NewImageHandler creates a handler using the supplied product repository and signer.
+// It only stores them; no product lookups or link signing happen here.
 func NewImageHandler(repo ProductStore, signer ImageSigner) ImageHandler {
 	return ImageHandler{Repo: repo, Signer: signer}
 }
 
 // ---------------------------------------------------------------------
 
-// uploadURLAnswer is the JSON that UploadURL sends back when it works (200).
-// The json tags give each field its name in the JSON.
-type uploadURLAnswer struct {
-	UploadURL   string `json:"upload_url"`
-	ObjectKey   string `json:"object_key"`
-	ContentType string `json:"content_type"`
-	ExpiresIn   int    `json:"expires_in"`
+// uploadURLResponse is the successful JSON response from UploadURL.
+// The client uses these fields to upload the photo directly to S3.
+type uploadURLResponse struct {
+	UploadURL   string `json:"upload_url"`   // temporary S3 upload link
+	ObjectKey   string `json:"object_key"`   // photo's S3 key: products/{id}/main.jpg
+	ContentType string `json:"content_type"` // Content-Type required for the upload
+	ExpiresIn   int    `json:"expires_in"`   // link lifetime in seconds
 }
 
 // ---------------------------------------------------------------------
@@ -50,96 +52,97 @@ type uploadURLAnswer struct {
 // makes the link; the photo itself never goes through Lambda.
 func (h *ImageHandler) UploadURL(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 
-	// Step 1: the id comes from the URL.
-	id := req.PathParameters["id"]
+	// Step 1: read the product ID from the URL.
+	productID := req.PathParameters["id"]
 
-	if id == "" {
+	if productID == "" {
 		return reject(ctx, http.StatusBadRequest, codeBadRequest, "Product ID required")
 	}
 
-	// Step 2: only a real product gets a link. Making a link never asks S3
-	// anything, so this lookup is the only check that the product exists.
-	_, ok, err := h.Repo.GetProduct(ctx, id)
+	// Step 2: check that the product exists before creating an upload link.
+	// Signing a link does not check whether the product exists.
+	_, found, err := h.Repo.GetProduct(ctx, productID)
 
 	if err != nil {
-		return fail(ctx, "upload_url", id, err)
+		return fail(ctx, "upload_url", productID, err)
 	}
 
-	if !ok {
+	if !found {
 		return reject(ctx, http.StatusNotFound, codeNotFound, "Product not found")
 	}
 
-	// Step 3: sign a link for this product's photo.
-	key := storage.ImageKey(id)
-	url, err := h.Signer.UploadURL(ctx, key)
+	// Step 3: build the photo's S3 object key and create its upload link.
+	objectKey := storage.ImageKey(productID)
+	uploadURL, err := h.Signer.UploadURL(ctx, objectKey)
 
 	if err != nil {
-		return fail(ctx, "upload_url", id, err)
+		return fail(ctx, "upload_url", productID, err)
 	}
 
-	// Step 4: the link, plus the Content-Type the client must send with the
-	// upload - S3 refuses it without exactly that header.
-	answer := uploadURLAnswer{
-		UploadURL:   url,
-		ObjectKey:   key,
+	// Step 4: build the upload details, including the required Content-Type
+	// and the link's lifetime in seconds.
+	responseBody := uploadURLResponse{
+		UploadURL:   uploadURL,
+		ObjectKey:   objectKey,
 		ContentType: storage.ImageContentType,
 		ExpiresIn:   int(storage.URLLifetime.Seconds()),
 	}
 
-	return respond(http.StatusOK, answer)
+	// Step 5: return 200 with the upload details as JSON.
+	return respond(http.StatusOK, responseBody)
 }
 
 // ---------------------------------------------------------------------
 
-// downloadURLAnswer is the JSON that DownloadURL sends back when it works (200).
-type downloadURLAnswer struct {
-	DownloadURL string `json:"download_url"`
-	ExpiresIn   int    `json:"expires_in"`
+// downloadURLResponse is the successful JSON response from DownloadURL.
+type downloadURLResponse struct {
+	DownloadURL string `json:"download_url"` // temporary S3 download link
+	ExpiresIn   int    `json:"expires_in"`   // link lifetime in seconds
 }
 
 // ---------------------------------------------------------------------
 
-// DownloadURL serves GET /products/{id}/image-url. It returns a link that opens
-// the product's photo straight from S3, for an hour. The bucket is private, so
-// a link like this is the only way to see the photo.
+// DownloadURL serves GET /products/{id}/image-url.
+// It returns a temporary link to the product's photo in the private S3 bucket.
+// The client downloads the photo directly from S3, not through Lambda.
 func (h *ImageHandler) DownloadURL(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 
-	// Step 1: the id comes from the URL.
-	id := req.PathParameters["id"]
+	// Step 1: read the product ID from the URL.
+	productID := req.PathParameters["id"]
 
-	if id == "" {
+	if productID == "" {
 		return reject(ctx, http.StatusBadRequest, codeBadRequest, "Product ID required")
 	}
 
-	// Step 2: the product, to find its photo.
-	product, ok, err := h.Repo.GetProduct(ctx, id)
+	// Step 2: find the product and its saved photo details.
+	product, found, err := h.Repo.GetProduct(ctx, productID)
 
 	if err != nil {
-		return fail(ctx, "image_url", id, err)
+		return fail(ctx, "image_url", productID, err)
 	}
 
-	if !ok {
+	if !found {
 		return reject(ctx, http.StatusNotFound, codeNotFound, "Product not found")
 	}
 
-	// Step 3: no photo yet means no link. Making a link never asks S3 anything,
-	// so without this check a product with no photo would still get a link -
-	// one that only fails later, in the client.
+	// Step 3: stop if the product has no saved photo key.
+	// A signed link alone does not prove a photo exists.
 	if product.ImageKey == "" {
 		return reject(ctx, http.StatusNotFound, codeNotFound, "Product has no image")
 	}
 
-	// Step 4: sign a link for the photo the S3 trigger saved on the product.
-	url, err := h.Signer.DownloadURL(ctx, product.ImageKey)
+	// Step 4: create a download link using the photo key saved by the S3 trigger.
+	downloadURL, err := h.Signer.DownloadURL(ctx, product.ImageKey)
 
 	if err != nil {
-		return fail(ctx, "image_url", id, err)
+		return fail(ctx, "image_url", productID, err)
 	}
 
-	answer := downloadURLAnswer{
-		DownloadURL: url,
+	// Step 5: return 200 with the link and its lifetime in seconds as JSON.
+	responseBody := downloadURLResponse{
+		DownloadURL: downloadURL,
 		ExpiresIn:   int(storage.URLLifetime.Seconds()),
 	}
 
-	return respond(http.StatusOK, answer)
+	return respond(http.StatusOK, responseBody)
 }

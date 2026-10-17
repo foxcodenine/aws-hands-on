@@ -19,70 +19,81 @@ import (
 	"github.com/google/uuid"
 )
 
-// ProductStore is what the handlers need from wherever the products live. Both
-// the in-memory repository (the tests) and the DynamoDB one (the Lambdas) have
-// these methods, so the handlers work with either without knowing which.
+// ProductStore lists the product operations used by the handlers.
+// The DynamoDB, in-memory and cached repositories all have these methods.
+// This lets handlers use any of them without changing their code.
 type ProductStore interface {
-	GetProduct(ctx context.Context, id string) (models.Product, bool, error)
+	// GetProduct finds a product by ID. The bool reports whether it was found.
+	GetProduct(ctx context.Context, productID string) (models.Product, bool, error)
+
+	// GetAllProducts returns the product list.
 	GetAllProducts(ctx context.Context) ([]models.Product, error)
+
+	// GetProductsByCategory returns products in the given category.
 	GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error)
+
+	// InsertProduct adds a new product and rejects duplicate IDs.
 	InsertProduct(ctx context.Context, product models.Product) error
+
+	// UpdateProduct saves changes only if the version matches, and returns the updated product.
 	UpdateProduct(ctx context.Context, product models.Product) (models.Product, error)
-	SetImage(ctx context.Context, id, key string, size int64, uploadedAt string) error
+
+	// SetImage updates only the product's photo details.
+	SetImage(ctx context.Context, productID, key string, size int64, uploadedAt string) error
 }
 
 // ---------------------------------------------------------------------
 
-// ProductHandler has one method per route, plus ProcessImage for the S3
-// trigger. Each Lambda in cmd/ builds it once at cold start, then points
-// lambda.Start at the one method it needs.
+// ProductHandler handles product API requests and S3 photo-upload events.
+// Lambda entrypoints in cmd/ create it at startup and select one method to run.
 type ProductHandler struct {
-	Repo ProductStore
+	Repo ProductStore // reads and saves products through the chosen repository
 }
 
 // ---------------------------------------------------------------------
 
+// NewProductHandler creates a handler using the supplied product repository.
+// It only stores the repository; no product operations run here.
 func NewProductHandler(repo ProductStore) ProductHandler {
 	return ProductHandler{Repo: repo}
 }
 
 // ---------------------------------------------------------------------
 
-// Get serves GET /products/{id}.
+// Get serves GET /products/{id}, returning one product as JSON.
 func (h *ProductHandler) Get(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+	// Step 1: read the product ID from the URL's {id} path parameter.
+	productID := req.PathParameters["id"]
 
-	// Step 1: the id comes from the URL. This key must match the {id}
-	// placeholder in the API Gateway route.
-	id := req.PathParameters["id"]
-
-	if id == "" {
+	if productID == "" {
 		return reject(ctx, http.StatusBadRequest, codeBadRequest, "Product ID required")
 	}
 
-	// Step 2: look the product up. "Not found" (ok is false) and "the lookup
-	// failed" (err) are different answers, so they're checked separately.
-	product, ok, err := h.Repo.GetProduct(ctx, id)
+	// Step 2: look up the product and handle any repository error.
+	product, found, err := h.Repo.GetProduct(ctx, productID)
 
 	if err != nil {
-		return fail(ctx, "get_product", id, err)
+		return fail(ctx, "get_product", productID, err)
 	}
 
-	if !ok {
+	// Step 3: the lookup worked but found no product (found is false), so return 404.
+	if !found {
 		return reject(ctx, http.StatusNotFound, codeNotFound, "Product not found")
 	}
 
+	// Step 4: return 200 with the product as JSON.
 	return respond(http.StatusOK, product)
 }
 
 // ---------------------------------------------------------------------
 
-// Query serves GET /products, and GET /products?category=Electronics to filter.
+// Query serves GET /products and returns a product list as JSON.
+// Adding ?category=Electronics requests only that category's products.
 func (h *ProductHandler) Query(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
-
-	// Query string values arrive already split out, like path parameters. A
-	// missing ?category= reads as "", the same as a missing path parameter.
+	// Step 1: read the optional category. Missing or empty means no filter.
 	category := req.QueryStringParameters["category"]
 
+	// Step 2: read the product list, with or without a category filter.
 	var products []models.Product
 	var err error
 
@@ -92,19 +103,20 @@ func (h *ProductHandler) Query(ctx context.Context, req events.APIGatewayProxyRe
 		products, err = h.Repo.GetProductsByCategory(ctx, category)
 	}
 
+	// Step 3: handle any repository error. A list request has no product ID.
 	if err != nil {
 		return fail(ctx, "query_products", "", err)
 	}
 
+	// Step 4: return 200 with the product list as JSON.
 	return respond(http.StatusOK, products)
 }
 
 // ---------------------------------------------------------------------
 
-// Insert serves POST /products: check the body, then store it as a new product.
+// Insert serves POST /products, validates the input and creates a new product.
 func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
-
-	// Step 1: the body must be valid JSON.
+	// Step 1: decode JSON into a map to check which fields the client sent.
 	var body map[string]any
 	err := json.Unmarshal([]byte(req.Body), &body)
 
@@ -112,16 +124,15 @@ func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyR
 		return reject(ctx, http.StatusBadRequest, codeBadRequest, "Invalid JSON")
 	}
 
-	// Step 2: the client may not choose the id - the server does.
+	// Step 2: reject a client-supplied ID; the server generates it.
 	_, hasID := body["id"]
 
 	if hasID {
 		return reject(ctx, http.StatusBadRequest, codeBadRequest, "Product id is not allowed")
 	}
 
-	// Step 3: read the four fields we accept, and check the course's rules.
-	// This can still fail where step 1 didn't: a field of the wrong type, like
-	// "price": "cheap", is valid JSON but can't go into a float64.
+	// Step 3: decode product fields into their Go types, then validate their values.
+	// This catches wrong types too, such as "price": "cheap".
 	var input models.ProductInput
 	err = json.Unmarshal([]byte(req.Body), &input)
 
@@ -135,10 +146,10 @@ func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyR
 		return rejectValidation(ctx, problems)
 	}
 
-	// Step 4: build the product. The id and the audit fields come from the
-	// server, never from the client.
+	// Step 4: build version 1 with a generated ID and server-set audit fields.
+	// The audit fields record who created/updated the product and when.
 	now := time.Now().UTC().Format(time.RFC3339)
-	caller := callerARN(req)
+	callerARN := callerIdentityARN(req)
 
 	product := models.Product{
 		ID:          uuid.NewString(),
@@ -148,13 +159,13 @@ func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyR
 		Price:       input.Price,
 		Version:     1,
 		CreatedAt:   now,
-		CreatedBy:   caller,
+		CreatedBy:   callerARN,
 		UpdatedAt:   now,
-		UpdatedBy:   caller,
+		UpdatedBy:   callerARN,
 	}
 
-	// Step 5: store it. If the id is somehow taken already, the product is
-	// refused, not written over the old one.
+	// Step 5: save the product and handle duplicate IDs or other repository errors.
+	// An existing ID must not overwrite the saved product.
 	err = h.Repo.InsertProduct(ctx, product)
 
 	if errors.Is(err, repository.ErrProductExists) {
@@ -165,38 +176,22 @@ func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyR
 		return fail(ctx, "insert_product", product.ID, err)
 	}
 
-	// 201 Created, not 200: a new product exists now.
+	// Step 6: return 201 Created with the new product as JSON.
 	return respond(http.StatusCreated, product)
 }
 
 // ---------------------------------------------------------------------
 
-// callerARN is who sent the request, for the audit fields. The API has no
-// authorization yet, so API Gateway doesn't know - the course's "unknown".
-func callerARN(req events.APIGatewayProxyRequest) string {
-	arn := req.RequestContext.Identity.UserArn
-
-	if arn == "" {
-		return "unknown"
-	}
-
-	return arn
-}
-
-// ---------------------------------------------------------------------
-
-// Update serves PUT /products/{id}: check the body, then change that product.
+// Update serves PUT /products/{id} and updates an existing product.
 func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+	// Step 1: read the product ID from the URL, not the request body.
+	productID := req.PathParameters["id"]
 
-	// Step 1: the id comes from the URL, not the body.
-	id := req.PathParameters["id"]
-
-	if id == "" {
+	if productID == "" {
 		return reject(ctx, http.StatusBadRequest, codeBadRequest, "Product ID required")
 	}
 
-	// Step 2: read the four fields and check the course's rules - the same
-	// checks as a POST.
+	// Step 2: decode the JSON and validate product fields, as in Insert.
 	var input models.ProductInput
 	err := json.Unmarshal([]byte(req.Body), &input)
 
@@ -210,27 +205,26 @@ func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyR
 		return rejectValidation(ctx, problems)
 	}
 
-	// Step 3: the version the client last read. Without it, the update can't
-	// tell whether someone else changed the product in the meantime.
+	// Step 3: require the version the client last read (1 or greater).
+	// The repository checks that it still matches before saving.
 	if input.Version < 1 {
 		return reject(ctx, http.StatusBadRequest, codeBadRequest, "version is required: send the version you last read")
 	}
 
-	// Step 4: the new values, plus who changed it and when.
+	// Step 4: build the changes. The server sets UpdatedAt and UpdatedBy.
 	product := models.Product{
-		ID:          id,
+		ID:          productID,
 		Title:       input.Title,
 		Category:    input.Category,
 		Description: input.Description,
 		Price:       input.Price,
 		Version:     input.Version,
 		UpdatedAt:   time.Now().UTC().Format(time.RFC3339),
-		UpdatedBy:   callerARN(req),
+		UpdatedBy:   callerIdentityARN(req),
 	}
 
-	// Step 5: store it. A PUT never creates a product, so a missing id is 404;
-	// a stale version is 409, and the client should reload and try again.
-	updated, err := h.Repo.UpdateProduct(ctx, product)
+	// Step 5: save the changes. A missing product returns 404; an old version returns 409.
+	updatedProduct, err := h.Repo.UpdateProduct(ctx, product)
 
 	if errors.Is(err, repository.ErrProductNotFound) {
 		return reject(ctx, http.StatusNotFound, codeNotFound, "Product not found")
@@ -241,58 +235,72 @@ func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyR
 	}
 
 	if err != nil {
-		return fail(ctx, "update_product", id, err)
+		return fail(ctx, "update_product", productID, err)
 	}
 
-	return respond(http.StatusOK, updated)
+	// Step 6: return 200 with the saved product, including its increased version.
+	return respond(http.StatusOK, updatedProduct)
 }
 
 // ---------------------------------------------------------------------
 
-// ProcessImage runs when a photo lands in the bucket - S3 calls it, not API
-// Gateway, and nobody waits for an answer. It saves the photo's key, size and
-// time on its product. The returned error only tells Lambda whether it worked:
-// on an error, Lambda tries the whole event again, twice.
+// ProcessImage handles S3 uploads, not API Gateway requests.
+// It saves each product photo's key, size and upload time.
+// Returning a save error lets Lambda retry the event.
 func (h *ProductHandler) ProcessImage(ctx context.Context, event events.S3Event) error {
 	for _, record := range event.Records {
-
-		// Step 1: the photo's path. S3 sends it URL-encoded (a space comes as
-		// "+"), so decode it first, as in 02a. A path that can't be decoded
-		// will never work, so skip it rather than retry.
-		key, err := url.QueryUnescape(record.S3.Object.Key)
+		// Step 1: decode S3's object key; in the event, "+" represents a space.
+		// If decoding fails, skip this record; retrying cannot fix its key.
+		objectKey, err := url.QueryUnescape(record.S3.Object.Key)
 
 		if err != nil {
-			slog.Warn("skipping a key that can't be decoded", "key", record.S3.Object.Key, "err", err, "request_id", requestID(ctx))
+			slog.Warn("skipping a key that can't be decoded", "key", record.S3.Object.Key, "err", err, "request_id", lambdaRequestID(ctx))
 			continue
 		}
 
-		// Step 2: which product it belongs to. Anything that isn't
-		// products/{id}/main.jpg is skipped - retrying wouldn't change it.
-		id, ok := storage.ProductIDFromKey(key)
+		// Step 2: extract the product ID from products/{id}/main.jpg.
+		// Skip unrelated keys because they are not product photos.
+		productID, isProductPhoto := storage.ProductIDFromKey(objectKey)
 
-		if !ok {
-			slog.Warn("skipping a key that isn't a product photo", "key", key, "request_id", requestID(ctx))
+		if !isProductPhoto {
+			slog.Warn("skipping a key that isn't a product photo", "key", objectKey, "request_id", lambdaRequestID(ctx))
 			continue
 		}
 
-		// Step 3: save it. The size and the time come from the event itself,
-		// so there's no extra call to S3.
+		// Step 3: save the photo key, size and event time on the product.
+		// The event provides these details, so no S3 lookup is needed.
 		uploadedAt := record.EventTime.UTC().Format(time.RFC3339)
 
-		err = h.Repo.SetImage(ctx, id, key, record.S3.Object.Size, uploadedAt)
+		err = h.Repo.SetImage(ctx, productID, objectKey, record.S3.Object.Size, uploadedAt)
 
-		// Step 4: a failed save goes back to Lambda, which tries again. Saving
-		// the same photo twice is harmless, so photos already saved in this
-		// event can safely be saved again. A missing product is an error too:
-		// upload-url checked it existed, so it shouldn't happen quietly.
+		// Step 4: return save errors so Lambda can retry the whole event.
+		// A retry can repeat earlier records; SetImage leaves product versions unchanged.
+		// A missing product is an error too, rather than silently ignored.
 		if err != nil {
-			slog.Error("process_image failed", "op", "process_image", "id", id, "key", key, "err", err, "request_id", requestID(ctx))
+			slog.Error("process_image failed", "op", "process_image", "id", productID, "key", objectKey, "err", err, "request_id", lambdaRequestID(ctx))
 
-			return fmt.Errorf("save photo %s: %w", key, err)
+			return fmt.Errorf("save photo %s: %w", objectKey, err)
 		}
 
-		slog.Info("photo saved", "id", id, "key", key, "size", record.S3.Object.Size, "request_id", requestID(ctx))
+		// Step 5: log that this photo's details were saved.
+		slog.Info("photo saved", "id", productID, "key", objectKey, "size", record.S3.Object.Size, "request_id", lambdaRequestID(ctx))
 	}
 
 	return nil
+}
+
+// ---------------------------------------------------------------------
+
+// callerIdentityARN reads the caller's AWS identity ARN from the API Gateway request.
+// AWS user or role making the API request
+// CreatedBy and UpdatedBy use this value to record who made a change.
+// If no ARN was supplied, it returns "unknown".
+func callerIdentityARN(req events.APIGatewayProxyRequest) string {
+	identityARN := req.RequestContext.Identity.UserArn
+
+	if identityARN == "" {
+		return "unknown"
+	}
+
+	return identityARN
 }

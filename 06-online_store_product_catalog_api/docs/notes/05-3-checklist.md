@@ -60,7 +60,7 @@ What I did in lesson 5, as a list to go through on a new project. Each point is 
 - [ ] The request id on every log line and in every error answer (06: `lambdacontext.FromContext(ctx)`).
 - [ ] Error lines answer: which request (`request_id`), doing what (`op`), to which item (`id`), what went wrong (`err`).
 - [ ] One key name for errors everywhere (06: `err`).
-- [ ] No request bodies and nothing personal in the logs (06: `callerARN` stays out).
+- [ ] No request bodies and nothing personal in the logs (06: `callerIdentityARN` stays out).
 
 ### Temporary failures
 

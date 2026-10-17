@@ -1,0 +1,39 @@
+# api
+
+I use this package to handle product API requests and S3 photo-upload events. It validates input, calls the repository or photo signer, and builds API responses.
+
+## Files
+
+- [response.go](./response.go) — shared JSON responses, CORS headers, error messages and Lambda request IDs.
+- [options.go](./options.go) — answers the browser's CORS preflight check with an empty `200` response.
+- [product_handler.go](./product_handler.go) — reads, lists, creates and updates products. `ProcessImage` also saves uploaded photo details.
+- [image_handler.go](./image_handler.go) — returns temporary S3 upload and download links.
+
+## Where it fits
+
+The Lambda entrypoints in [cmd/](../../cmd/) create the handlers with a repository and signer. `ProductStore` and `ImageSigner` list the methods needed, letting unit tests use simple replacements.
+
+The [repository package](../repository/README.md) handles product storage and caching. The [storage package](../storage/README.md) creates the S3 links.
+
+## Products and photos
+
+- New products get a server-generated ID and version `1`.
+- Updating a product requires the version the client last read. An outdated version returns `409 Conflict`.
+- Photos travel directly between the client and S3, not through Lambda. Uploads require the Content-Type returned with the link.
+- After an upload, `ProcessImage` saves the photo's key, size and upload time without changing the product version. A download link requires a saved photo key.
+
+## Errors
+
+API error responses contain an `error` object with `code` and `message`. Validation errors also include `details`. When available, `request_id` identifies the Lambda invocation, not the user.
+
+`repository.ErrUnavailable` returns `503`; other repository or signing failures return `500`. Internal error details stay in the logs, not the response.
+
+## Tests
+
+The four unit test files cover responses, CORS, product requests and photo handling. They use an in-memory repository and fixed URLs or errors, without AWS calls.
+
+From 06's `golang/` directory:
+
+```bash
+go test -tags unit ./internal/api
+```

@@ -33,31 +33,31 @@ type fakeSigner struct {
 	Err error
 }
 
-func (s fakeSigner) UploadURL(ctx context.Context, key string) (string, error) {
+func (s fakeSigner) UploadURL(ctx context.Context, objectKey string) (string, error) {
 	return s.URL, s.Err
 }
 
-func (s fakeSigner) DownloadURL(ctx context.Context, key string) (string, error) {
+func (s fakeSigner) DownloadURL(ctx context.Context, objectKey string) (string, error) {
 	return s.URL, s.Err
 }
 
 // ---------------------------------------------------------------------
 
 // uploadURLEvent builds a POST /products/{id}/upload-url request.
-func uploadURLEvent(id string) events.APIGatewayProxyRequest {
+func uploadURLEvent(productID string) events.APIGatewayProxyRequest {
 	return events.APIGatewayProxyRequest{
 		HTTPMethod:     http.MethodPost,
-		PathParameters: map[string]string{"id": id},
+		PathParameters: map[string]string{"id": productID},
 	}
 }
 
 // ---------------------------------------------------------------------
 
 // imageURLEvent builds a GET /products/{id}/image-url request.
-func imageURLEvent(id string) events.APIGatewayProxyRequest {
+func imageURLEvent(productID string) events.APIGatewayProxyRequest {
 	return events.APIGatewayProxyRequest{
 		HTTPMethod:     http.MethodGet,
-		PathParameters: map[string]string{"id": id},
+		PathParameters: map[string]string{"id": productID},
 	}
 }
 
@@ -73,35 +73,39 @@ func TestUploadURLReturns200WithTheLink(t *testing.T) {
 	h := newImageHandler(fakeSigner{URL: "https://example.com/signed-link"})
 
 	// Act
-	resp, _ := h.UploadURL(context.Background(), uploadURLEvent("prod_001"))
+	resp, err := h.UploadURL(context.Background(), uploadURLEvent("prod_001"))
 
 	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	if resp.StatusCode != 200 {
 		t.Fatalf("StatusCode = %d, want 200", resp.StatusCode)
 	}
 
-	var answer uploadURLAnswer
+	var responseBody uploadURLResponse
 
-	err := json.Unmarshal([]byte(resp.Body), &answer)
+	err = json.Unmarshal([]byte(resp.Body), &responseBody)
 
 	if err != nil {
 		t.Fatalf("body is not the upload-url answer: %v", err)
 	}
 
-	if answer.UploadURL != "https://example.com/signed-link" {
-		t.Errorf("upload_url = %q, want the signer's link", answer.UploadURL)
+	if responseBody.UploadURL != "https://example.com/signed-link" {
+		t.Errorf("upload_url = %q, want the signer's link", responseBody.UploadURL)
 	}
 
-	if answer.ObjectKey != "products/prod_001/main.jpg" {
-		t.Errorf("object_key = %q, want products/prod_001/main.jpg", answer.ObjectKey)
+	if responseBody.ObjectKey != "products/prod_001/main.jpg" {
+		t.Errorf("object_key = %q, want products/prod_001/main.jpg", responseBody.ObjectKey)
 	}
 
-	if answer.ContentType != "image/jpeg" {
-		t.Errorf("content_type = %q, want image/jpeg", answer.ContentType)
+	if responseBody.ContentType != "image/jpeg" {
+		t.Errorf("content_type = %q, want image/jpeg", responseBody.ContentType)
 	}
 
-	if answer.ExpiresIn != 3600 {
-		t.Errorf("expires_in = %d, want 3600", answer.ExpiresIn)
+	if responseBody.ExpiresIn != 3600 {
+		t.Errorf("expires_in = %d, want 3600", responseBody.ExpiresIn)
 	}
 }
 
@@ -111,7 +115,11 @@ func TestUploadURLReturns200WithTheLink(t *testing.T) {
 func TestUploadURLReturns404WhenProductMissing(t *testing.T) {
 	h := newImageHandler(fakeSigner{URL: "https://example.com/signed-link"})
 
-	resp, _ := h.UploadURL(context.Background(), uploadURLEvent("prod_999"))
+	resp, err := h.UploadURL(context.Background(), uploadURLEvent("prod_999"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 404 {
 		t.Errorf("StatusCode = %d, want 404", resp.StatusCode)
@@ -124,10 +132,41 @@ func TestUploadURLReturns404WhenProductMissing(t *testing.T) {
 func TestUploadURLReturns400WithoutID(t *testing.T) {
 	h := newImageHandler(fakeSigner{URL: "https://example.com/signed-link"})
 
-	resp, _ := h.UploadURL(context.Background(), uploadURLEvent(""))
+	resp, err := h.UploadURL(context.Background(), uploadURLEvent(""))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 400 {
 		t.Errorf("StatusCode = %d, want 400", resp.StatusCode)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// A failed product lookup returns 500 without exposing repository details.
+func TestUploadURLReturns500WhenProductLookupFails(t *testing.T) {
+	// Arrange
+	repo := brokenStore{Err: errors.New("lookup failed for table products-secret")}
+	h := NewImageHandler(repo, fakeSigner{URL: "https://example.com/signed-link"})
+
+	// Act
+	resp, err := h.UploadURL(context.Background(), uploadURLEvent("prod_001"))
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if resp.StatusCode != 500 {
+		t.Fatalf("StatusCode = %d, want 500", resp.StatusCode)
+	}
+
+	want := `{"error":{"code":"internal_error","message":"Internal server error"}}`
+
+	if resp.Body != want {
+		t.Errorf("Body = %s, want %s", resp.Body, want)
 	}
 }
 
@@ -138,7 +177,11 @@ func TestUploadURLReturns400WithoutID(t *testing.T) {
 func TestUploadURLReturns500WhenSigningFails(t *testing.T) {
 	h := newImageHandler(fakeSigner{Err: errors.New("no credentials for bucket products-secret")})
 
-	resp, _ := h.UploadURL(context.Background(), uploadURLEvent("prod_001"))
+	resp, err := h.UploadURL(context.Background(), uploadURLEvent("prod_001"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 500 {
 		t.Fatalf("StatusCode = %d, want 500", resp.StatusCode)
@@ -164,27 +207,31 @@ func TestDownloadURLReturns200WithTheLink(t *testing.T) {
 	}
 
 	// Act
-	resp, _ := h.DownloadURL(context.Background(), imageURLEvent("prod_001"))
+	resp, err := h.DownloadURL(context.Background(), imageURLEvent("prod_001"))
 
 	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	if resp.StatusCode != 200 {
 		t.Fatalf("StatusCode = %d, want 200", resp.StatusCode)
 	}
 
-	var answer downloadURLAnswer
+	var responseBody downloadURLResponse
 
-	err = json.Unmarshal([]byte(resp.Body), &answer)
+	err = json.Unmarshal([]byte(resp.Body), &responseBody)
 
 	if err != nil {
 		t.Fatalf("body is not the image-url answer: %v", err)
 	}
 
-	if answer.DownloadURL != "https://example.com/signed-link" {
-		t.Errorf("download_url = %q, want the signer's link", answer.DownloadURL)
+	if responseBody.DownloadURL != "https://example.com/signed-link" {
+		t.Errorf("download_url = %q, want the signer's link", responseBody.DownloadURL)
 	}
 
-	if answer.ExpiresIn != 3600 {
-		t.Errorf("expires_in = %d, want 3600", answer.ExpiresIn)
+	if responseBody.ExpiresIn != 3600 {
+		t.Errorf("expires_in = %d, want 3600", responseBody.ExpiresIn)
 	}
 }
 
@@ -194,10 +241,31 @@ func TestDownloadURLReturns200WithTheLink(t *testing.T) {
 func TestDownloadURLReturns404WhenProductMissing(t *testing.T) {
 	h := newImageHandler(fakeSigner{URL: "https://example.com/signed-link"})
 
-	resp, _ := h.DownloadURL(context.Background(), imageURLEvent("prod_999"))
+	resp, err := h.DownloadURL(context.Background(), imageURLEvent("prod_999"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 404 {
 		t.Errorf("StatusCode = %d, want 404", resp.StatusCode)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// A download request must include the product ID.
+func TestDownloadURLReturns400WithoutID(t *testing.T) {
+	h := newImageHandler(fakeSigner{URL: "https://example.com/signed-link"})
+
+	resp, err := h.DownloadURL(context.Background(), imageURLEvent(""))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if resp.StatusCode != 400 {
+		t.Errorf("StatusCode = %d, want 400", resp.StatusCode)
 	}
 }
 
@@ -208,7 +276,11 @@ func TestDownloadURLReturns404WhenProductMissing(t *testing.T) {
 func TestDownloadURLReturns404WhenProductHasNoImage(t *testing.T) {
 	h := newImageHandler(fakeSigner{URL: "https://example.com/signed-link"})
 
-	resp, _ := h.DownloadURL(context.Background(), imageURLEvent("prod_001"))
+	resp, err := h.DownloadURL(context.Background(), imageURLEvent("prod_001"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 404 {
 		t.Fatalf("StatusCode = %d, want 404", resp.StatusCode)
@@ -216,6 +288,33 @@ func TestDownloadURLReturns404WhenProductHasNoImage(t *testing.T) {
 
 	if !strings.Contains(resp.Body, "no image") {
 		t.Errorf("body = %s, want the \"no image\" message", resp.Body)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// A failed product lookup returns 500 without exposing repository details.
+func TestDownloadURLReturns500WhenProductLookupFails(t *testing.T) {
+	// Arrange
+	repo := brokenStore{Err: errors.New("lookup failed for table products-secret")}
+	h := NewImageHandler(repo, fakeSigner{URL: "https://example.com/signed-link"})
+
+	// Act
+	resp, err := h.DownloadURL(context.Background(), imageURLEvent("prod_001"))
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if resp.StatusCode != 500 {
+		t.Fatalf("StatusCode = %d, want 500", resp.StatusCode)
+	}
+
+	want := `{"error":{"code":"internal_error","message":"Internal server error"}}`
+
+	if resp.Body != want {
+		t.Errorf("Body = %s, want %s", resp.Body, want)
 	}
 }
 
@@ -232,7 +331,11 @@ func TestDownloadURLReturns500WhenSigningFails(t *testing.T) {
 		t.Fatalf("SetImage: %v", err)
 	}
 
-	resp, _ := h.DownloadURL(context.Background(), imageURLEvent("prod_001"))
+	resp, err := h.DownloadURL(context.Background(), imageURLEvent("prod_001"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != 500 {
 		t.Fatalf("StatusCode = %d, want 500", resp.StatusCode)
