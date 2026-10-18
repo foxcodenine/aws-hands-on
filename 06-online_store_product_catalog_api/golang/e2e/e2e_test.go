@@ -1,9 +1,12 @@
 //go:build e2e
 
-// Runs against the real, deployed API - never a fake, never local. go test
-// ./... skips this file; only go test -tags e2e ./... runs it, and only with
-// API_URL pointing at a real deployment. Can also be run by hand: export
-// API_URL, then go test -tags e2e ./... from golang/.
+// End-to-end tests for the deployed product API.
+// They create real test products and upload a test file to S3.
+// Set API_URL to the API's base URL, then run from 06's golang/ directory:
+//
+//	go test -tags e2e ./...
+//
+// Without the e2e tag, Go excludes this file.
 package e2e
 
 import (
@@ -18,95 +21,110 @@ import (
 	"time"
 )
 
+// httpClient limits each request, including reading the response body.
+var httpClient = &http.Client{
+	Timeout: 15 * time.Second,
+}
+
 // ---------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------
 
-// baseURL reads the deployed API's URL from the environment. The workflow
-// sets it from terraform output -raw api_url; running this by hand needs the
-// same export first.
+// baseURL reads the deployed API's address from API_URL.
+// GitHub Actions sets it; manual runs need it set in the terminal.
+// If it is missing, the current test fails and stops.
 func baseURL(t *testing.T) string {
+	// Show a failure at the line that called this helper.
 	t.Helper()
 
-	url := os.Getenv("API_URL")
+	apiURL := os.Getenv("API_URL")
 
-	if url == "" {
+	if apiURL == "" {
 		t.Fatal("API_URL is not set")
 	}
 
-	return url
+	return apiURL
 }
 
 // ---------------------------------------------------------------------
 
-// getWithRetry gives API Gateway a few seconds to settle right after a
-// deploy - the same reason the old smoke test's curl used --retry. Only the
-// very first request needs this; once it succeeds, the API is warmed up for
-// every request after it.
+// getWithRetry retries a GET when the request fails or returns status 500 or above.
+// It is used for the first API check after deployment.
+// Other responses are returned so the test can check their status and body.
 func getWithRetry(t *testing.T, url string) *http.Response {
 	t.Helper()
 
+	// Step 1: set the retry limit and the delay between attempts.
 	const attempts = 6
 	const delay = 5 * time.Second
 
 	var lastErr error
 
+	// Step 2: try the GET, waiting only between attempts.
 	for i := 0; i < attempts; i++ {
-
 		if i > 0 {
 			time.Sleep(delay)
 		}
 
-		resp, err := http.Get(url)
+		resp, err := httpClient.Get(url)
 
+		// Step 3: retry request errors and server errors.
 		if err != nil {
 			lastErr = err
 			continue
 		}
 
 		if resp.StatusCode >= 500 {
+			// Close the body because this response will not be used.
 			resp.Body.Close()
 			lastErr = fmt.Errorf("status %d", resp.StatusCode)
 			continue
 		}
 
+		// Step 4: return other responses for the test to check.
 		return resp
 	}
 
+	// Step 5: all attempts failed; stop the test and show the last error.
 	t.Fatalf("GET %s never succeeded after %d attempts: %v", url, attempts, lastErr)
 
+	// Go requires a return here, although t.Fatalf stops the test.
 	return nil
 }
 
 // ---------------------------------------------------------------------
 
-// waitForImageKey asks for a product once a second until its image_key
-// appears. The S3 trigger saves it on its own, a moment after the upload, so
-// the test can't know exactly when. Like getWithRetry, but it waits for a
-// field to change rather than for the API to answer. Gives up after 15 tries.
-func waitForImageKey(t *testing.T, url, id string) models.Product {
+// waitForImageKey waits until the API returns a product with a saved photo key.
+// The upload can finish before the S3 trigger saves these details.
+// It keeps checking until a key appears or the attempt limit is reached.
+func waitForImageKey(t *testing.T, apiURL, productID string) models.Product {
 	t.Helper()
 
+	// Step 1: set the check limit and the delay between requests.
 	const attempts = 15
 	const delay = time.Second
 
+	// Step 2: read the product repeatedly, waiting only between requests.
 	for i := 0; i < attempts; i++ {
-
 		if i > 0 {
 			time.Sleep(delay)
 		}
 
-		resp, err := http.Get(url + "/products/" + id)
+		resp, err := httpClient.Get(apiURL + "/products/" + productID)
 
+		// Step 3: try again if the request failed or the API did not return 200.
 		if err != nil {
 			continue
 		}
 
 		if resp.StatusCode != http.StatusOK {
+			// Close the body because this response will not be read.
 			resp.Body.Close()
 			continue
 		}
 
+		// Step 4: read the product and return it once a photo key is present.
+		// decodeProduct also closes the response body.
 		product := decodeProduct(t, resp)
 
 		if product.ImageKey != "" {
@@ -114,43 +132,79 @@ func waitForImageKey(t *testing.T, url, id string) models.Product {
 		}
 	}
 
-	t.Fatalf("product %s has no image_key after %d tries: the S3 trigger never saved the photo", id, attempts)
+	// Step 5: stop the test if no photo key was returned within the attempt limit.
+	t.Fatalf("product %s has no image_key after %d tries: the S3 trigger never saved the photo", productID, attempts)
 
 	return models.Product{}
 }
 
 // ---------------------------------------------------------------------
 
-// doPut sends a PUT with a JSON body - net/http has no http.Put, unlike
-// http.Get and http.Post.
-func doPut(t *testing.T, url string, body []byte) *http.Response {
+// putJSON sends a PUT request with a JSON body and returns the HTTP response.
+// The caller must close the response body when finished.
+func putJSON(t *testing.T, url string, body []byte) *http.Response {
 	t.Helper()
 
+	// Step 1: build the PUT request using the supplied JSON bytes.
 	req, err := http.NewRequest(http.MethodPut, url, bytes.NewReader(body))
 
 	if err != nil {
 		t.Fatalf("build PUT request: %v", err)
 	}
 
+	// Step 2: label the request body as JSON.
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	// Step 3: send the request and stop the test if sending fails.
+	resp, err := httpClient.Do(req)
 
 	if err != nil {
 		t.Fatalf("PUT %s: %v", url, err)
 	}
 
+	// Step 4: return the response; the test checks its HTTP status.
 	return resp
 }
 
 // ---------------------------------------------------------------------
 
-// decodeProduct reads a single Product from a response body and closes it.
+// putBytes sends raw file bytes using PUT, with the supplied Content-Type.
+// The caller must close the returned response body.
+func putBytes(t *testing.T, url, contentType string, body []byte) *http.Response {
+	t.Helper()
+
+	// Step 1: build the PUT request using the raw file bytes.
+	req, err := http.NewRequest(http.MethodPut, url, bytes.NewReader(body))
+
+	if err != nil {
+		t.Fatalf("build PUT request: %v", err)
+	}
+
+	// Step 2: use the Content-Type supplied by the test.
+	req.Header.Set("Content-Type", contentType)
+
+	// Step 3: send the request and stop the test if sending fails.
+	resp, err := httpClient.Do(req)
+
+	if err != nil {
+		t.Fatalf("PUT photo: %v", err)
+	}
+
+	// Step 4: return the response so the test can check the upload status.
+	return resp
+}
+
+// ---------------------------------------------------------------------
+
+// decodeProduct reads one product from a JSON response and closes the body.
+// If decoding fails, it stops the current test.
 func decodeProduct(t *testing.T, resp *http.Response) models.Product {
 	t.Helper()
 
+	// Step 1: close the body when this helper finishes, even if decoding fails.
 	defer resp.Body.Close()
 
+	// Step 2: decode the JSON into a Product.
 	var product models.Product
 
 	err := json.NewDecoder(resp.Body).Decode(&product)
@@ -164,12 +218,15 @@ func decodeProduct(t *testing.T, resp *http.Response) models.Product {
 
 // ---------------------------------------------------------------------
 
-// decodeProducts reads a list of Products from a response body and closes it.
+// decodeProducts reads a product list from a JSON response and closes the body.
+// If decoding fails, it stops the current test.
 func decodeProducts(t *testing.T, resp *http.Response) []models.Product {
 	t.Helper()
 
+	// Step 1: close the body when this helper finishes, even if decoding fails.
 	defer resp.Body.Close()
 
+	// Step 2: decode the JSON array into a product slice.
 	var products []models.Product
 
 	err := json.NewDecoder(resp.Body).Decode(&products)
@@ -183,34 +240,12 @@ func decodeProducts(t *testing.T, resp *http.Response) []models.Product {
 
 // ---------------------------------------------------------------------
 
-// putBytes sends a PUT with a raw body and the given Content-Type - for the
-// photo upload, where the body is the file itself, not JSON.
-func putBytes(t *testing.T, url, contentType string, body []byte) *http.Response {
+// createProduct sends POST /products with the supplied title and fixed test values.
+// It returns the product from the API response, including its generated ID.
+func createProduct(t *testing.T, apiURL, title string) models.Product {
 	t.Helper()
 
-	req, err := http.NewRequest(http.MethodPut, url, bytes.NewReader(body))
-
-	if err != nil {
-		t.Fatalf("build PUT request: %v", err)
-	}
-
-	req.Header.Set("Content-Type", contentType)
-
-	resp, err := http.DefaultClient.Do(req)
-
-	if err != nil {
-		t.Fatalf("PUT photo: %v", err)
-	}
-
-	return resp
-}
-
-// ---------------------------------------------------------------------
-
-// createProduct makes a fresh product with a POST and returns it, as saved.
-func createProduct(t *testing.T, url, title string) models.Product {
-	t.Helper()
-
+	// Step 1: build the product input and encode it as JSON.
 	body, err := json.Marshal(models.ProductInput{
 		Title:       title,
 		Category:    "Electronics",
@@ -222,67 +257,77 @@ func createProduct(t *testing.T, url, title string) models.Product {
 		t.Fatalf("build create body: %v", err)
 	}
 
-	resp, err := http.Post(url+"/products", "application/json", bytes.NewReader(body))
+	// Step 2: send the JSON to create the product.
+	resp, err := httpClient.Post(apiURL+"/products", "application/json", bytes.NewReader(body))
 
 	if err != nil {
 		t.Fatalf("POST /products: %v", err)
 	}
 
+	// Step 3: require 201 Created before reading the product.
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("POST /products: status = %d, want 201", resp.StatusCode)
 	}
 
-	return decodeProduct(t, resp)
+	// Step 4: read the created product; decodeProduct also closes the body.
+	product := decodeProduct(t, resp)
+
+	// Step 5: require an ID so later requests can use this product.
+	if product.ID == "" {
+		t.Fatal("POST /products: no id in the response")
+	}
+
+	return product
 }
 
 // ---------------------------------------------------------------------
-// Test
+// Tests
 // ---------------------------------------------------------------------
 
-// TestEndToEnd walks the same three checks the old bash smoke test did, then
-// the happy path of every route, plus two error checks worth doing for real:
-// a real 404, and a stale-version 409 against the actual table. Each step
-// builds on the one before it (the id a POST returns is what the later
-// requests use), so a failure calls t.Fatalf - there is no point running the
-// rest once an earlier step didn't hold.
-func TestEndToEnd(t *testing.T) {
-	url := baseURL(t)
+// TestProductAPI checks the deployed product API and its CORS preflight response.
+// It covers reads, creation, updates, a missing product and an outdated version.
+// Later checks reuse the created product, so failed prerequisites stop the test.
+func TestProductAPI(t *testing.T) {
+	apiURL := baseURL(t)
 
-	// 1. The list answers 200. Retries cover the seconds API Gateway needs
-	// right after a deploy.
-	resp := getWithRetry(t, url+"/products")
+	// Step 1: check that the product list returns 200.
+	// getWithRetry retries request failures and server errors after deployment.
+	resp := getWithRetry(t, apiURL+"/products")
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /products: status = %d, want 200", resp.StatusCode)
 	}
 
-	// 2. A seeded product answers 200, so the Lambda can read the table.
-	resp, err := http.Get(url + "/products/prod_001")
+	// Step 2: check that the seeded product prod_001 returns 200.
+	// GitHub Actions runs the seed script before these tests.
+	resp, err := httpClient.Get(apiURL + "/products/prod_001")
 
 	if err != nil {
 		t.Fatalf("GET /products/prod_001: %v", err)
 	}
+
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /products/prod_001: status = %d, want 200", resp.StatusCode)
 	}
 
-	// 3. A missing product answers 404, not 500.
-	resp, err = http.Get(url + "/products/prod_999")
+	// Step 3: check that a missing product returns 404 Not Found, not 500.
+	resp, err = httpClient.Get(apiURL + "/products/prod_999")
 
 	if err != nil {
 		t.Fatalf("GET /products/prod_999: %v", err)
 	}
+
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("GET /products/prod_999: status = %d, want 404", resp.StatusCode)
 	}
 
-	// 4. Filtering by category only returns that category.
-	resp, err = http.Get(url + "/products?category=Electronics")
+	// Step 4: check that category filtering returns only Electronics products.
+	resp, err = httpClient.Get(apiURL + "/products?category=Electronics")
 
 	if err != nil {
 		t.Fatalf("GET /products?category=Electronics: %v", err)
@@ -294,42 +339,23 @@ func TestEndToEnd(t *testing.T) {
 
 	products := decodeProducts(t, resp)
 
-	for _, p := range products {
-		if p.Category != "Electronics" {
-			t.Errorf("got category %q, want Electronics", p.Category)
+	// The seed data contains Electronics products, so an empty list is a failure.
+	if len(products) == 0 {
+		t.Fatal("GET /products?category=Electronics: empty list, want seeded Electronics products")
+	}
+
+	for _, product := range products {
+		if product.Category != "Electronics" {
+			t.Errorf("got category %q, want Electronics", product.Category)
 		}
 	}
 
-	// 5. Creating a product answers 201, with a new id.
-	newProduct, err := json.Marshal(models.ProductInput{
-		Title:       "E2E Test Product",
-		Category:    "Electronics",
-		Description: "Created by the end-to-end tests",
-		Price:       9.99,
-	})
+	// Step 5: create a product; the helper checks 201 and its generated ID.
+	created := createProduct(t, apiURL, "E2E Test Product")
 
-	if err != nil {
-		t.Fatalf("build create body: %v", err)
-	}
-
-	resp, err = http.Post(url+"/products", "application/json", bytes.NewReader(newProduct))
-
-	if err != nil {
-		t.Fatalf("POST /products: %v", err)
-	}
-
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("POST /products: status = %d, want 201", resp.StatusCode)
-	}
-
-	created := decodeProduct(t, resp)
-
-	if created.ID == "" {
-		t.Fatal("POST /products: no id in the response")
-	}
-
-	// 6. The new product is really saved, not just echoed back.
-	resp, err = http.Get(url + "/products/" + created.ID)
+	// Step 6: read the product back using the ID returned by POST.
+	// Require 200 and the expected title to check the saved product is readable.
+	resp, err = httpClient.Get(apiURL + "/products/" + created.ID)
 
 	if err != nil {
 		t.Fatalf("GET /products/%s: %v", created.ID, err)
@@ -345,9 +371,11 @@ func TestEndToEnd(t *testing.T) {
 		t.Errorf("Title = %q, want %q", saved.Title, "E2E Test Product")
 	}
 
-	// 7. Updating with the current version succeeds and bumps the version.
-	update, err := json.Marshal(models.ProductInput{
-		Title:       "E2E Test Product",
+	// Step 7: change the title using version 1 and require version 2 in the reply.
+	updatedTitle := "Updated E2E Test Product"
+
+	updateBody, err := json.Marshal(models.ProductInput{
+		Title:       updatedTitle,
 		Category:    "Electronics",
 		Description: "Created by the end-to-end tests",
 		Price:       9.99,
@@ -358,7 +386,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("build update body: %v", err)
 	}
 
-	resp = doPut(t, url+"/products/"+created.ID, update)
+	resp = putJSON(t, apiURL+"/products/"+created.ID, updateBody)
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("PUT /products/%s: status = %d, want 200", created.ID, resp.StatusCode)
@@ -366,165 +394,205 @@ func TestEndToEnd(t *testing.T) {
 
 	updated := decodeProduct(t, resp)
 
+	if updated.Title != updatedTitle {
+		t.Errorf("PUT Title = %q, want %q", updated.Title, updatedTitle)
+	}
+
 	if updated.Version != 2 {
 		t.Errorf("Version = %d, want 2", updated.Version)
 	}
 
-	// 8. The same PUT again, still version 1, is now stale: 409.
-	resp = doPut(t, url+"/products/"+created.ID, update)
+	// Step 8: read the product again and require the saved title and version.
+	// This catches old cached data as well as an update that was not saved.
+	resp, err = httpClient.Get(apiURL + "/products/" + created.ID)
+
+	if err != nil {
+		t.Fatalf("GET /products/%s after update: %v", created.ID, err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		t.Fatalf("GET /products/%s after update: status = %d, want 200", created.ID, resp.StatusCode)
+	}
+
+	savedAfterUpdate := decodeProduct(t, resp)
+
+	if savedAfterUpdate.Title != updatedTitle {
+		t.Errorf("GET after update Title = %q, want %q", savedAfterUpdate.Title, updatedTitle)
+	}
+
+	if savedAfterUpdate.Version != 2 {
+		t.Errorf("GET after update Version = %d, want 2", savedAfterUpdate.Version)
+	}
+
+	// Step 9: repeat the same PUT with version 1 and require 409 Conflict.
+	// The saved product is now at version 2, so this old request must be rejected.
+	resp = putJSON(t, apiURL+"/products/"+created.ID, updateBody)
+
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("PUT /products/%s (stale): status = %d, want 409", created.ID, resp.StatusCode)
 	}
 
-	// 9. OPTIONS answers with the CORS headers.
-	req, err := http.NewRequest(http.MethodOptions, url+"/products", nil)
+	// Step 10: check that OPTIONS returns 200 and the expected CORS origin.
+	// Browsers may send OPTIONS before a cross-origin API request.
+	req, err := http.NewRequest(http.MethodOptions, apiURL+"/products", nil)
 
 	if err != nil {
 		t.Fatalf("build OPTIONS request: %v", err)
 	}
 
-	resp, err = http.DefaultClient.Do(req)
+	resp, err = httpClient.Do(req)
 
 	if err != nil {
 		t.Fatalf("OPTIONS /products: %v", err)
 	}
+
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("OPTIONS /products: status = %d, want 200", resp.StatusCode)
 	}
 
-	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "*" {
-		t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, "*")
+	allowOrigin := resp.Header.Get("Access-Control-Allow-Origin")
+
+	if allowOrigin != "*" {
+		t.Errorf("Access-Control-Allow-Origin = %q, want %q", allowOrigin, "*")
 	}
 }
 
 // ---------------------------------------------------------------------
 
-// TestPhotoTrip follows one photo all the way: a link to upload it, the
-// upload straight to S3, the S3 trigger saving it on the product, and a link
-// to download it again. It uses a fresh product, so the seed step can't get
-// in the way.
-func TestPhotoTrip(t *testing.T) {
-	url := baseURL(t)
+// TestProductPhotoFlow checks the upload, photo-event handler and download together.
+// It uses a new product so the photo key starts empty.
+// The downloaded bytes must match the uploaded bytes.
+func TestProductPhotoFlow(t *testing.T) {
+	apiURL := baseURL(t)
 
-	// The "photo". S3 never looks inside the file - it only checks the
-	// Content-Type the link was signed for - so any bytes will do.
-	photo := []byte("not really a jpeg - S3 only checks the Content-Type header")
+	// Small placeholder bytes test the upload, metadata and download.
+	// This test does not check whether the file is a valid JPEG.
+	photo := []byte("end-to-end photo upload test")
 
-	// 1. A fresh product to put the photo on.
-	product := createProduct(t, url, "E2E Photo Product")
+	// Step 1: create a new product with no photo key yet.
+	product := createProduct(t, apiURL, "E2E Photo Product")
 
-	// 2. Ask for its upload link.
-	resp, err := http.Post(url+"/products/"+product.ID+"/upload-url", "application/json", nil)
+	// Step 2: ask the API for this product's S3 upload link and require 200.
+	resp, err := httpClient.Post(apiURL+"/products/"+product.ID+"/upload-url", "application/json", nil)
 
 	if err != nil {
 		t.Fatalf("POST upload-url: %v", err)
 	}
+
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("POST upload-url: status = %d, want 200", resp.StatusCode)
 	}
 
-	var link struct {
+	// Read only upload_url; the other response fields are not needed here.
+	var uploadLink struct {
 		UploadURL string `json:"upload_url"`
 	}
 
-	err = json.NewDecoder(resp.Body).Decode(&link)
+	err = json.NewDecoder(resp.Body).Decode(&uploadLink)
 
 	if err != nil {
 		t.Fatalf("decode upload-url answer: %v", err)
 	}
 
-	// 3. The same upload as text/plain is refused with 403: the link was signed
-	// for image/jpeg only, so this proves our Content-Type step works against
-	// the real S3. A refused upload stores nothing.
-	resp = putBytes(t, link.UploadURL, "text/plain", photo)
+	// Step 3: send the same bytes with the wrong Content-Type, text/plain.
+	// The link was signed for image/jpeg; require 403 Forbidden.
+	resp = putBytes(t, uploadLink.UploadURL, "text/plain", photo)
+
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("upload as text/plain: status = %d, want 403", resp.StatusCode)
 	}
 
-	// 4. Upload the photo straight to S3, with the Content-Type the link was
-	// signed for.
-	resp = putBytes(t, link.UploadURL, "image/jpeg", photo)
+	// Step 4: upload directly to S3 with Content-Type image/jpeg and require 200.
+	resp = putBytes(t, uploadLink.UploadURL, "image/jpeg", photo)
+
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("upload the photo: status = %d, want 200", resp.StatusCode)
 	}
 
-	// 5. Wait for the S3 trigger to save the photo on the product. The size
-	// comes from S3's own event, so it must match the bytes just uploaded.
-	withPhoto := waitForImageKey(t, url, product.ID)
+	// Step 5: wait until the API returns this product's photo key.
+	// The S3 event handler saves these details after the upload.
+	productWithPhoto := waitForImageKey(t, apiURL, product.ID)
 
+	// Check that the saved key and byte count match the uploaded file.
 	wantKey := "products/" + product.ID + "/main.jpg"
 
-	if withPhoto.ImageKey != wantKey {
-		t.Errorf("image_key = %q, want %q", withPhoto.ImageKey, wantKey)
+	if productWithPhoto.ImageKey != wantKey {
+		t.Errorf("image_key = %q, want %q", productWithPhoto.ImageKey, wantKey)
 	}
 
-	if withPhoto.ImageSize != int64(len(photo)) {
-		t.Errorf("image_size = %d, want %d (the bytes uploaded)", withPhoto.ImageSize, len(photo))
+	if productWithPhoto.ImageSize != int64(len(photo)) {
+		t.Errorf("image_size = %d, want %d (the bytes uploaded)", productWithPhoto.ImageSize, len(photo))
 	}
 
-	// 6. Ask for a download link.
-	resp, err = http.Get(url + "/products/" + product.ID + "/image-url")
+	// Step 6: ask the API for this product's download link and require 200.
+	resp, err = httpClient.Get(apiURL + "/products/" + product.ID + "/image-url")
 
 	if err != nil {
 		t.Fatalf("GET image-url: %v", err)
 	}
+
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET image-url: status = %d, want 200", resp.StatusCode)
 	}
 
-	var download struct {
+	// Read only download_url; the other response fields are not needed here.
+	var downloadLink struct {
 		DownloadURL string `json:"download_url"`
 	}
 
-	err = json.NewDecoder(resp.Body).Decode(&download)
+	err = json.NewDecoder(resp.Body).Decode(&downloadLink)
 
 	if err != nil {
 		t.Fatalf("decode image-url answer: %v", err)
 	}
 
-	// 7. Download the photo with that link, straight from S3, and check it's
-	// exactly the bytes uploaded in step 4 - the whole trip, start to end.
-	resp, err = http.Get(download.DownloadURL)
+	// Step 7: download the file directly from S3 using the signed link.
+	// Require 200 and verify that the bytes match the upload exactly.
+	resp, err = httpClient.Get(downloadLink.DownloadURL)
 
 	if err != nil {
 		t.Fatalf("download the photo: %v", err)
 	}
+
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("download the photo: status = %d, want 200", resp.StatusCode)
 	}
 
-	got, err := io.ReadAll(resp.Body)
+	downloadedBytes, err := io.ReadAll(resp.Body)
 
 	if err != nil {
 		t.Fatalf("read the photo: %v", err)
 	}
 
-	if !bytes.Equal(got, photo) {
-		t.Errorf("downloaded %d bytes that don't match the %d uploaded", len(got), len(photo))
+	if !bytes.Equal(downloadedBytes, photo) {
+		t.Errorf("downloaded %d bytes that don't match the %d uploaded", len(downloadedBytes), len(photo))
 	}
 
-	// 8. A product without a photo gets 404, not a link that fails later.
-	noPhoto := createProduct(t, url, "E2E Product Without Photo")
+	// Step 8: request a download link for a new product without a photo.
+	// Require 404 Not Found because the product has no saved photo key.
+	productWithoutPhoto := createProduct(t, apiURL, "E2E Product Without Photo")
 
-	resp, err = http.Get(url + "/products/" + noPhoto.ID + "/image-url")
+	resp, err = httpClient.Get(apiURL + "/products/" + productWithoutPhoto.ID + "/image-url")
 
 	if err != nil {
 		t.Fatalf("GET image-url without a photo: %v", err)
 	}
+
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusNotFound {

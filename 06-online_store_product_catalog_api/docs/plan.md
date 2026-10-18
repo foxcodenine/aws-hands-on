@@ -534,10 +534,10 @@ Split because it mixes Go and Terraform (step 7 in one go was too much at once).
 
 ##### Part E — Finish
 
-**9. End-to-end test of the whole trip**, in three sub-steps, as `TestPhotoTrip` in `e2e/e2e_test.go`. Create a product, ask for an upload URL, upload a tiny photo, wait for the trigger to set `image_key`, ask for a download URL, and get the same bytes back. Plus the 404 for a product with no image.
-Split because it's about 120 new lines with three new ideas in one file. Each sub-step can be checked in seconds against the live stack, from my machine: `API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./... -run TestPhotoTrip -v`, from `golang/`.
+**9. End-to-end test of the whole trip**, in three sub-steps, as `TestProductPhotoFlow` in `e2e/e2e_test.go`. Create a product, ask for an upload URL, upload a tiny photo, wait for the trigger to set `image_key`, ask for a download URL, and get the same bytes back. Plus the 404 for a product with no image.
+Split because it's about 120 new lines with three new ideas in one file. Each sub-step can be checked in seconds against the live stack, from my machine: `API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./... -run TestProductPhotoFlow -v`, from `golang/`.
 
-- [x] **9a. Upload.** `TestPhotoTrip` starts: create a fresh product (so the seed can't get in the way), ask for its upload link, and upload a few bytes as `image/jpeg` - S3 never looks inside the file, so they don't have to be a real JPEG. A small `putBytes` helper, since `doPut` only sends JSON. Before it, the same upload as `text/plain` answers 403 - the only automatic proof that the signed Content-Type is enforced by the real S3 (`text/plain`, not `image/png`, so the check stays true if more image types are allowed later; decided 2026-10-07).
+- [x] **9a. Upload.** `TestProductPhotoFlow` starts: create a fresh product (so the seed can't get in the way), ask for its upload link, and upload a few bytes as `image/jpeg` - S3 never looks inside the file, so they don't have to be a real JPEG. A small `putBytes` helper, since `putJSON` only sends JSON. Before it, the same upload as `text/plain` answers 403 - the only automatic proof that the signed Content-Type is enforced by the real S3 (`text/plain`, not `image/png`, so the check stays true if more image types are allowed later; decided 2026-10-07).
   *Check:* the test passes against the live stack. *File:* `e2e/e2e_test.go`.
 
 - [x] **9b. Wait for the trigger.** The trigger runs on its own a few seconds after the upload, so the test asks for the product every second, for up to about 15 seconds, until `image_key` appears.
