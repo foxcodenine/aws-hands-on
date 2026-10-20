@@ -1,10 +1,8 @@
 # --- Cache ----------------------------------------------------------------------------------------
 
-# ElastiCache Serverless for Valkey: the real cache behind ValkeyCache. No servers
-# to size - AWS grows and shrinks it, and bills for what it stores and does.
-#
-# Billed by the hour from the moment it exists, so destroy straight after each
-# session.
+# Shared Valkey cache used by the Lambdas.
+# AWS manages the servers and adjusts capacity automatically.
+# Destroy after each dev session: storage is billed even when the cache is idle.
 resource "aws_elasticache_serverless_cache" "products" {
   # e.g. aws-hands-on-06-dev-cache
   name   = "${local.name}-cache"
@@ -13,34 +11,31 @@ resource "aws_elasticache_serverless_cache" "products" {
   # The same major version as the Valkey container in the CI tests (valkey:8).
   major_engine_version = "8"
 
-  # Inside the VPC: in both private subnets, behind the cache's security group,
-  # which only lets the Lambdas in (vpc.tf).
-  subnet_ids         = [for subnet in aws_subnet.private : subnet.id]
+  # Use both private subnets created in vpc.tf.
+  subnet_ids = [for subnet in aws_subnet.private : subnet.id]
+
+  # Attach the cache security group, whose rules allow only Lambda connections.
   security_group_ids = [aws_security_group.cache.id]
 
-  # Ceilings, so nothing runaway can grow the bill. 06's cache holds a few
-  # products, far below either one. Hitting one doesn't break the API: the
-  # Lambdas ask DynamoDB instead.
+  # Limit storage and processing usage to help control cache costs.
   cache_usage_limits {
-    # At most 1 GB of data. When full, the cache throws out the least recently
-    # used keys that have a TTL - all of 06's keys have one.
+    # Store up to 1 GB. When full, remove the least recently used entries
+    # that have an expiry time (TTL).
     data_storage {
       maximum = 1
       unit    = "GB"
     }
 
-    # At most 1,000 ECPUs a second; above that, the cache slows requests down.
-    # An ECPU is ElastiCache's unit of work: a GET or SET of a small value is
-    # about one.
+    # ECPUs measure the work needed to process cache requests.
+    # Limit usage to 1,000 per second; extra requests may be delayed or rejected.
     ecpu_per_second {
       maximum = 1000
     }
   }
 }
 
-# The cache's address and port, e.g. aws-hands-on-06-dev-cache-xxxx.serverless
-# .euw1.cache.amazonaws.com:6379. Written once here; the Lambdas get it as
-# CACHE_ENDPOINT (lambda.tf), and the cache_endpoint output shows it.
+# Build the cache connection address as "hostname:port".
+# lambda.tf passes it to the Lambdas as CACHE_ENDPOINT; outputs.tf displays it.
 locals {
   cache_endpoint = "${aws_elasticache_serverless_cache.products.endpoint[0].address}:${aws_elasticache_serverless_cache.products.endpoint[0].port}"
 }

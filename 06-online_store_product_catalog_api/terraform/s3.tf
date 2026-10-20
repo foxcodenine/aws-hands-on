@@ -1,12 +1,14 @@
 # --- Product images bucket ------------------------------------------------------------------------
 
 resource "aws_s3_bucket" "product_images" {
+  # Include the AWS account ID to help avoid bucket-name clashes.
   bucket = "${local.name}-product-images-${data.aws_caller_identity.current.account_id}"
 
-  # Lets the destroy button delete the bucket even when it still has photos in it.
+  # Dev cleanup: destroy permanently deletes all photos and versions first.
   force_destroy = true
 }
 
+# Keep older versions when a photo is uploaded again under the same key.
 resource "aws_s3_bucket_versioning" "product_images" {
   bucket = aws_s3_bucket.product_images.id
 
@@ -15,6 +17,8 @@ resource "aws_s3_bucket_versioning" "product_images" {
   }
 }
 
+# Block public access through ACLs (access rules) and bucket policies.
+# Presigned links still work using the signing Lambda's IAM permissions.
 resource "aws_s3_bucket_public_access_block" "product_images" {
   bucket                  = aws_s3_bucket.product_images.id
   block_public_acls       = true
@@ -25,39 +29,40 @@ resource "aws_s3_bucket_public_access_block" "product_images" {
 
 # --- Lifecycle rule -------------------------------------------------------------------------------
 
-# Old photos move to cheaper storage on their own; S3 checks once a day.
+# Let S3 manage photo storage and cleanup based on age.
 resource "aws_s3_bucket_lifecycle_configuration" "product_images" {
   bucket = aws_s3_bucket.product_images.id
 
-  # The noncurrent_version rule below only means something once versioning is on.
+  # Enable versioning before configuring cleanup of older photo versions.
   depends_on = [aws_s3_bucket_versioning.product_images]
 
   rule {
     id     = "product-photos"
     status = "Enabled"
 
+    # Apply only to keys starting with products/, e.g. products/prod_001/main.jpg.
     filter {
       prefix = "products/"
     }
 
+    # Move photos to infrequent-access storage after 30 days.
     transition {
       days          = 30
       storage_class = "STANDARD_IA"
     }
 
-    # Instant Retrieval, not the course's GLACIER: with GLACIER a photo can't be
-    # downloaded until someone restores it, and a store has to show its photos.
+    # Move photos to Glacier Instant Retrieval after 90 days.
     transition {
       days          = 90
       storage_class = "GLACIER_IR"
     }
 
-    # 7 years, as the course has it.
+    # Expire the current photo after about 7 years.
     expiration {
       days = 2555
     }
 
-    # A re-uploaded main.jpg leaves the old photo behind as a hidden version.
+    # Delete old versions 30 days after they stop being current.
     noncurrent_version_expiration {
       noncurrent_days = 30
     }
@@ -66,8 +71,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "product_images" {
 
 # --- Photo trigger --------------------------------------------------------------------------------
 
-# Who may call process_image: S3, and only for this bucket. The role in iam.tf
-# is the other side - what the Lambda may do once it runs.
+# Allow S3 events from this bucket to call process_image.
 resource "aws_lambda_permission" "s3_process_image" {
   statement_id  = "AllowExecutionFromS3"
   action        = "lambda:InvokeFunction"
@@ -76,9 +80,7 @@ resource "aws_lambda_permission" "s3_process_image" {
   source_arn    = aws_s3_bucket.product_images.arn
 }
 
-# The trigger itself: every new .jpg under products/ calls process_image. S3
-# checks it may call the Lambda when this is created, so the permission above
-# has to exist first (as in 02a).
+# When a .jpg is uploaded to products/, S3 calls the process_image Lambda.
 resource "aws_s3_bucket_notification" "product_images" {
   bucket = aws_s3_bucket.product_images.id
 
@@ -89,5 +91,6 @@ resource "aws_s3_bucket_notification" "product_images" {
     filter_suffix       = ".jpg"
   }
 
+  # S3 checks this permission when the notification is created.
   depends_on = [aws_lambda_permission.s3_process_image]
 }

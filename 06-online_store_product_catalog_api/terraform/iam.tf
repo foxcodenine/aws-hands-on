@@ -1,5 +1,4 @@
-# Each Lambda gets only the permissions it needs, so a mistake in one can't
-# do damage somewhere else. Five roles:
+# Five execution roles control what the Lambdas can do in AWS:
 #
 #   read role      get_product, query_products, options   read the table
 #   write role     insert_product, update_product         read and write the table
@@ -7,11 +6,13 @@
 #   download role  image_url                              read the table, sign photo downloads
 #   trigger role   process_image                          save a photo on its product
 #
-# The first two are the course's grant_read_data and grant_read_write_data.
-# Which Lambda gets which role is set in lambda.tf (local.roles). All five may
-# also make network interfaces (ENIs) in the VPC (at the bottom of this file).
+# lambda.tf assigns these roles to the functions.
+# Logging and VPC permissions are also attached below.
 
-# The trust policy every role shares: only the Lambda service may use them.
+# --- Shared trust policy --------------------------------------------------------------------------
+
+# Allow the Lambda service to use these roles when running our functions.
+# This controls who can use a role; the permission policies below control what it can do.
 locals {
   lambda_trust_policy = jsonencode({
     "Version" : "2012-10-17",
@@ -27,7 +28,7 @@ locals {
   })
 }
 
-# --- Policies -------------------------------------------------------------------------------------
+# --- Permission policies --------------------------------------------------------------------------
 
 # Reading the products table: the three read calls ProductRepository makes.
 resource "aws_iam_policy" "products_read" {
@@ -44,11 +45,12 @@ resource "aws_iam_policy" "products_read" {
           "dynamodb:Scan"
         ],
 
-        # Two ARNs: a query on the category-index GSI is permissioned on the
-        # index, not the table. Without the /index/* entry, filtering by
-        # category fails with AccessDenied even though the table is allowed.
         "Resource" : [
+          # Allow reading products from the table.
           aws_dynamodb_table.products.arn,
+
+          # Allow reading the table's indexes; * means all indexes.
+          # Category searches read from category-index.
           "${aws_dynamodb_table.products.arn}/index/*"
         ]
       }
@@ -56,8 +58,7 @@ resource "aws_iam_policy" "products_read" {
   })
 }
 
-# Writing to the products table: InsertProduct and UpdateProduct. Only the
-# table itself - nothing writes through an index.
+# Allow InsertProduct and UpdateProduct to write to the products table.
 resource "aws_iam_policy" "products_write" {
   name = "${local.name}-products-write"
 
@@ -70,15 +71,16 @@ resource "aws_iam_policy" "products_write" {
           "dynamodb:PutItem",
           "dynamodb:UpdateItem"
         ],
+
+        # Write to the table; DynamoDB updates its indexes automatically.
         "Resource" : aws_dynamodb_table.products.arn
       }
     ]
   })
 }
 
-# Uploading a photo: s3:PutObject under products/ only. upload_url never uploads
-# anything itself, but a presigned link can never do more than whoever signed
-# it - without this, S3 refuses the client's upload with 403 Access Denied.
+# The client uploads the photo using a URL signed by upload_url.
+# S3 checks that upload using the Lambda role's permissions.
 resource "aws_iam_policy" "photos_upload" {
   name = "${local.name}-photos-upload"
 
@@ -88,15 +90,16 @@ resource "aws_iam_policy" "photos_upload" {
       {
         "Effect" : "Allow",
         "Action" : "s3:PutObject",
+
+        # Only allow uploads under products/ in the product-images bucket.
         "Resource" : "${aws_s3_bucket.product_images.arn}/products/*"
       }
     ]
   })
 }
 
-# Downloading a photo: s3:GetObject under products/ only. The same rule as for
-# uploads: image_url never downloads anything itself, but the link it signs
-# can't do more than image_url's role allows.
+# The client downloads the photo using a URL signed by image_url.
+# S3 checks that download using the Lambda role's permissions.
 resource "aws_iam_policy" "photos_download" {
   name = "${local.name}-photos-download"
 
@@ -106,14 +109,16 @@ resource "aws_iam_policy" "photos_download" {
       {
         "Effect" : "Allow",
         "Action" : "s3:GetObject",
+
+        # Only allow downloads under products/ in the product-images bucket.
         "Resource" : "${aws_s3_bucket.product_images.arn}/products/*"
       }
     ]
   })
 }
 
-# Saving a photo on its product: SetImage's one UpdateItem, and nothing else - no
-# reads, no new products, no S3 (the size and time come in the S3 event).
+# Allow process_image to save photo details on a product through SetImage.
+# The S3 event provides these details, so no S3 read permission is needed.
 resource "aws_iam_policy" "products_set_image" {
   name = "${local.name}-products-set-image"
 
@@ -133,17 +138,20 @@ resource "aws_iam_policy" "products_set_image" {
 
 # get_product, query_products and options run as this role.
 resource "aws_iam_role" "lambda" {
-  name               = "${local.name}-lambda-role"
+  name = "${local.name}-lambda-role"
+
+  # Trust policy: allow Lambda to use this role.
+  # Access to logs and DynamoDB comes from the policy attachments below.
   assume_role_policy = local.lambda_trust_policy
 }
 
-# AWS's own policy for writing CloudWatch logs - every Lambda needs it.
+# Attach AWS's logging policy so this role can write CloudWatch logs.
 resource "aws_iam_role_policy_attachment" "lambda_basic_execution" {
   role       = aws_iam_role.lambda.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-# Lets the read role read the products table.
+# Attach products_read so this role can read the table and its indexes.
 resource "aws_iam_role_policy_attachment" "products_read" {
   role       = aws_iam_role.lambda.name
   policy_arn = aws_iam_policy.products_read.arn
@@ -151,27 +159,26 @@ resource "aws_iam_role_policy_attachment" "products_read" {
 
 # --- Write role -----------------------------------------------------------------------------------
 
-# insert_product and update_product run as this role. They read too - an update
-# looks the product up when its condition fails - so it gets both policies.
+# insert_product and update_product run as this role.
 resource "aws_iam_role" "lambda_writer" {
   name               = "${local.name}-lambda-writer-role"
   assume_role_policy = local.lambda_trust_policy
 }
 
-# CloudWatch logs, the same as the read role.
+# Attach AWS's logging policy so this role can write CloudWatch logs.
 resource "aws_iam_role_policy_attachment" "writer_basic_execution" {
   role       = aws_iam_role.lambda_writer.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-# Lets the write role read the products table.
+# UpdateProduct reads the product if its update condition fails,
+# to check whether the product is missing or its version has changed.
 resource "aws_iam_role_policy_attachment" "writer_products_read" {
   role       = aws_iam_role.lambda_writer.name
   policy_arn = aws_iam_policy.products_read.arn
 }
 
-# Lets the write role write to the products table - the one thing the read
-# role can't do.
+# Attach products_write so this role can create and update products.
 resource "aws_iam_role_policy_attachment" "writer_products_write" {
   role       = aws_iam_role.lambda_writer.name
   policy_arn = aws_iam_policy.products_write.arn
@@ -179,26 +186,25 @@ resource "aws_iam_role_policy_attachment" "writer_products_write" {
 
 # --- Upload role ----------------------------------------------------------------------------------
 
-# upload_url runs as this role: it reads the table (is the product real?) and
-# signs upload links for the photos bucket.
+# upload_url runs as this role to create photo-upload links.
 resource "aws_iam_role" "upload_url" {
   name               = "${local.name}-upload-url-role"
   assume_role_policy = local.lambda_trust_policy
 }
 
-# CloudWatch logs, the same as the other roles.
+# Attach AWS's logging policy so this role can write CloudWatch logs.
 resource "aws_iam_role_policy_attachment" "upload_url_basic_execution" {
   role       = aws_iam_role.upload_url.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-# Lets the upload role read the products table.
+# Allow upload_url to check that the product exists before signing a link.
 resource "aws_iam_role_policy_attachment" "upload_url_products_read" {
   role       = aws_iam_role.upload_url.name
   policy_arn = aws_iam_policy.products_read.arn
 }
 
-# Lets the upload role sign links that S3 will accept.
+# Attach photos_upload so the client can upload using the signed link.
 resource "aws_iam_role_policy_attachment" "upload_url_photos_upload" {
   role       = aws_iam_role.upload_url.name
   policy_arn = aws_iam_policy.photos_upload.arn
@@ -206,26 +212,25 @@ resource "aws_iam_role_policy_attachment" "upload_url_photos_upload" {
 
 # --- Download role --------------------------------------------------------------------------------
 
-# image_url runs as this role: it reads the table (does the product have a
-# photo?) and signs download links for the photos bucket.
+# image_url runs as this role to create photo-download links.
 resource "aws_iam_role" "image_url" {
   name               = "${local.name}-image-url-role"
   assume_role_policy = local.lambda_trust_policy
 }
 
-# CloudWatch logs, the same as the other roles.
+# Attach AWS's logging policy so this role can write CloudWatch logs.
 resource "aws_iam_role_policy_attachment" "image_url_basic_execution" {
   role       = aws_iam_role.image_url.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-# Lets the download role read the products table.
+# Allow image_url to read the product and its saved photo key.
 resource "aws_iam_role_policy_attachment" "image_url_products_read" {
   role       = aws_iam_role.image_url.name
   policy_arn = aws_iam_policy.products_read.arn
 }
 
-# Lets the download role sign links that S3 will accept.
+# Attach photos_download so the client can download using the signed link.
 resource "aws_iam_role_policy_attachment" "image_url_photos_download" {
   role       = aws_iam_role.image_url.name
   policy_arn = aws_iam_policy.photos_download.arn
@@ -233,32 +238,30 @@ resource "aws_iam_role_policy_attachment" "image_url_photos_download" {
 
 # --- Photo trigger role ---------------------------------------------------------------------------
 
-# process_image runs as this role: S3 calls it when a photo lands, and it saves
-# the photo's details on the product.
+# process_image runs as this role to save photo details after an S3 upload.
 resource "aws_iam_role" "process_image" {
   name               = "${local.name}-process-image-role"
   assume_role_policy = local.lambda_trust_policy
 }
 
-# CloudWatch logs, the same as the other roles.
+# Attach AWS's logging policy so this role can write CloudWatch logs.
 resource "aws_iam_role_policy_attachment" "process_image_basic_execution" {
   role       = aws_iam_role.process_image.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-# Lets the photo trigger role save a photo on its product.
+# Attach products_set_image so this role can save photo details in DynamoDB.
 resource "aws_iam_role_policy_attachment" "process_image_set_image" {
   role       = aws_iam_role.process_image.name
   policy_arn = aws_iam_policy.products_set_image.arn
 }
 
-# --- Network access, for every role ---------------------------------------------------------------
+# --- VPC permissions for all roles ----------------------------------------------------------------
 
-# The Lambdas run inside the VPC (vpc_config in lambda.tf), through doors in my
-# subnets called Elastic Network Interfaces (ENIs). Lambda makes those doors
-# using each Lambda's own role, so every role gets this permission - one
-# attachment per role.
+# Lambda uses network interfaces (ENIs) to connect our functions to the VPC.
+# Attach the policy that allows it to create and manage them to all five roles.
 resource "aws_iam_role_policy_attachment" "vpc_access" {
+  # One map entry creates one policy attachment.
   for_each = {
     read     = aws_iam_role.lambda.name
     write    = aws_iam_role.lambda_writer.name
@@ -269,11 +272,6 @@ resource "aws_iam_role_policy_attachment" "vpc_access" {
 
   role = each.value
 
-  # A ready-made policy, written and kept up to date by AWS. It lets Lambda
-  # itself (not my Go code):
-  #   - write logs
-  #   - create, look at and delete ENIs, and look at the subnets
-  #   - give an ENI a private address, and take it back
-  # On any resource ("*"), because an ENI has no name until it exists.
+  # AWS-managed policy for managing network interfaces and writing CloudWatch logs.
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }

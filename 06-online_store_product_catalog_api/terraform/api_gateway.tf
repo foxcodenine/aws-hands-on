@@ -13,6 +13,7 @@
 #   OPTIONS /products/{id}/image-url    -> options
 # ==================================================================================================
 
+# Create the REST API; its paths and Lambda connections are added below.
 resource "aws_api_gateway_rest_api" "api" {
   name = "${local.name}-api"
 }
@@ -28,22 +29,22 @@ resource "aws_api_gateway_resource" "products" {
   path_part   = "products"
 }
 
-# Nested under /products, so the full path is /products/{id}. The name in the
-# braces is what the handler reads as req.PathParameters["id"].
+# Add /{id} under /products, giving /products/{id}.
+# For /products/123, the Go handler reads "123" from req.PathParameters["id"].
 resource "aws_api_gateway_resource" "product_id" {
   rest_api_id = aws_api_gateway_rest_api.api.id
   parent_id   = aws_api_gateway_resource.products.id
   path_part   = "{id}"
 }
 
-# /products/{id}/upload-url - asks for a link to upload that product's photo.
+# /products/{id}/upload-url: request a link to upload the photo directly to S3.
 resource "aws_api_gateway_resource" "upload_url" {
   rest_api_id = aws_api_gateway_rest_api.api.id
   parent_id   = aws_api_gateway_resource.product_id.id
   path_part   = "upload-url"
 }
 
-# /products/{id}/image-url - asks for a link to download that product's photo.
+# /products/{id}/image-url: request a link to download the photo directly from S3.
 resource "aws_api_gateway_resource" "image_url" {
   rest_api_id = aws_api_gateway_rest_api.api.id
   parent_id   = aws_api_gateway_resource.product_id.id
@@ -52,15 +53,15 @@ resource "aws_api_gateway_resource" "image_url" {
 
 # --- The routes -----------------------------------------------------------------------------------
 
-# One entry per route, keyed by the route itself. Each says which path, which
-# verb, and which Lambda answers it. Keyed by route rather than by Lambda,
-# because one Lambda can answer several routes (options answers all four
-# OPTIONS routes).
+# Map each HTTP method and URL path to the Lambda that handles it.
+# path holds the API Gateway resource ID, not the URL text.
+# Key by route, not Lambda: options handles all four OPTIONS routes.
 locals {
   routes = {
-    "GET /products"          = { path = aws_api_gateway_resource.products.id, method = "GET", function = "query_products" }
-    "POST /products"         = { path = aws_api_gateway_resource.products.id, method = "POST", function = "insert_product" }
-    "OPTIONS /products"      = { path = aws_api_gateway_resource.products.id, method = "OPTIONS", function = "options" }
+    "GET /products"     = { path = aws_api_gateway_resource.products.id, method = "GET", function = "query_products" }
+    "POST /products"    = { path = aws_api_gateway_resource.products.id, method = "POST", function = "insert_product" }
+    "OPTIONS /products" = { path = aws_api_gateway_resource.products.id, method = "OPTIONS", function = "options" }
+
     "GET /products/{id}"     = { path = aws_api_gateway_resource.product_id.id, method = "GET", function = "get_product" }
     "PUT /products/{id}"     = { path = aws_api_gateway_resource.product_id.id, method = "PUT", function = "update_product" }
     "OPTIONS /products/{id}" = { path = aws_api_gateway_resource.product_id.id, method = "OPTIONS", function = "options" }
@@ -73,18 +74,20 @@ locals {
   }
 }
 
-# 1. Method - attaches an HTTP verb to a path. A path with no method rejects
-#    everything.
+# 1. Method - add an HTTP method (GET, POST, etc.) to each route's path.
+#    A path with no method rejects everything.
 resource "aws_api_gateway_method" "routes" {
   for_each = local.routes
 
-  rest_api_id   = aws_api_gateway_rest_api.api.id
-  resource_id   = each.value.path
-  http_method   = each.value.method
+  rest_api_id = aws_api_gateway_rest_api.api.id
+  resource_id = each.value.path
+  http_method = each.value.method
+
+  # No caller authentication yet; these routes are public.
   authorization = "NONE"
 }
 
-# 2. Integration - sends the method's requests to a Lambda.
+# 2. Integration - connect each API route to the Lambda that handles its requests.
 resource "aws_api_gateway_integration" "routes" {
   for_each = local.routes
 
@@ -92,10 +95,12 @@ resource "aws_api_gateway_integration" "routes" {
   resource_id = each.value.path
   http_method = each.value.method
 
-  # AWS_PROXY passes the whole request to the function as an
-  # events.APIGatewayProxyRequest, and expects an APIGatewayProxyResponse back.
+  # AWS_PROXY sends request details to Lambda as an event.
+  # Our Go code reads APIGatewayProxyRequest and returns APIGatewayProxyResponse.
   type = "AWS_PROXY"
-  uri  = aws_lambda_function.functions[each.value.function].invoke_arn
+
+  # Invoke the Lambda named in this route's function field.
+  uri = aws_lambda_function.functions[each.value.function].invoke_arn
 
   # Always POST, even for GET routes: this is how API Gateway calls the Lambda
   # service, not the caller's verb.
@@ -114,32 +119,31 @@ resource "aws_api_gateway_integration" "routes" {
 #               ^                 ^
 #               this permission   the role (iam.tf)
 #
-# Without this permission, the Lambda never runs and the caller gets a 500 with no logs.
-# One permission per Lambda, not per route: /*/* covers every route in this API.
-
-
+# Without this permission, API Gateway returns 500 before the Lambda runs.
 
 resource "aws_lambda_permission" "api_gateway" {
-  # Only the Lambdas behind a route. process_image has none: S3 calls it, so
-  # API Gateway gets no permission to.
+  # One permission per Lambda; toset removes repeats such as options.
+  # process_image is excluded because S3 invokes it, not API Gateway.
   for_each = toset([for route in local.routes : route.function])
 
   statement_id  = "AllowExecutionFromAPIGateway"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.functions[each.key].function_name
   principal     = "apigateway.amazonaws.com"
-  source_arn    = "${aws_api_gateway_rest_api.api.execution_arn}/*/*"
+
+  # Limit calls to this API, across all its stages, HTTP methods and paths.
+  source_arn = "${aws_api_gateway_rest_api.api.execution_arn}/*/*"
 }
 
 # --- Deployment and stage -------------------------------------------------------------------------
 
-# The "Deploy API" button from the console: everything above is a draft until
-# it's deployed. Terraform only redeploys when an argument changes, so triggers
-# holds a fingerprint of every route - change a route, and the fingerprint
-# changes, which makes Terraform deploy again.
+# A deployment is a saved copy of the API's paths, methods and integrations.
+# The stage below publishes this copy at the API URL.
 resource "aws_api_gateway_deployment" "api" {
   rest_api_id = aws_api_gateway_rest_api.api.id
 
+  # Hash the methods and integrations to detect API configuration changes.
+  # A changed hash makes Terraform create a new deployment on apply.
   triggers = {
     redeployment = sha1(jsonencode([
       aws_api_gateway_method.routes,
@@ -148,11 +152,13 @@ resource "aws_api_gateway_deployment" "api" {
   }
 
   lifecycle {
+    # Create the replacement before deleting the stage's current deployment.
     create_before_destroy = true
   }
 }
 
-# The stage is what gets a URL, ending in /dev.
+# Publish this deployment at the stage named by var.stage.
+# With the default dev stage, the API's base URL ends in /dev.
 resource "aws_api_gateway_stage" "stage" {
   deployment_id = aws_api_gateway_deployment.api.id
   rest_api_id   = aws_api_gateway_rest_api.api.id

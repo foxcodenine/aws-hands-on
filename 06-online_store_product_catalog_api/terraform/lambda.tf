@@ -1,12 +1,13 @@
-# Terraform zips the binaries but never compiles them, so build first:
+# Terraform zips the Go binaries but does not compile them.
+# Before deploying, run this from the repository root:
 #
 #   cd 06-online_store_product_catalog_api/golang && ./build.sh
 
 # --- Lambda functions -----------------------------------------------------------------------------
 
 locals {
-  # One entry per folder in golang/cmd/. Adding a Lambda means adding a cmd/
-  # folder and one line here.
+  # Each entry matches a folder in golang/cmd/.
+  # The blocks below create one ZIP file and one Lambda function per entry.
   functions = [
     "get_product",
     "query_products",
@@ -18,9 +19,8 @@ locals {
     "process_image",
   ]
 
-  # Which role each Lambda runs as (iam.tf). The ones that write to the table get
-  # the write role, upload_url, image_url and process_image get their own, and
-  # any Lambda not listed here gets the read role.
+  # Assign roles from iam.tf to the functions listed here.
+  # The lookup below gives unlisted functions the read role (aws_iam_role.lambda).
   roles = {
     insert_product = aws_iam_role.lambda_writer.arn
     update_product = aws_iam_role.lambda_writer.arn
@@ -30,68 +30,73 @@ locals {
   }
 }
 
-# for_each turns one block into one per function, keyed by name. Referring to a
-# single one looks like: aws_lambda_function.functions["get_product"].
+# Package each Lambda's compiled bootstrap binary into its own ZIP file.
 data "archive_file" "functions" {
+  # Convert the function list to a set so for_each can use it.
   for_each = toset(local.functions)
 
-  type        = "zip"
+  type = "zip"
+
+  # path.module is this terraform/ folder; each.key is the function name.
   source_file = "${path.module}/../golang/build/${each.key}/bootstrap"
+
+  # Write the ZIP beside the function folders, e.g. golang/build/get_product.zip.
   output_path = "${path.module}/../golang/build/${each.key}.zip"
 }
 
 resource "aws_lambda_function" "functions" {
+  # Create one AWS Lambda for each name in local.functions.
   for_each = toset(local.functions)
 
-  # e.g. aws-hands-on-06-dev-get_product
+  # Name shown in AWS: shared prefix plus this function's name.
+  # Example: aws-hands-on-06-dev-get_product.
   function_name = "${local.name}-${each.key}"
 
-  # Which role (from iam.tf) this function runs as: what it's allowed to do while running.
-  #
-  # lookup(list, name, fallback): find the name in the list; if it isn't there,
-  # use the fallback.
+  # Find this function's role in local.roles using its name (each.key).
+  # If no entry exists, use aws_iam_role.lambda, the read role from iam.tf.
   role = lookup(local.roles, each.key, aws_iam_role.lambda.arn)
 
-  # Lambda's default is 3 seconds; the SDK's retries need more room. Stays under
-  # API Gateway's 29-second limit.
+  # Allow up to 10 seconds per invocation, including AWS calls and SDK retries.
+  # Lambda stops the invocation if it has not finished by then.
   timeout = 10
 
-  # custom runtime for compiled Go: Lambda runs the file called "bootstrap"
+  # Run our compiled Go program on Amazon Linux 2023.
+  # Lambda starts the bootstrap executable packaged in the ZIP.
   runtime = "provided.al2023"
   handler = "bootstrap"
 
+  # Upload this function's ZIP, created by archive_file above.
   filename = data.archive_file.functions[each.key].output_path
 
-  # redeploys the function whenever the zipped code actually changes
+  # Track changes to the ZIP's contents using its hash (a fingerprint).
+  # When the hash changes, Terraform uploads the new ZIP on apply.
   source_code_hash = data.archive_file.functions[each.key].output_base64sha256
 
-  # How main.go learns which table, bucket and cache to use, instead of
-  # hardcoding them. Set on every function for simplicity; a function that
-  # doesn't need one ignores it. Knowing a bucket's name gives no access to it -
-  # the role does.
+  # Set the values our Go code reads with os.Getenv.
+  # All functions receive them; each reads only what it needs.
+  # These values identify resources; IAM roles grant access.
   environment {
     variables = {
       PRODUCTS_TABLE        = aws_dynamodb_table.products.name
       PRODUCT_IMAGES_BUCKET = aws_s3_bucket.product_images.bucket
 
-      # Switches the cache on: with an address, repository.NewStore puts the
-      # cache in front of DynamoDB (elasticache.tf).
+      # NewStore uses this address to connect to the Valkey cache.
       CACHE_ENDPOINT = local.cache_endpoint
     }
   }
 
-  # Inside the VPC, next to the cache: a door (a network interface, or ENI) in
-  # each private subnet, behind the Lambdas' security group (vpc.tf). From
-  # inside, they reach only the cache and DynamoDB (through its endpoint) -
-  # nothing else needed. options doesn't need it, but every Lambda shares this
-  # block, and inside it does no harm.
+  # Connect each Lambda to our VPC to reach the Valkey cache.
+  # DynamoDB is reached through the VPC endpoint, without internet access.
   vpc_config {
-    subnet_ids         = [for subnet in aws_subnet.private : subnet.id]
+    # Use both private subnets from vpc.tf.
+    subnet_ids = [for subnet in aws_subnet.private : subnet.id]
+
+    # Apply the Lambda security group's network rules from vpc.tf.
     security_group_ids = [aws_security_group.lambdas.id]
   }
 
-  # Lambda checks the role may make ENIs when the function is created or
-  # changed, so the permission (iam.tf) has to be attached first. On destroy,
-  # the same line removes the Lambdas before the permission.
+  # Attach the VPC policy from iam.tf before creating the Lambdas.
+  # Lambda needs it to create and manage network interfaces (ENIs).
+  # On destroy, delete the Lambdas before detaching this policy.
   depends_on = [aws_iam_role_policy_attachment.vpc_access]
 }
