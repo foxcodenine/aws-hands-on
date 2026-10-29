@@ -1,303 +1,625 @@
 # 06 — Online store's product catalog API: build plan
 
-My own implementation of the online store's product catalog API from the Skill Builder *AWS Developer* learning plan, built lesson by lesson in Go, Terraform and GitHub Actions. The lessons themselves, with the course's own sample code (Python, CDK), stay in `aws-skill-builder/` to read. This folder is the real thing.
+I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
 ## How I work on it
 
-- One small step at a time, and I check each one works before moving on.
-- I run `./build.sh` and every `terraform apply`/`destroy` myself.
-- **Destroy at the end of every session**, and apply again next time. Later phases add services that bill by the hour even when idle.
-- **Dev only until phase 5**, where the course teaches multi-environment deployment.
-- Code stays simple and easy to read. Tests cover every handler path, and a coverage report shows what's left untested. No fixed target.
+- I build one small step at a time and check it works before moving on.
+- I keep each step to one or two new ideas. I split larger changes into sub-steps.
+- I run `./build.sh` and all Terraform commands myself. Build before each apply: Terraform only zips the compiled binaries.
+- I **destroy the dev stack at the end of each session** and apply again when needed. Some services bill even while idle.
+- I use **dev only until phase 5**, when I add multiple environments.
+- I keep the code simple and test every handler path. Coverage reports help find gaps; there is no fixed target at this stage.
 
-**New** marks the parts I haven't done before. **Seen in 05** marks the parts I already did in `05-multi_lambda_crud_with_api_gateway`, so I can look back there if I get stuck.
+**New** marks an idea I haven't used before. **Seen in 05** points back to [tutorial 05](../../05-multi_lambda_crud_with_api_gateway/README.md).
 
 ## Layout
 
-Follows `05`'s layout, kept smaller, and grows as the phases add things:
+I follow tutorial 05's layout. These are the main folders and files:
 
 ```text
 06-online_store_product_catalog_api/
+  README.md                    what I built and how to run it
   golang/
-    cmd/<name>/main.go        one small entrypoint per Lambda
-    internal/api/             ProductHandler and ImageHandler (one method per route), and the response helpers
-    internal/models/          the Product struct, and the input rules
-    internal/repository/      DynamoDB, plus an in-memory copy for the unit tests
-    internal/db/              the DynamoDB client
-    internal/logging/         copied from 05: JSON logs for CloudWatch
-    e2e/                      end-to-end tests against the deployed API
-    http/products.http        requests for trying the API by hand
-    build.sh
-  terraform/                  the infrastructure
-  scripts/                    seed-products.sh: puts the three products into the table
-  docs/                       this plan and my notes
+    cmd/<name>/main.go          one entrypoint per Lambda
+    internal/
+      api/                     API and S3 handlers, plus response helpers
+      models/                  product data and input validation
+      repository/              DynamoDB product operations, caching and a test store
+      db/                      DynamoDB client setup
+      storage/                 S3 client setup, photo links and object keys
+      cache/                   Valkey client and an in-memory cache for tests
+      settings/                cache settings and Parameter Store reads
+      logging/                 JSON logs for CloudWatch, copied from 05
+    e2e/                       tests against the deployed API
+    http/products.http         requests I run by hand
+    build.sh                   build each Lambda's bootstrap binary
+  terraform/                   AWS resources and remote state configuration
+  scripts/seed-products.sh     load the three sample products
+  docs/                        this plan, commands, notes and diagrams
 ```
+
+Unit and integration tests sit beside the code they test. End-to-end tests live in `golang/e2e/`.
+
+Workflow: [06-online_store_product_catalog_api.yaml](../../.github/workflows/06-online_store_product_catalog_api.yaml).
 
 ---
 
 ## Phase 1 — Build an API
 
-From the course: a serverless product catalog with Lambda, API Gateway and DynamoDB. Product endpoints, data validation and error handling, API keys, and the DynamoDB table design.
+Build the product API with Lambda, API Gateway and DynamoDB: product routes, validation, error handling, and the table and category index.
+
+Keep API keys under **After the course**.
 
 ### Lesson 3 — Building your first serverless API
 
-The course's version: [`aws-skill-builder/.../03-building_your_first_serverless_api`](../../aws-skill-builder/training/aws_developer/03-building_your_first_serverless_api/sample_code/).
+Course reference: [Building your first serverless API sample code](../../aws-skill-builder/training/aws_developer/03-building_your_first_serverless_api/sample_code/).
+
+Build and deploy the API using an in-memory catalog. Keep `POST` and `PUT` returning 501 Not Implemented until lesson 4 adds DynamoDB writes.
+
+Target routes:
 
 ```text
 API Gateway (REST API, stage: dev)
   ├─ GET     /products            → query_products   (list, optional ?category=)
-  ├─ POST    /products            → insert_product   (501 for now)
+  ├─ POST    /products            → insert_product   (501 until lesson 4)
   ├─ OPTIONS /products            → options          (CORS preflight)
   ├─ GET     /products/{id}       → get_product
-  ├─ PUT     /products/{id}       → update_product   (501 for now)
+  ├─ PUT     /products/{id}       → update_product   (501 until lesson 4)
   └─ OPTIONS /products/{id}       → options
 ```
 
-The data is an in-memory catalog, exactly as in the course. Real storage comes in a later lesson.
+Build locally in Part A, deploy one route in Part B, then add the rest in Part C.
 
 #### Part A — The handlers, on my machine only (no AWS)
 
-- [x] **1. Skeleton.** Create `golang/`, run `go mod init`, and copy `internal/logging` from 05. Dependencies like `aws-lambda-go` get added in the step that first uses them.
-  *Check:* `go build ./...` and `go vet ./...` run clean. *Seen in 05.*
+- [x] **1. Project setup.**
 
-- [x] **2. Product model and in-memory catalog.** The `Product` struct in `models`, and the course's three products (`prod_001`–`prod_003`) in `repository`, with `GetProduct`, `GetAllProducts` and `GetProductsByCategory`.
-  *Check:* `go vet ./...` runs clean. *New:* the in-memory stand-in.
+  - Create `golang/`.
+  - Run `go mod init` inside it.
+  - Copy `internal/logging` from 05.
+  - Add dependencies like `aws-lambda-go` when a step first needs them.
 
-- [x] **3. Response and error helpers.** In `internal/api`: the Go version of the course's `create_response` — status code, JSON body, and the CORS headers on every response. No body means an empty string, which 204 needs later. Plus a small error helper, so every error has the course's shape: `{"error": "Product not found"}`.
-  *Check:* `go vet ./...` runs clean. *New:* CORS headers.
+  **Check:** from `golang/`, `go build ./...` and `go vet ./...` run clean. *Seen in 05.*
 
-- [x] **4. First handler: `get_product`.** The `Get` method on `ProductHandler`, and `cmd/get_product/main.go`. (05's `main()` → `run()` split comes back with DynamoDB, when startup can fail.) `GET /products/{id}` returns 400 when the id is missing, 404 when the product doesn't exist, and 200 with the product.
-  *Check:* `go build ./...` runs clean. The real proof is the curl in step 9. *Seen in 05.*
+- [x] **2. Product model and in-memory catalog.**
 
-- [x] **5. `build.sh`.** Compiles each handler in `cmd/` into its own `bootstrap` binary. Terraform zips the binary but never compiles it, so this always runs before an apply.
-  *Check:* `./build.sh` produces `build/get_product/bootstrap`. *Seen in 05.*
+  - Add `Product` in `internal/models`.
+  - Add the three sample products (`prod_001`–`prod_003`) in `internal/repository`.
+  - Provide `GetProduct`, `GetAllProducts` and `GetProductsByCategory`.
+
+  **Check:** `go vet ./...` runs clean. *New:* the in-memory stand-in.
+
+- [x] **3. Response and error helpers.**
+
+  - Add helpers in `internal/api` for the status, JSON body and CORS headers.
+  - Leave the body empty when none is supplied.
+  - Use `{"error": "Product not found"}` for errors at this stage.
+
+  **Check:** `go vet ./...` runs clean. *New:* CORS headers.
+
+- [x] **4. First handler: `get_product`.**
+
+  - Add `ProductHandler.Get`.
+  - Add the Lambda entrypoint in `cmd/get_product/main.go`.
+  - Return 400 for a missing ID, 404 for an unknown product, and 200 with the product.
+  - Introduce the `main()`/`run()` split in lesson 4, when DynamoDB startup can fail.
+
+  **Check:** `go build ./...` runs clean; step 9 checks the deployed route with `curl`. *Seen in 05.*
+
+- [x] **5. `build.sh`.**
+
+  - Add a script that compiles each `cmd/` program into its own `bootstrap` binary.
+  - Run it before each Terraform apply.
+
+  **Check:** `./build.sh` produces `build/get_product/bootstrap`. *Seen in 05.*
 
 #### Part B — Terraform, and deploy one endpoint
 
-- [x] **6. Terraform base.** `providers.tf` (state in the shared S3 bucket), variables (including the stage name, `dev`), and the IAM role the Lambdas run as.
-  *Check:* `terraform init` and `terraform plan` run clean. *Seen in 05.*
+Deploy `GET /products/{id}` first to check one complete route before adding the others.
 
-- [x] **7. The `get_product` Lambda.** Zip the binary and create the function (`provided.al2023`, handler `bootstrap`).
-  *Check:* the plan shows one Lambda to create. *Seen in 05.*
+- [x] **6. Terraform base.**
 
-- [x] **8. API Gateway for that one route.** REST API, the `/products` and `/products/{id}` resources, `GET` with a Lambda proxy integration, the invoke permission, the deployment, the `dev` stage, and the URL as an output.
-  *Check:* the plan shows the API resources and a stage called `dev`. *Seen in 05.*
+  - Set up `providers.tf`.
+  - Configure state in the shared S3 bucket.
+  - Add variables, including the `dev` environment.
+  - Create the Lambda execution role.
 
-- [x] **9. First deploy.** `./build.sh`, then `terraform apply`.
-  *Check:* `curl $API_URL/products/prod_001` returns the product, a bad id returns 404, and the URL ends in `/dev`.
+  **Check:** `terraform init` and `terraform plan` run clean. *Seen in 05.*
+
+- [x] **7. The `get_product` Lambda.**
+
+  - Use Terraform to zip the compiled `bootstrap` binary.
+  - Create the Lambda with runtime `provided.al2023` and handler `bootstrap`.
+
+  **Check:** the plan shows one Lambda to create. *Seen in 05.*
+
+- [x] **8. API Gateway for the first route.**
+
+  - Create the REST API with `/products` and `/products/{id}`.
+  - Connect `GET /products/{id}` to `get_product` using Lambda proxy integration.
+  - Add permission for API Gateway to invoke the Lambda.
+  - Publish a deployment on the `dev` stage.
+  - Output the API's base URL.
+
+  **Check:** the plan shows the API resources and a stage called `dev`. *Seen in 05.*
+
+- [x] **9. First deploy.**
+
+  - Run `./build.sh` from `golang/`.
+  - Then run `terraform apply` from `terraform/`.
+
+  **Check:** `curl $API_URL/products/prod_001` returns the product, an unknown ID returns 404, and the API's base URL ends in `/dev`.
 
 #### Part C — The rest of the endpoints
 
-Each step adds the handler in `golang/` and its Lambda and route in `terraform/`.
+For each step, add the handler and entrypoint in `golang/`, plus the Lambda and API routes in `terraform/`.
 
-- [x] **10. `query_products`.** `GET /products` lists everything, and `?category=Electronics` filters.
-  *Check:* both curls return the right products. *New:* query-string filtering.
+- [x] **10. `query_products`.**
 
-- [x] **11. `options` and CORS preflight.** One Lambda, wired to `OPTIONS` on both resources.
-  *Check:* `curl -X OPTIONS $API_URL/products -v` shows the CORS headers. *New.*
+  - Add `GET /products` to list all products.
+  - Filter by category when the optional `category` query parameter is supplied.
 
-- [x] **12. `insert_product` and `update_product` as placeholders.** `POST` and `PUT` return 501 Not Implemented, exactly as the course does, until there's real storage.
-  *Check:* both curls return 501. *New:* 501 as a deliberate "not built yet".
+  **Check:** `curl $API_URL/products` lists all products; `curl "$API_URL/products?category=Electronics"` lists only Electronics products. *New:* query-string filtering.
+
+- [x] **11. `options` and CORS preflight.**
+
+  - Connect one `options` Lambda to `OPTIONS /products` and `OPTIONS /products/{id}`.
+  - Return CORS headers so the browser can check whether the API request is allowed.
+
+  **Check:** `curl -X OPTIONS $API_URL/products -v` shows the CORS headers. *New:* CORS preflight.
+
+- [x] **12. `insert_product` and `update_product` as placeholders.**
+
+  - Add `insert_product` for `POST /products`.
+  - Add `update_product` for `PUT /products/{id}`.
+  - Return 501 Not Implemented from both until lesson 4 adds the write operations.
+
+  **Check:** both routes return 501. *New:* 501 placeholders.
 
 #### Part D — Finish the lesson
 
-- [x] **13. Minimal tests.** Only:
-  - the response helpers: CORS headers, the `{"error": ...}` shape, the empty body
-  - `get_product`: 400, 404 and 200
-  - the category filter
+- [x] **13. Minimal tests.**
+
+  - Test the response helpers: CORS headers, the `{"error": ...}` shape and the empty body.
+  - Test `get_product`: 400, 404 and 200.
+  - Test the category filter.
 
   They use the in-memory catalog as their data, so they need no fakes and no AWS.
-  *Check:* `go test -tags unit ./...` passes.
 
-- [x] **14. Notes and clean-up.** A short `README.md` (what I built, what tripped me up), then `terraform destroy`.
-  *Check:* the URL no longer answers.
+  **Check:** `go test -tags unit ./...` passes.
+
+- [x] **14. Notes and clean-up.**
+
+  - Write a short `README.md`: what I built and what tripped me up.
+  - Run `terraform destroy`.
+
+  **Check:** the URL no longer answers.
 
 ### Lesson 4 — Adding data to your API
 
-The course's version: [`aws-skill-builder/.../04-adding_data_to_your_api`](../../aws-skill-builder/training/aws_developer/04-adding_data_to_your_api/sample_code/).
+Course reference: [Adding data to your API sample code](../../aws-skill-builder/training/aws_developer/04-adding_data_to_your_api/sample_code/).
 
-Two modules: *DynamoDB Fundamentals* moves the reads to a real `Products` table, and *Implementing Data Operations* makes `POST` and `PUT` write to it, with validation. The in-memory catalog stays as test data.
+Use DynamoDB to store products, in two modules:
+
+- **Module 1 — DynamoDB Fundamentals:** read products from a real `Products` table.
+- **Module 2 — Implementing Data Operations:** make `POST` and `PUT` validate input and write to the table.
+
+Keep the in-memory catalog as test data.
 
 #### Module 1 — DynamoDB Fundamentals
 
-The reads (`GET /products`, `GET /products/{id}`) move from the in-memory catalog to a real `Products` table. Writes stay 501 until module 2.
+Move `GET /products` and `GET /products/{id}` from the in-memory catalog to the `Products` table. Keep `POST` and `PUT` returning 501 until module 2.
 
-Two of the module's Python topics don't carry over to Go: converting prices between `Decimal` and JSON (the Go SDK turns a `float64` into a DynamoDB number and back by itself), and boto3's "resource vs client" choice (the Go SDK only has a client). The three layers the module ends with — handlers, database operations, response helpers — are what 06 already has: `api`, `repository` and `api/response.go`.
+Two course topics work differently in Go:
+
+- **Prices:** the Go SDK converts between `float64` and DynamoDB numbers, so there is no Python `Decimal` conversion to write.
+- **DynamoDB access:** the Go SDK uses a client, so there is no boto3 "resource vs client" choice.
+
+Keep the existing structure: handlers in `internal/api`, database operations in `internal/repository`, and response helpers in `internal/api/response.go`.
 
 ##### Part A — Go, on my machine only
 
-- [x] **1. The stored product.** The model becomes the product as the course stores it, done once for both modules: `title` instead of `name` (the course renames it because `name` is a reserved word in DynamoDB expressions), plus `description` and the four audit fields `created_at`, `created_by`, `updated_at`, `updated_by`. Add `dynamodbav` tags, and update the in-memory catalog and the tests.
-  *Check:* `go test -tags unit ./...` passes. *New:* DynamoDB reserved words.
+- [x] **1. The stored product.**
 
-- [x] **2. A small interface for the handlers.** `ProductHandler` depends on an interface with the three read methods, now taking a `ctx` and returning an `error`, since a database call can fail. The in-memory repository satisfies it, so the tests keep using it.
-  *Check:* `go test -tags unit ./...` passes. *New.*
+  - Rename `name` to `title`, following the course because `name` is a reserved word in DynamoDB expressions.
+  - Add `description`.
+  - Add the audit fields: `created_at`, `created_by`, `updated_at` and `updated_by`.
+  - Add `dynamodbav` tags to map the fields to DynamoDB attributes.
+  - Update the in-memory catalog and tests to match.
 
-- [x] **3. DynamoDB repository.** The DynamoDB client (from 05's `internal/db`) and a DynamoDB version of the three methods: `GetItem` by id, `Scan` for all products (as the course does — fine for three items, never for a real catalog), and `Query` on `category-index`. The table name comes from `PRODUCTS_TABLE`. Named `ProductRepository` (and the in-memory one `MemoryProductRepository`), so later tables can have their own, like `OrderRepository`.
-  *Check:* `go vet ./...` runs clean. *Seen in 05; new:* querying a GSI.
+  Use this model for both modules.
 
-- [x] **4. 500 for errors.** Now that a call can fail, 05's `fail` helper logs the real error and sends the caller a plain "Internal server error". (The course's own handler puts the exception text in the response; its demo warns against exactly that.) The `main()` → `run()` split comes back, because creating the client can fail at startup.
-  *Check:* `go build ./...` runs clean. *Seen in 05.*
+  **Check:** `go test -tags unit ./...` passes. *New:* DynamoDB reserved words.
+
+- [x] **2. A small interface for the handlers.**
+
+  - Define an interface with the three read methods.
+  - Add a `ctx` parameter and an `error` return to each method, because database calls can fail.
+  - Make `ProductHandler` use the interface.
+  - Update the in-memory repository to satisfy it, so tests can keep using it.
+
+  **Check:** `go test -tags unit ./...` passes. *New:* repository interfaces.
+
+- [x] **3. DynamoDB repository.**
+
+  - Add the DynamoDB client setup in `internal/db`, following 05.
+  - Name the DynamoDB repository `ProductRepository` and the in-memory one `MemoryProductRepository`.
+  - Use `GetItem` to read one product by ID.
+  - Use `Scan` to list all products, as in the course. This is suitable for the three sample products, but not a real catalog.
+  - Use `Query` on `category-index` to filter by category.
+  - Read the table name from `PRODUCTS_TABLE`.
+
+  The repository names leave room for other tables later, such as an `OrderRepository`.
+
+  **Check:** `go vet ./...` runs clean. *Seen in 05; new:* querying a GSI.
+
+- [x] **4. 500 for errors.**
+
+  - Use 05's `fail` helper to log the real error.
+  - Return 500 with "Internal server error" to the caller.
+  - Use the `main()`/`run()` split to handle errors when creating the DynamoDB client at startup.
+
+  The course returns exception text in the response, although its demo warns against exposing it.
+
+  **Check:** `go build ./...` runs clean. *Seen in 05.*
 
 ##### Part B — Terraform, and deploy
 
-- [x] **5. Products table.** `aws-hands-on-06-dev-products` in Terraform: `id` (string) as the partition key, a `category-index` GSI on `category`, on-demand billing.
-  *Check:* `terraform plan` shows the table and its index. *Seen in 05; new:* the GSI.
+- [x] **5. Products table.**
 
-- [x] **6. Connect the Lambdas to the table.** `PRODUCTS_TABLE` as an environment variable, and read permissions (`GetItem`, `Query`, `Scan`) on the table *and* its indexes.
-  *Check:* `terraform plan` shows the policy and the updated functions. *Seen in 05.*
+  - Create `aws-hands-on-06-dev-products` in Terraform.
+  - Use `id` (string) as the partition key.
+  - Add a `category-index` GSI on `category`.
+  - Use on-demand billing.
 
-- [x] **7. Seed script.** `scripts/seed-products.sh` puts the three products into the table. The table goes with every `destroy`, so this runs after every `apply`.
-  *Check:* `aws dynamodb scan` shows three items.
+  **Check:** `terraform plan` shows the table and its index. *Seen in 05; new:* the GSI.
 
-- [x] **8. Deploy.** `./build.sh`, `terraform apply`, then the seed script.
-  *Check:* the `GET` requests in `products.http` return the same products as in lesson 3 — now from DynamoDB, with `title`.
+- [x] **6. Connect the Lambdas to the table.**
+
+  - Set the `PRODUCTS_TABLE` environment variable to the table name.
+  - Grant read permissions (`GetItem`, `Query`, `Scan`) on the table and its indexes.
+
+  **Check:** `terraform plan` shows the policy and the updated functions. *Seen in 05.*
+
+- [x] **7. Seed script.**
+
+  - Create `scripts/seed-products.sh` to put the three sample products into the table.
+  - Run it after every apply, because destroy deletes the table and its data.
+
+  **Check:** `aws dynamodb scan` shows three items.
+
+- [x] **8. Deploy.**
+
+  - Run `./build.sh` from `golang/`.
+  - Run `terraform apply` from `terraform/`.
+  - Run the seed script.
+
+  **Check:** the `GET` requests in `products.http` return the same products as in lesson 3, now from DynamoDB with `title`.
 
 #### Module 2 — Implementing Data Operations
 
-`POST` and `PUT` stop returning 501 and write to the table, with input validation. The reads were already done in module 1.
+Make `POST` and `PUT` validate input and write to the table. Reads are already covered by module 1.
 
-The course validates with Pydantic, a Python library. Go has no direct equivalent built in; for four fields, a plain `Validate` method is simpler to read than a validation library. The course's Powertools parser and its CDK stack have no counterpart here either: the Terraform from module 1 covers the table, and step 13 covers the permissions.
+The course uses Python's Pydantic and Powertools parser, plus a CDK stack. For this Go version:
+
+- Validate the four input fields with a plain `Validate` method.
+- Reuse the table's Terraform from module 1 and add write permissions in step 13.
 
 ##### Part C — Writes, on my machine only
 
-- [x] **9. Input and validation.** A `ProductInput` struct (`title`, `category`, `description`, `price`) and a `Validate` method returning one message per bad field, following the course's rules: title 1–200 characters, description 1–1000, price above zero, and category one of `Electronics`, `Audio`, `Computers`, `Accessories`, `Home`.
-  The course's own seed data puts the mug in "Home Goods", which isn't in that list, so 06 re-seeds it as "Home".
-  *Check:* `go vet ./...` runs clean. *New.*
+- [x] **9. Input and validation.**
 
-- [x] **10. Real `POST`.** Parse the JSON body (400 if it isn't JSON), reject a client-sent `id` (400), validate (400 with the field messages), generate a UUID, fill in the audit fields — the user ARN from the request context, or `unknown` — and `PutItem` with `attribute_not_exists(id)`, so a clash gives 409 instead of an overwrite. Answer 201 with the stored product.
-  *Check:* `go build ./...` runs clean. *Seen in 05; new:* the conditional write, and 201.
+  - Add `ProductInput` with `title`, `category`, `description` and `price`.
+  - Add a `Validate` method that returns one message per invalid field.
+  - Require a title of 1–200 characters and a description of 1–1000 characters.
+  - Require a price above zero.
+  - Allow these categories: `Electronics`, `Audio`, `Computers`, `Accessories` and `Home`.
+  - Seed the mug as `Home`. The course uses `Home Goods`, which is outside its allowed list.
 
-- [x] **11. Real `PUT`.** Validate the body, then `UpdateItem` with `SET` on the four fields plus `updated_at`/`updated_by`, and `attribute_exists(id)`, so a missing product gives 404 instead of being created. `ReturnValues: ALL_NEW` returns the product as stored, with 200. `created_at`/`created_by` are never touched.
-  *Check:* `go build ./...` runs clean. *Seen in 05.*
+  **Check:** `go vet ./...` runs clean. *New:* input validation.
 
-- [x] **12. (Optional) Optimistic locking.** A `version` number on each product. `PUT` sends the version it read, and the update only succeeds if the product is still at that version; otherwise 409 "modified by another user". The course only describes this, and leaves it out of its own code.
-  *Check:* two `PUT`s with the same old version: the second gets 409. *New.*
+- [x] **10. Real `POST`.**
+
+  - Parse the JSON body; return 400 if it is invalid JSON.
+  - Reject a client-sent `id` with 400.
+  - Validate the input; return 400 with the field messages if validation fails.
+  - Generate a UUID for the product ID.
+  - Fill in the audit fields, using the user ARN from the request context or `unknown`.
+  - Save with `PutItem` and `attribute_not_exists(id)`; return 409 if the ID already exists.
+  - Return 201 with the stored product.
+
+  **Check:** `go build ./...` runs clean. *Seen in 05; new:* the conditional write, and 201.
+
+- [x] **11. Real `PUT`.**
+
+  - Validate the request body.
+  - Use `UpdateItem` with `SET` for `title`, `category`, `description` and `price`.
+  - Set `updated_at` and `updated_by`.
+  - Require `attribute_exists(id)`; return 404 if the product is missing.
+  - Keep `created_at` and `created_by` unchanged.
+  - Use `ReturnValues: ALL_NEW` to get the stored product and return it with 200.
+
+  **Check:** `go build ./...` runs clean. *Seen in 05.*
+
+- [x] **12. Optimistic locking (optional).**
+
+  - Add a `version` number to each product.
+  - Send the version read by the client with each `PUT`.
+  - Allow the update only if the stored version still matches.
+  - Return 409 with "modified by another user" if the versions differ.
+
+  The course describes this but leaves it out of its code.
+
+  **Check:** two `PUT`s with the same old version: the second gets 409. *New:* optimistic locking.
 
 ##### Part D — Terraform, deploy, and finish
 
-- [x] **13. Least-privilege roles.** Split the one Lambda role in two, like the course's `grant_read_data` and `grant_read_write_data`: a read role (`GetItem`, `Query`, `Scan`) for the read Lambdas, and a read-write role (plus `PutItem`, `UpdateItem`) for `insert_product` and `update_product`.
-  *Check:* `terraform plan` shows the two roles, and each function on the right one. *New:* a role per kind of Lambda.
+- [x] **13. Least-privilege roles.**
 
-- [x] **14. Deploy and try the writes.** `./build.sh`, `terraform apply`, the seed script, then new requests in `products.http`: a valid `POST` (201), the course's bad example (400 with four field messages), a `POST` with an `id` (400), a `PUT` with the current version (200), the same `PUT` again with the now-stale version (409), one with no version (400), one on a missing product (404), and a `GET` of the new product. The seed script gives every product `version: 1`.
-  *Check:* every request answers as listed.
+  - Split the shared Lambda role into a read role and a read-write role.
+  - Give the read Lambdas the read role with `GetItem`, `Query` and `Scan`.
+  - Give `insert_product` and `update_product` the read-write role, adding `PutItem` and `UpdateItem` to the read permissions.
 
-- [x] **15. Minimal tests.** Only the validation: a valid input passes, and the course's bad example fails on exactly four fields: title, category, description and price. (The course shows three, but its example leaves out description, which its own schema requires.)
-  *Check:* `go test -tags unit ./...` passes.
+  This matches the course's `grant_read_data` and `grant_read_write_data`.
 
-- [x] **16. Notes and clean-up.** Add lesson 4 to the README (what I built, what tripped me up), then `terraform destroy`.
-  *Check:* the URL no longer answers.
+  **Check:** `terraform plan` shows the two roles, and each function on the right one. *New:* a role per kind of Lambda.
+
+- [x] **14. Deploy and try the writes.**
+
+  - Run `./build.sh` from `golang/`.
+  - Run `terraform apply` from `terraform/`.
+  - Run the seed script, giving each sample product `version: 1`.
+
+  Add and run these requests in `products.http`:
+
+  - A valid `POST`: 201 with the new product.
+  - The course's bad `POST` example: 400 with four field messages.
+  - A `POST` with a client-sent `id`: 400.
+  - A `PUT` with the current version: 200.
+  - The same `PUT` again, with the now-stale version: 409.
+  - A `PUT` with no version: 400.
+  - A `PUT` on a missing product: 404.
+  - A `GET` of the new product: 200 with the product.
+
+  **Check:** every request answers as listed.
+
+- [x] **15. Minimal tests.**
+
+  - Test that valid input passes validation.
+  - Test that the course's bad example fails on exactly four fields: title, category, description and price.
+
+  The course shows three errors, but its example also leaves out the required description.
+
+  **Check:** `go test -tags unit ./...` passes.
+
+- [x] **16. Notes and clean-up.**
+
+  - Add lesson 4 to the README: what I built and what tripped me up.
+  - Run `terraform destroy`.
+
+  **Check:** the URL no longer answers.
 
 ### Interlude — A pipeline for 06
 
-Not a course lesson: every other tutorial here has its own workflow, and on a real job CI comes first, not last. So 06 gets one now, shaped like 05's and 02b's. Every push checks the code and runs `terraform plan` with the read-only role; applying and destroying are manual buttons on `main`, with the apply role. Phase 5 then extends it rather than starting from nothing.
+Add a GitHub Actions workflow, following 05 and 02b. This is separate from the course lessons; phase 5 will extend it.
 
-- [x] **1. No named profile.** Remove `profile = "developer"` from `providers.tf` (as 05 did), and the `AWS_PROFILE` export from `seed-products.sh`: CI runners have no named profile, so both would fail there. Locally, `export AWS_PROFILE=developer` before Terraform or the seed script instead.
-  *Check:* with the export, `terraform plan` still works locally. *Seen in 05.*
+- **Push:** check the code and run `terraform plan` with the read-only role.
+- **Manual buttons:** apply or destroy with the apply role, on `main` only.
 
-- [x] **2. Workflow and the test job.** `.github/workflows/06-online_store_product_catalog_api.yaml`, running on every push that touches the 06 folder or the workflow itself (a `paths:` filter): `go vet -tags unit ./...`, `go test -tags unit ./...` and `./build.sh`.
-  *Check:* a push shows a green run in the Actions tab. *Seen in 05.*
+- [x] **1. No named profile.**
 
-- [x] **3. The plan job.** On every push too: `terraform fmt -check`, `init`, `validate` and `plan`, with the read-only OIDC role. It builds the binaries first, because `archive_file` zips them during `plan`.
-  *Check:* the job's plan output matches what I see locally. *Seen in 05.*
+  - Comment out `profile = "developer"` in `providers.tf`, as in 05.
+  - Remove the `AWS_PROFILE` export from `seed-products.sh`.
+  - Locally, run `export AWS_PROFILE=developer` before Terraform or the seed script.
 
-- [x] **4. The apply button.** A `workflow_dispatch` with a choice of **apply** or **destroy**. **apply**: build, `terraform apply`, then the seed script, with the apply role, on `main` only. Before the first run, check the apply role's policy in `00-setup/github-oidc` covers every 06 resource: IAM names starting `aws-hands-on-`, DynamoDB, Lambda, API Gateway and logs.
-  *Check:* after the button, the `GET` requests in `products.http` answer. *Seen in 02b.*
+  CI runners have no named profile, so they use the credentials provided by OIDC.
 
-- [x] **5. Smoke test.** At the end of the apply job, a few real requests to the deployed API: `GET /products` and `GET /products/prod_001` must answer 200 (`curl --fail`), with a few retries for the seconds API Gateway needs after a deploy. If they don't, the job goes red — so "Apply complete" can't hide a broken API, like a Lambda without permission to read the table. Lesson 5 replaced the `curl` lines with the Go end-to-end tests (steps 11–12), so the job's step is now called **End-to-end tests**.
-  *Check:* a normal run is green; with the `PRODUCTS_TABLE` variable briefly removed from `lambda.tf`, the job goes red. *New.* Done with the end-to-end tests: without the variable the Lambdas fail at startup, API Gateway answers 502, and the first `GET /products` fails after about 30 seconds of retries. Green again once the variable was back.
+  **Check:** with the export, `terraform plan` still works locally. *Seen in 05.*
 
-- [x] **6. The destroy button.** **destroy**: `terraform destroy` with the apply role — the end-of-session clean-up without a terminal.
-  *Check:* the URL no longer answers. *Seen in 02b.*
+- [x] **2. Workflow and the test job.**
 
-- [x] **7. Notes.** A short pipeline section in the README, and the places that still say "pipeline in phase 5": the root `README.md` and the 06 section of `AGENTS.md`.
-  *Check:* nothing in the repo still describes 06 without a pipeline.
+  - Create `.github/workflows/06-online_store_product_catalog_api.yaml`.
+  - Add a `paths:` filter for pushes that touch the 06 folder or the workflow itself.
+  - In the test job, run `go vet -tags unit ./...` from `golang/`.
+  - Run `go test -tags unit ./...`.
+  - Run `./build.sh`.
+
+  **Check:** a push shows a green run in the Actions tab. *Seen in 05.*
+
+- [x] **3. The plan job.**
+
+  - Run the plan job on the same pushes as the test job.
+  - Use the read-only OIDC role.
+  - Build the Go binaries first, because `archive_file` zips them during `terraform plan`.
+  - Run `terraform fmt -check`, `terraform init`, `terraform validate` and `terraform plan`, in that order.
+
+  **Check:** the job's plan output matches the local plan. *Seen in 05.*
+
+- [x] **4. The apply button.**
+
+  - Add `workflow_dispatch` with a choice of **apply** or **destroy**.
+  - Run **apply** with the apply role, on `main` only.
+  - Before the first run, check the role's policy in `00-setup/github-oidc` covers 06: IAM names starting `aws-hands-on-`, DynamoDB, Lambda, API Gateway and logs.
+  - Build the Go binaries in the apply job.
+  - Run `terraform apply`.
+  - Run the seed script.
+
+  **Check:** after running **apply**, the `GET` requests in `products.http` answer. *Seen in 02b.*
+
+- [x] **5. Smoke test.**
+
+  - At the end of the apply job, call `GET /products` and `GET /products/prod_001`.
+  - Require 200 responses, using `curl --fail`.
+  - Add a few retries while API Gateway becomes ready after deployment.
+  - Fail the job if either request fails, even if Terraform reports "Apply complete".
+
+  Lesson 5 (steps 11–12) replaces these `curl` requests with Go end-to-end tests and names the workflow step **End-to-end tests**.
+
+  With those tests, removing `PRODUCTS_TABLE` causes Lambda startup failures, 502 responses from API Gateway, and a failed `GET /products` after about 30 seconds of retries.
+
+  **Check:** a normal run is green. Briefly remove `PRODUCTS_TABLE` from `lambda.tf` and run **apply**: the job goes red. Restore it and run **apply** again: the job is green. *New:* checking the deployed API in CI.
+
+- [x] **6. The destroy button.**
+
+  - Run `terraform destroy` when **destroy** is selected.
+  - Use the apply role, on `main` only.
+  - Use this button to clean up at the end of each session.
+
+  **Check:** the URL no longer answers. *Seen in 02b.*
+
+- [x] **7. Notes.**
+
+  - Add a short pipeline section to 06's README.
+  - Update the "pipeline in phase 5" references in the root `README.md` and the 06 section of `AGENTS.md`.
+
+  **Check:** nothing in the repo still describes 06 without a pipeline.
 
 ### Lesson 5 — Testing and error handling
 
-The course's *Testing and Error Handling*, two modules. What I learnt is in [`notes/05-1-testing.md`](./notes/05-1-testing.md) and [`notes/05-2-error-handling.md`](./notes/05-2-error-handling.md). The course's Python code is in `aws-skill-builder/training/aws_developer/05-testing_and_error_handling/`.
+Cover testing in module 1 and error handling in module 2.
 
-**Done, 2026-10-02:** all 23 steps, deployed, checked for real, and destroyed. Both modules as a list to go through on a new project: [`notes/05-3-checklist.md`](./notes/05-3-checklist.md).
+Course reference: [Testing and Error Handling](../../aws-skill-builder/training/aws_developer/05-testing_and_error_handling/).
+
+Lesson notes: [Testing](./notes/05-1-testing.md), [Error handling](./notes/05-2-error-handling.md) and [Checklist for a new project](./notes/05-3-checklist.md).
+
+**Completed 2026-10-02:** all 23 steps, deployed, checked and destroyed.
 
 #### Module 1 — Testing, in three tiers
 
-The testing pyramid from the course: many fast tests at the bottom, a few slow ones at the top. Each tier runs at a different stage:
+Follow the course's testing pyramid: many fast unit tests, fewer integration tests, and a small set of end-to-end tests.
 
-| Tier | Tests | Runs where | Runs when |
+| Tier | What it tests | Where | When |
 |---|---|---|---|
-| **Unit** | my Go logic, with the in-memory catalog instead of DynamoDB | my PC and GitHub Actions | `go test -tags unit ./...`, and every push |
-| **Integration** | the real DynamoDB code, against DynamoDB Local | GitHub Actions only | every push |
-| **End-to-end** | the deployed API, through API Gateway | GitHub Actions only | after every apply |
+| **Unit** | Go logic using the in-memory catalog | my machine and GitHub Actions | locally with `go test -tags unit ./...`; on every push |
+| **Integration** | the DynamoDB repository against DynamoDB Local | GitHub Actions only | every push |
+| **End-to-end** | the deployed API through API Gateway | GitHub Actions; one manual check in step 11 | after every apply |
 
-So locally I only ever run the unit tests. Nothing needs Docker on my machines. Each test file has a `unit`, `integration` or `e2e` tag; I pass that tag to choose one tier. A plain `go test ./...` runs no tests.
+For regular local testing, run only unit tests. Keep Docker in GitHub Actions; nothing needs installing on my machines.
+
+Give every test file a `unit`, `integration` or `e2e` build tag. Pass the tag to select one tier. Plain `go test ./...` runs no tests.
 
 ##### Unit tests
 
-Check coverage at any point with `go test -tags unit ./... -race -cover`, run from `golang/`.
+Run unit test commands from `golang/`. Check coverage at any point with `go test -tags unit ./... -race -cover`.
 
-The aim is more coverage where unit tests make sense, not 100% everywhere:
+Focus coverage on behavior. Use these starting figures and goals for this lesson:
 
-| Package | Now | Aim |
+| Package | Before this lesson | Aim |
 |---|---|---|
 | `internal/api` | 22.5% | high: every handler path |
 | `internal/repository`, in-memory catalog | 7% | decent: the insert and update rules |
 | `internal/models` | 100% | the same, reshaped into a table |
-| `internal/repository`, DynamoDB code | 0% | left to the integration tests |
-| `cmd/*`, `internal/db`, `internal/logging` | 0% | left alone: a few lines of setup, proven by the end-to-end tests |
+| `internal/repository`, DynamoDB code | 0% | cover with integration tests |
+| `cmd/*`, `internal/db`, `internal/logging` | 0% | leave setup code to end-to-end tests |
 
-The unit tests check status codes and the success bodies, and only lightly check error messages. Module 2 changes the error body's shape, so this way they won't need rewriting.
+Check status codes and success bodies. Keep error-message checks light here, because module 2 changes the error body's shape.
 
 ###### `internal/api` — high: every handler path
 
-- [x] **1. Event helpers.** Small functions in the handler tests that build a request, the Go version of the course's event factory: `getEvent(id)`, `postEvent(body)`, `putEvent(id, body)`, `queryEvent(category)`.
-  *Check:* the existing `Get` tests use them and still pass. *New.*
+- [x] **1. Event helpers.**
 
-- [x] **2. `Insert` tests.** 201 with a new id and `version` 1; 400 on the course's bad example, and the catalog is unchanged (the Go version of `assert_not_called`).
-  *Check:* `go test -tags unit ./...` passes.
+  - Add request builders in the handler tests: `getEvent(id)`, `postEvent(body)`, `putEvent(id, body)` and `queryEvent(category)`.
+  - Update the existing `Get` tests to use them.
 
-- [x] **3. `Update` tests.** 200 with the version bumped; 404 for a missing product; 409 on a stale version; 400 without a version.
-  *Check:* `go test -tags unit ./...` passes.
+  These are the Go version of the course's event factory.
 
-- [x] **4. `Query` tests.** All products; one category; `[]` for an unknown category.
-  *Check:* `go test -tags unit ./...` passes.
+  **Check:** the existing `Get` tests use the helpers and still pass. *New:* test event helpers.
 
-- [x] **5. CORS on every answer.** One table-driven test: the CORS headers are on 200, 201, 400, 404 and 409, not only on success. A header missing on errors breaks a browser.
-  *Check:* `go test -tags unit ./...` passes. *New.*
+- [x] **2. `Insert` tests.**
 
-- [x] **7. The 500 path.** A small `brokenStore` whose methods all return an error. The handler must answer 500 with the generic message, never the real error. A plain struct, not a mock library.
-  *Check:* `go test -tags unit ./...` passes. *New.*
+  - Test that valid input returns 201 with a new ID and `version` 1.
+  - Test that the course's bad example returns 400.
+  - Check that invalid input leaves the catalog unchanged, covering the course's `assert_not_called` idea.
+
+  **Check:** `go test -tags unit ./...` passes.
+
+- [x] **3. `Update` tests.**
+
+  - Test a valid update: 200 with the version increased.
+  - Test a missing product: 404.
+  - Test a stale version: 409.
+  - Test a missing version: 400.
+
+  **Check:** `go test -tags unit ./...` passes.
+
+- [x] **4. `Query` tests.**
+
+  - Test listing all products.
+  - Test filtering by one category.
+  - Test an unknown category: return `[]`.
+
+  **Check:** `go test -tags unit ./...` passes.
+
+- [x] **5. CORS on every answer.**
+
+  - Add one table-driven test for CORS headers on 200, 201, 400, 404 and 409 responses.
+  - Check both success and error responses; browsers need the headers on both.
+
+  **Check:** `go test -tags unit ./...` passes. *New:* table-driven tests.
+
+- [x] **7. The 500 path.**
+
+  - Add a plain `brokenStore` struct whose methods all return an error.
+  - Use it to trigger handler failures.
+  - Check for 500 with the generic message, without exposing the real error.
+
+  **Check:** `go test -tags unit ./...` passes. *New:* a test store that returns errors.
 
 ###### `internal/repository`, in-memory catalog — decent: the insert and update rules
 
-No dedicated step: steps 2 and 3 already exercise `InsertProduct` and `UpdateProduct` through the handler, since the handler tests use the in-memory catalog as their data.
+Cover `InsertProduct` and `UpdateProduct` through the handler tests in steps 2 and 3, using the in-memory catalog. No separate step is needed.
 
 ###### `internal/models` — 100%, reshaped into a table
 
-- [x] **6. Validation as a table.** `Validate()` is checked against six example products, in one test with a list of named cases: two good products, three each broken in one way (empty title, negative price, unknown category), and one broken in all four ways at once. Each case is named, so `go test -tags unit -v` points straight at which product failed.
-  *Check:* `go test -tags unit -v` names each case. *New.*
+- [x] **6. Validation as a table.**
+
+  - Reshape the `Validate()` test into a table of six named cases.
+  - Include two valid products.
+  - Include three products with one error each: an empty title, a negative price or an unknown category.
+  - Include one product failing all four fields: title, category, description and price.
+
+  Named cases make the failing input easy to find in verbose test output.
+
+  **Check:** `go test -tags unit -v ./internal/models` names each case. *New:* table-driven validation tests.
 
 ###### Wrap-up
 
-- [x] **8. Coverage report.** No new tests - a check that nothing got missed, and a way to actually see the gaps instead of just a percentage:
-  - `go test -tags unit -coverprofile=cover.out -coverpkg=./... ./...`, from `golang/`. The `-coverpkg=./...` matters: without it, code that one package's tests run through another package (the handler tests run the in-memory catalog) doesn't get counted.
-  - `go tool cover -func=cover.out` - a per-function % as plain text.
-  - `go tool cover -html=cover.out -o cover.html`, then open `cover.html` in a browser: every source line, green if a test hit it, red if not.
-  - `cover.out` and `cover.html` go in `.gitignore` - generated files, never committed.
-  *Check:* every red line has a reason - left alone on purpose (like `cmd/*`, proven later by the end-to-end tests), or worth a test to add now. *New.*
+- [x] **8. Coverage report.**
+
+  - From `golang/`, run `go test -tags unit -coverprofile=cover.out -coverpkg=./... ./...`.
+  - Run `go tool cover -func=cover.out` to see coverage per function.
+  - Run `go tool cover -html=cover.out -o cover.html`.
+  - Open `cover.html` in a browser: green lines were tested; red lines were not.
+  - Add `cover.out` and `cover.html` to `.gitignore`; keep these generated files out of commits.
+
+  Use `-coverpkg=./...` to count code exercised across packages, including the in-memory catalog used by handler tests.
+
+  **Check:** review every red line. Add a useful test where needed, or leave it uncovered for a clear reason, such as setup code checked by end-to-end tests. *New:* reading coverage reports.
 
 ##### Integration tests
 
-Unit tests fake the database (the in-memory catalog), so they can never catch a mistake inside the real DynamoDB code - a typo in a condition expression like `attribute_not_exist(id)` instead of `attribute_not_exists(id)` would compile fine, and the unit tests would say nothing, because they never touch a real condition expression. Only something that actually speaks DynamoDB's API can catch that.
+Unit tests use the in-memory catalog, so they cannot catch mistakes in DynamoDB expressions. For example, `attribute_not_exist(id)` compiles in Go, but DynamoDB rejects it; the correct spelling is `attribute_not_exists(id)`.
 
-That's what these tests do: run the real `ProductRepository` - the actual AWS SDK calls - against **DynamoDB Local**, a copy of DynamoDB that runs in Docker. It runs in GitHub Actions only, as a **service container**: a second container GitHub starts next to the job, reachable at a fixed address, and thrown away when the job ends. Nothing installs on my machines, and no AWS account or credentials are involved - it's a local stand-in for the DynamoDB *API*, not the real service.
+Run the real `ProductRepository` and AWS SDK calls against **DynamoDB Local**, which runs in Docker and provides the DynamoDB API without using the AWS service.
 
-The repository needs no changes to make this possible: `NewProductRepository(client, tableName)` already takes its client from outside, so the tests just hand it a client that points at DynamoDB Local instead of AWS.
+- Run it only in GitHub Actions, as a **service container** next to the test job.
+- GitHub starts the container at a known address and removes it when the job ends.
+- Install nothing locally; no AWS account or real AWS credentials are needed for these tests.
 
-- [x] **9. The DynamoDB tests.** A new test file for the real `ProductRepository`:
-  - Its very first line is `//go:build integration` - nothing above it, a blank line below it, then `package repository` as normal. That exact position is what makes Go's tool treat it as an instruction, not a comment for people: "only compile this file if I'm told to include the `integration` tag."
-  - With the unit tag - `go test -tags unit ./...` - Go skips the integration file completely, as if it doesn't exist.
-  - With the tag - `go test -tags integration ./...` - Go includes it, and its tests run.
-  - DynamoDB Local starts empty, so each test builds its own table first (same `id` key and `category-index` as `dynamodb.tf`), then deletes it when done, so one test's leftover data can't affect another.
-  - About ten tests:
+`NewProductRepository(client, tableName)` already accepts a client. Pass one configured for DynamoDB Local; the repository needs no changes.
+
+- [x] **9. The DynamoDB tests.**
+
+  - Add an integration test file for `ProductRepository`.
+  - Put `//go:build integration` on its first line, then a blank line before `package repository`.
+  - Point the test client at DynamoDB Local using `DYNAMODB_ENDPOINT`.
+  - Create a table for each test, matching the `id` key and `category-index` in `dynamodb.tf`.
+  - Delete the table after each test so leftover data cannot affect another test.
+
+  The build tag tells Go when to include the file: `go test -tags unit ./...` skips it; `go test -tags integration ./...` runs it.
+
+  Cover these ten cases:
 
   | Method | Test | What it proves |
   |---|---|---|
@@ -312,16 +634,33 @@ The repository needs no changes to make this possible: `NewProductRepository(cli
   | | stale version → `ErrVersionConflict` | the version check |
   | | missing id → `ErrProductNotFound` | `attribute_exists(id)`, and 404 vs 409 |
 
-  *Check:* comes with step 10 - the build tag means these can't run at all until CI passes `-tags integration`. *New.*
+  **Check:** run these tests in step 10's CI job with `go test -tags integration ./...`. *New:* DynamoDB integration tests.
 
-- [x] **10. Run them in GitHub Actions.** Two additions to the `test` job's workflow file: DynamoDB Local as a *service container* - an extra container GitHub starts next to the job and throws away afterwards - and one more step, `go test -tags integration ./...`, the only place that tag ever gets passed. This step needs no AWS credentials at all, since DynamoDB Local doesn't check them, so it's safe to run on every push, not just on `main`.
-  *Check:* the `test` job shows the integration step green; breaking a condition expression on purpose (the same kind of typo mentioned above) turns it red - proof these tests would really catch that mistake. *New.*
+- [x] **10. Run them in GitHub Actions.**
+
+  - Add DynamoDB Local as a service container in the workflow's `test` job.
+  - Set `DYNAMODB_ENDPOINT` to the container's address.
+  - Run `go test -tags integration ./...` from `golang/`.
+  - Run this job on every matching push, on any branch.
+
+  DynamoDB Local does not check real AWS credentials, so the job needs no access to the AWS account.
+
+  **Check:** the integration step is green. Temporarily break a condition expression and confirm it turns red, then restore it and confirm it is green again. *New:* service containers in CI.
 
 ##### End-to-end tests
 
-The smoke test from the interlude already calls the deployed API, so it grows into the end-to-end tests - but in Go, not bash. Chaining requests and pulling values out of a JSON response (the new product's id, its version) is exactly where bash gets unreadable fast, and Go already has `net/http` and `encoding/json` for that. This reuses the same idea as the integration tests: a build tag, `//go:build e2e`, so it runs only with `go test -tags e2e ./...`, from `golang/`.
+Grow the interlude's smoke test into Go end-to-end tests. Use `net/http` and `encoding/json` to chain requests and read the new product's ID and version from responses.
 
-- [x] **11. The end-to-end test file.** A new package, `golang/e2e/e2e_test.go`, tagged `//go:build e2e`. It reads the deployed API's URL from `API_URL` - an environment variable, the same way the integration tests read `DYNAMODB_ENDPOINT` - and calls the real, deployed API over HTTP. Its three checks stay first, the same quick "is it up?" checks the smoke test already did, then the happy path of each route, plus two error checks worth doing for real:
+Use the `//go:build e2e` tag to select these tests with `go test -tags e2e ./...`, from `golang/`.
+
+- [x] **11. The end-to-end test file.**
+
+  - Create `golang/e2e/e2e_test.go` with the `//go:build e2e` tag.
+  - Read the deployed API's URL from `API_URL`, as integration tests read `DYNAMODB_ENDPOINT`.
+  - Call the deployed API over HTTP.
+  - Keep the first three smoke checks first, then test each route's normal behavior and the listed error cases.
+
+  Cover these requests:
 
   | Request | Expect | New? |
   |---|---|---|
@@ -335,24 +674,34 @@ The smoke test from the interlude already calls the deployed API, so it grows in
   | the same `PUT` again, `version` 1 | 409: the version check works for real | new |
   | `OPTIONS /products` | 200, with the CORS headers | new |
 
-  Everything else (validation errors, bad JSON, a missing version) stays in the unit tests, where it's fast. The test product stays in the table (there's no `DELETE` route), which is fine in dev: the table goes with every destroy.
-  *Check:* `API_URL=<dev URL> go test -tags e2e ./...` passes from `golang/`, run by hand against the deployed dev API. *New.*
+  Keep validation errors, invalid JSON and missing-version checks in the unit tests.
 
-- [x] **12. Run it in GitHub Actions.** Rename the workflow step `Smoke test` → `End-to-end tests`, and replace its `curl` lines with `API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./...`, run from `golang/`. The same "give API Gateway a few seconds after a deploy" idea as the old `curl --retry` flags, but now it's the test's own retry logic instead of a curl option.
-  *Check:* after the apply button, the step is green and its log shows each check passing. *New.*
+  Leave the test product in the table: there is no `DELETE` route, and destroy removes the dev table.
+
+  **Check:** from `golang/`, run `API_URL=<dev URL> go test -tags e2e ./...` by hand against the deployed dev API. All tests pass. *New:* end-to-end API tests.
+
+- [x] **12. Run it in GitHub Actions.**
+
+  - Rename the workflow step `Smoke test` to `End-to-end tests`.
+  - Set its working directory to `golang/`.
+  - Replace the `curl` commands with `API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./...`.
+  - Add retry logic in the Go tests to give API Gateway time to become ready after deployment, as the old `curl --retry` flags did.
+
+  **Check:** after running **apply**, the step is green and its log shows each check passing. *New:* end-to-end tests in CI.
 
 Left out on purpose:
+
 - **SAM CLI:** built around SAM templates; 06 is Terraform.
-- **flake8/mypy:** the compiler, `go vet` and `gofmt` already cover them.
-- **`patch.dict(os.environ)`:** Go's `t.Setenv`, not needed, because the table name is passed into `NewProductRepository`.
-- **Integration tests against real AWS:** they'd need the apply role, which only works on `main`, and they can leave tables behind. The end-to-end tests already cover real AWS, including IAM.
-- **A bash script in `scripts/`:** the original plan for this tier - moved to a Go test package instead, once the bash version got hard to read.
+- **flake8/mypy:** use the Go compiler, `go vet` and `gofmt` for these checks.
+- **`patch.dict(os.environ)`:** Go has `t.Setenv`, but the repository tests do not need it because `NewProductRepository` takes the table name as an argument.
+- **Integration tests against real AWS:** need the apply role on `main` and can leave tables behind. End-to-end tests already cover real AWS, including IAM.
+- **A bash test script in `scripts/`:** use the Go end-to-end test package for chained requests and JSON responses.
 
 #### Module 2 — Error handling
 
-**Agreed, 2026-10-01** - scope checked against the course's own code and confirmed (see the note under "What waits for phase 2" below).
+**Scope agreed 2026-10-01**, after checking the course's sample code.
 
-**Where 06 starts from.** The course's first example (`sample_code/02-…/01-synchronous_error_handling.py`) has three parts, and 06 already has all three:
+Improve error responses and logs using the error handling already in place. The course's first example, `sample_code/02-…/01-synchronous_error_handling.py`, covers these same three parts:
 
 | The course (Python) | 06 before lesson 5 (Go) |
 |---|---|
@@ -360,11 +709,13 @@ Left out on purpose:
 | `except` blocks that turn each error into a status code | the handler's `errors.Is(err, ErrProductNotFound)` → 404 |
 | a last `except Exception` → 500 "Internal server error" | `fail()`: logs the real error, answers a plain 500 |
 
-So this module doesn't start over. It makes the **answers** clearer and the **logs** more useful.
+At this point in the build, API Gateway waits for each Lambda's response, so request errors return to the caller.
 
-**What waits for phase 2.** API Gateway calls every 06 Lambda and *waits* for the answer, so the caller always sees an error. DLQs and Destinations catch failures from calls nobody waits for (S3 events, SQS messages), and 06 has none of those yet.
+The course also builds a DLQ, Destinations, a retry policy manager and a circuit breaker. Keep these choices for 06:
 
-**Checked against the course's own scope (2026-10-01):** the course's sample code also builds a DLQ, Destinations, a retry policy manager, and a circuit breaker - these aren't things the course itself skips. 06 still leaves them out, on purpose: a DLQ and Destinations need an async trigger to catch anything, and every 06 Lambda is still called synchronously; a circuit breaker needs an optional dependency to degrade from, and 06 has exactly one, DynamoDB, which is essential for every request. Building any of them now would be code with nothing real to exercise it. Revisit in phase 2, once SQS/SNS/EventBridge and a real optional dependency (like the cache) exist.
+- **DLQs and Destinations:** revisit in phase 2 when event-driven work arrives. There are no background events to handle in lesson 5.
+- **Retries:** use the AWS SDK's retries rather than a separate retry manager.
+- **Circuit breaker:** defer while DynamoDB is the only dependency and is required for every product request. Revisit with an optional dependency, such as the cache.
 
 **Where each step comes from:**
 
@@ -373,60 +724,130 @@ So this module doesn't start over. It makes the **answers** clearer and the **lo
 | 13–16, better error answers | `01-synchronous_error_handling.py`, `02-structured_error_response.py`, and the video's "three parts of a good error response" |
 | 17–18, better logs | the video's logging rules |
 | 19–20, 503 for temporary failures | `01-…`: `DatabaseConnectionError` → 503; and the retries video: the SDK already retries |
-| 21–22, timeout and deploy | where the SDK's retries meet Lambda's time limit (my addition, not in the course) |
+| 21–22, timeout and deploy | extra work in 06: allow time for SDK retries within Lambda's time limit |
 
 ##### Better error answers
 
 Before lesson 5, an error answered `{"error": "Product not found"}`: a message only.
 
-- [x] **13. An error code.** Every error answers `{"error": {"code": …, "message": …}}`. The code is for programs, the message for people. The codes: `bad_request`, `validation_error`, `not_found`, `conflict`, `internal_error`. `reject()` gets a `code` argument, `fail()` always uses `internal_error`, and each `reject` call in the handlers names its code.
-  *Check:* `go test -tags unit ./...` passes, after updating any test that reads the old `{"error": "…"}` shape. *New.*
+Run Go test commands from `golang/`.
 
-- [x] **14. Validation problems as a list.** Today they're joined into one string (`"Validation failed: title: …, price: …"`), and a client has to cut it apart to find the broken field. Instead: `"details": ["title: …", "price: …"]`, with the message just `"Validation failed"`. A small helper next to `reject()` builds it.
-  *Check:* a unit test: the course's bad example answers 400, code `validation_error`, and four entries in `details`. *New.*
+- [x] **13. An error code.**
 
-- [x] **15. The request id in every error.** Lambda gives each call an id; `lambdacontext.FromContext(ctx)` reads it (part of `aws-lambda-go`, so nothing to `go get`). `reject()` and `fail()` take `ctx` and add `"request_id"`, so a customer's complaint can be matched to my logs.
-  *Check:* a unit test with a context from `lambdacontext.NewContext` gets that id back in the body. *New.*
+  - Return errors as `{"error": {"code": …, "message": …}}`.
+  - Use these codes: `bad_request`, `validation_error`, `not_found`, `conflict` and `internal_error`.
+  - Add a `code` argument to `reject()`.
+  - Set `fail()` to use `internal_error` at this stage.
+  - Set the code in each handler's `reject()` call.
+  - Update tests that read the old `{"error": "…"}` shape.
 
-- [x] **16. Look at them side by side.** One table test that sends a request for each error (400, 404, 409, 500) and prints each body with `t.Log`, so `go test -tags unit -v` shows them all together.
-  *Check:* every error has the same shape, and none shows internal details (table names, AWS error text).
+  The code is for programs; the message is for people.
+
+  **Check:** `go test -tags unit ./...` passes. *New:* structured error responses.
+
+- [x] **14. Validation problems as a list.**
+
+  - Add a validation response helper next to `reject()`.
+  - Set the message to `"Validation failed"`.
+  - Return field problems in `"details": ["title: …", "price: …"]` so clients can read each problem separately.
+
+  **Check:** a unit test of the course's bad example returns 400, code `validation_error`, and four entries in `details`. *New:* validation details.
+
+- [x] **15. The request ID in every error.**
+
+  - Read Lambda's request ID with `lambdacontext.FromContext(ctx)`.
+  - Add a `ctx` argument to `reject()` and `fail()`.
+  - Include `"request_id"` in every error response so a reported error can be matched to its logs.
+
+  `lambdacontext` is part of `aws-lambda-go`; no new dependency is needed.
+
+  **Check:** a unit test using `lambdacontext.NewContext` gets the supplied request ID back in the response body. *New:* Lambda request IDs.
+
+- [x] **16. Compare the error responses.**
+
+  - Add one table-driven test for 400, 404, 409 and 500 responses.
+  - Print each response body with `t.Log`.
+  - Run `go test -tags unit -v ./internal/api` to see the bodies together.
+
+  **Check:** every error has the same shape and keeps table names and AWS error text out of the response.
 
 ##### Better logs
 
-- [x] **17. The request id on every log line.** The WARN lines from `reject()` and the ERROR lines from `fail()` carry `request_id`: the same one the caller got back.
-  *Check:* `go test -tags unit -v` shows `request_id=…` on the log lines. (Tests print plain text; the Lambdas print JSON, because `logging.Setup()` only runs in `main`.) *New.*
+- [x] **17. The request ID in error logs.**
 
-- [x] **18. Log enough to debug, and nothing personal.** `fail()` lines also name the operation and the product id (`"op": "update_product", "id": "prod_001"`). A quick read of every log call: no request bodies, and nothing personal. (`callerIdentityARN` stays out of the logs.)
-  *Check:* each ERROR line answers "which request, doing what, to which product, and what went wrong". *New.*
+  - Add `request_id` to the WARN lines from `reject()`.
+  - Add `request_id` to the ERROR lines from `fail()`.
+  - Use the same ID returned to the caller.
+
+  Tests print plain text. Deployed Lambdas print JSON because `logging.Setup()` runs in `main`.
+
+  **Check:** `go test -tags unit -v ./internal/api` shows `request_id=…` on the log lines. *New:* linking responses to logs.
+
+- [x] **18. Log enough to debug.**
+
+  - Add the operation and product ID to `fail()` logs, for example `"op": "update_product", "id": "prod_001"`.
+  - Review every log call for request bodies or personal information.
+  - Keep request bodies and `callerIdentityARN` out of the logs.
+
+  **Check:** each ERROR line identifies the request, operation, product and error, without personal information. *New:* useful error logs.
 
 ##### 503 for temporary failures
 
-A 500 says "something broke". A 503 says "busy right now, try again later", which is the truth when DynamoDB is throttling us.
+A 500 means an unexpected failure. Use 503 when DynamoDB is still limiting requests after the SDK's retries, so the caller knows to try again later.
 
-- [x] **19. The handler side.** A new sentinel `ErrUnavailable` in the repository. The handlers answer it with 503, code `service_unavailable`, "Service temporarily unavailable. Please try again later." Any other error stays 500.
-  *Check:* two unit tests with a store that returns an error: `ErrUnavailable` → 503; any other error → 500. *New.*
+- [x] **19. The handler side.**
 
-- [x] **20. The repository side.** When DynamoDB is still throttling after the SDK's own retries (`ProvisionedThroughputExceededException`, `ThrottlingException`, `RequestLimitExceeded`), the repository returns `ErrUnavailable`. No retry loop of my own: the SDK already retries, with backoff and jitter.
-  *Check:* the code reads clearly; throttling can't be triggered on purpose in DynamoDB Local or in a small dev table, so this one is checked by reading. *New.*
+  - Add the sentinel error `ErrUnavailable` in the repository.
+  - Map it to 503 with code `service_unavailable`.
+  - Use the message "Service temporarily unavailable. Please try again later."
+  - Keep other unexpected errors as 500 responses.
+
+  **Check:** two unit tests using an error-returning store: `ErrUnavailable` gives 503; another error gives 500. *New:* temporary service errors.
+
+- [x] **20. The repository side.**
+
+  - Recognize `ProvisionedThroughputExceededException`, `ThrottlingException` and `RequestLimitExceeded`.
+  - Return `ErrUnavailable` when one of these errors remains after the SDK's retries.
+  - Let the SDK handle retries with backoff and jitter; add no separate retry loop.
+
+  **Check:** read the code to confirm all three errors map to `ErrUnavailable`. DynamoDB Local and a small dev table do not provide a reliable way to force throttling here. *New:* mapping DynamoDB errors.
 
 ##### Timeout and deploy
 
-- [x] **21. An explicit Lambda timeout.** Every function has Lambda's 3-second default today. A slow DynamoDB plus the SDK's retries can run past it; Lambda is stopped, and API Gateway answers with its own error, not mine. Set `timeout = 10` on `aws_lambda_function`, under API Gateway's 29-second limit.
-  *Check:* `terraform plan` shows the 5 functions updated in place, with only `timeout` changing.
+- [x] **21. An explicit Lambda timeout.**
 
-- [x] **22. Deploy and check it for real.** Push, then the apply button.
-  *Check:* the end-to-end tests are green; `GET /products/prod_999` answers the new error shape with a `request_id`; a CloudWatch Logs Insights query `filter request_id = "<that id>"` finds its log line.
+  - Set `timeout = 10` on `aws_lambda_function`.
+  - Keep it below the API Gateway timeout used here: 29 seconds.
+
+  The 3-second Lambda default can stop a request during DynamoDB retries, before the handler can return its own error response.
+
+  **Check:** `terraform plan` shows the five functions built so far updated in place, with only `timeout` changing.
+
+- [x] **22. Deploy and check it for real.**
+
+  - Push the changes.
+  - Run the **apply** workflow on `main`.
+  - Call `GET /products/prod_999` and copy the response's `request_id`.
+  - In CloudWatch Logs Insights, use `filter request_id = "<that id>"` to find its logs. The full query is in [logs-insights.md](./logs-insights.md), under "Find one request by its `request_id`".
+
+  **Check:** end-to-end tests are green, the 404 has the new error shape and request ID, and the query finds the matching log line.
 
 Left out on purpose:
-- **Our own retry loop:** the AWS SDK already retries DynamoDB calls with backoff and jitter. 06 has no other downstream calls.
-- **A circuit breaker and graceful degradation:** only one dependency, DynamoDB, and it's essential. Revisit when a non-AWS or optional dependency arrives.
-- **`timestamp`, `suggestions` and context-aware messages:** worth it for a real storefront; the code, the request id and `details` cover what a client needs here.
-- **DLQs, Destinations and alarms:** async only. Phase 2, with SQS, SNS and EventBridge: a failure destination (SNS topic → SQS queue) and a CloudWatch alarm on its depth.
+
+- **A separate retry loop:** the SDK already retries DynamoDB calls with backoff and jitter. There are no other downstream services in this lesson.
+- **A circuit breaker and graceful degradation:** DynamoDB is essential. Revisit when a non-AWS or optional dependency arrives.
+- **`timestamp`, `suggestions` and context-aware messages:** keep this API's errors to a code, message, request ID and validation details.
+- **DLQs, Destinations and related alarms:** revisit in phase 2 with SQS, SNS and EventBridge. The deferred example is a failure destination (SNS topic → SQS queue) with a CloudWatch alarm on the queue's depth.
 
 #### Finish the lesson
 
-- [x] **23. Notes and clean-up.** Add lesson 5 to the README (what I built, what tripped me up), update the "Where 06 is" tables in both notes, then destroy.
-  *Check:* the URL no longer answers.
+- [x] **23. Notes and clean-up.**
+
+  - Add lesson 5 to the README: what I built and what tripped me up.
+  - Update the "Where 06 is" tables in the [testing notes](./notes/05-1-testing.md) and [error-handling notes](./notes/05-2-error-handling.md).
+  - Run `terraform destroy`.
+
+  **Check:** the URL no longer answers.
 
 ### Resources from the course's setup
 
@@ -445,549 +866,1348 @@ Each gets added here, in Terraform, when its lesson arrives.
 
 ## Phase 2 — Add complexity
 
-Product images (S3), caching (ElastiCache for Valkey), CloudFront, SQS, SNS, EventBridge, Kinesis, and Lambda layers and concurrency. Several of these bill by the hour: destroy after every session.
+Build on the product API with:
+
+- Product images in S3.
+- Caching with ElastiCache for Valkey and CloudFront.
+- Event-driven work with SQS, SNS and EventBridge.
+- Streaming with Kinesis and Amazon Data Firehose.
+- Advanced Lambda patterns and concurrency.
+
+Several services bill by the hour. Destroy the dev stack at the end of every session.
 
 ### Lesson 6 — Scaling with data storage
 
-The course's *Scaling with Data Storage*, two modules: S3 for product images, then caching. The course's Python code is in `aws-skill-builder/training/aws_developer/06-scaling_with_data_storage/`.
+Cover storage in two modules:
 
-**Who writes it:** Claude, one step at a time, and I review. If there's a step I want to write myself for practice, I'll say so before it starts.
+- **Module 1 — Amazon S3 for product images:** upload and download product photos.
+- **Module 2 — Caching and performance:** cache product reads with ElastiCache for Valkey.
 
-**Before starting** (I write and apply this myself):
+Course reference: [Scaling with Data Storage](../../aws-skill-builder/training/aws_developer/06-scaling_with_data_storage/).
 
-- [x] **0. Permissions for the CI apply role.** In `00-setup/github-oidc/terraform/iam-apply.tf`, the apply role can't create networks or caches yet, which module 2's second half needs:
-  - add `"ec2:*"`, `"elasticache:*"`, `"ssm:*"`, `"sqs:*"`, `"sns:*"`, `"events:*"`, `"pipes:*"` and `"firehose:*"` to the `ManageTutorialResources` list, next to `"s3:*"`. EC2 covers the VPC, subnets, security groups and VPC endpoints, and the network interfaces a Lambda gets inside a VPC. SSM is for lesson 7's Parameter Store settings, SQS, SNS, EventBridge (`events`) and EventBridge Pipes (`pipes`) for lesson 8, and Amazon Data Firehose for lesson 9 - added now, so the role only changes once.
-  - add a small statement allowing `iam:CreateServiceLinkedRole` on `arn:aws:iam::*:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache`. The first cache in an account makes AWS create that role for itself, and the `aws-hands-on-*` name limit on the IAM statement would block it.
-  *Check:* `terraform plan` in `00-setup/github-oidc` shows only the apply role's policy changing; then I apply it.
+Build and review one step at a time. If I want to write a step myself for practice, decide before it starts.
+
+**Before starting — I write and apply this change myself.**
+
+- [x] **0. Permissions for the CI apply role.**
+
+  - Edit `00-setup/github-oidc/terraform/iam-apply.tf`.
+  - In `ManageTutorialResources`, add `"ec2:*"` and `"elasticache:*"` for lesson 6's network and cache.
+  - Add `"ssm:*"` for lesson 7's Parameter Store settings.
+  - Add `"sqs:*"`, `"sns:*"`, `"events:*"` and `"pipes:*"` for lesson 8's queues and events.
+  - Add `"firehose:*"` for lesson 9's Amazon Data Firehose stream.
+  - Add a separate statement allowing `iam:CreateServiceLinkedRole` on `arn:aws:iam::*:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache`.
+
+  EC2 permissions cover VPCs, subnets, security groups, VPC endpoints and Lambda's network interfaces. Add the later lessons' permissions now so this policy only needs one update.
+
+  ElastiCache creates its service-linked role when the account's first cache is created. Its name falls outside the policy's `aws-hands-on-*` limit, so it needs the separate permission.
+
+  **Check:** `terraform plan` from `00-setup/github-oidc/terraform/` shows only the apply role's policy changing. Then apply the change.
 
 #### Module 1 — Amazon S3 for product images
 
-**Scope agreed, 2026-10-03; steps agreed, 2026-10-05.**
+**Scope agreed 2026-10-03; steps agreed 2026-10-05.**
 
-The idea in one line: **DynamoDB keeps the product, S3 keeps the photo, and the product stores the photo's key.** The photo never passes through Lambda: Lambda hands out a *presigned URL* - a link with a signature in it that allows one action on one object for a short time - and the client talks to S3 directly.
+Keep product data in DynamoDB and photos in S3:
 
-Where I go a different way from the course, on purpose:
-- **The S3 trigger saves the image on the product.** The course shows two ways: a "confirm upload" call from the client, and a trigger. A client can skip or fake the call; it can't skip the trigger. So only the trigger.
-- **The product stores the key, not a URL.** The bucket is private, so the course's `https://bucket.s3…/key` link would only answer *Access Denied*. A download URL is made when someone asks for it.
-- **All four public-access blocks stay on.** The course turns two off "to allow bucket policies", but nothing here is public: presigned URLs are the only way in.
-- **The trigger reads the size from the S3 event.** The course calls `head_object` for it, but the event already carries the size, and the content type it also fetches is never used. One S3 call and one permission fewer.
+- Store the photo's **object key** on the product.
+- Have Lambda generate a **presigned URL**: a signed link allowing one action on one object for a short time.
+- Upload and download directly between the client and S3. The photo's bytes do not pass through Lambda.
+
+Choices for 06:
+
+- **Use the S3 trigger to save the photo's key on the product.** The course also offers a client "confirm upload" call, which a client can skip or fake.
+- **Generate download URLs when requested.** The bucket is private, so the course's plain `https://bucket.s3…/key` URL would return *Access Denied*.
+- **Keep all four public-access blocks enabled.** The course disables two for bucket policies; this API only needs private access with presigned URLs.
+- **Read the photo's size from the S3 event.** The course uses `head_object`, but the event already includes the size. The fetched content type is unused, so no extra S3 call or read permission is needed for the trigger.
 
 ##### Part A — The bucket
 
-- [x] **1. Images bucket.** A new `terraform/s3.tf`: the bucket `aws-hands-on-06-dev-product-images-<account-id>` (bucket names are shared by every AWS account in the world; the account id makes it unique, where the course uses a random uuid), versioning on, and all four public-access blocks on. `force_destroy = true`, because without it the destroy button fails on a bucket that still has photos (and old versions of them) in it. The bucket name as an output.
-  *Check:* `terraform plan` shows the new bucket resources, and nothing else changes. *Seen in 02a and 00-setup.*
+- [x] **1. Images bucket.**
 
-- [x] **2. Lifecycle rule.** For `products/`: Standard-IA after 30 days, Glacier Instant Retrieval after 90, deleted after 7 years (2555 days). The course moves photos to `GLACIER` (Flexible Retrieval), where a photo can't be downloaded until it's restored, which takes minutes to hours - fine for an archive, wrong for photos a store shows. `GLACIER_IR` costs about the same to store and stays instant (decided 2026-10-05). One addition of mine: with versioning on, re-uploading `main.jpg` keeps the old photo forever as a hidden version, so old versions are deleted after 30 days.
-  *Check:* after a deploy, `aws s3api get-bucket-lifecycle-configuration` shows the rule. *New.*
+  - Create `terraform/s3.tf`.
+  - Create `aws-hands-on-06-dev-product-images-<account-id>`.
+  - Enable versioning.
+  - Enable all four public-access blocks.
+  - Set `force_destroy = true` so destroy can remove the bucket's photos and old versions.
+  - Output the bucket name.
+
+  S3 bucket names must be globally unique. Use the account ID in the name; the course uses a random UUID.
+
+  **Check:** `terraform plan` shows the new bucket resources, and nothing else changes. *Seen in 02a and 00-setup.*
+
+- [x] **2. Lifecycle rule.**
+
+  - Apply the rule to objects under `products/`.
+  - Move photos to Standard-IA after 30 days.
+  - Move them to Glacier Instant Retrieval (`GLACIER_IR`) after 90 days.
+  - Expire current photos after 2555 days, about seven years.
+  - Delete old versions after 30 days, so replacing `main.jpg` does not keep the previous photo forever.
+
+  Use Glacier Instant Retrieval to keep photos available immediately (choice agreed 2026-10-05). The course uses `GLACIER` (Flexible Retrieval), which requires a restore before download and can take minutes to hours.
+
+  **Check:** after a deploy, `aws s3api get-bucket-lifecycle-configuration` shows the rule. *New:* S3 lifecycle rules.
 
 ##### Part B — Upload URL
 
-- [x] **3. The presigner.** A small `internal/storage` package with the S3 client's presigner: `UploadURL(ctx, key)` and, for step 8, `DownloadURL(ctx, key)`. Both last an hour, as the course has it. The object key is `products/{id}/main.jpg`. (The course's `signature_version='s3v4'` config line has no Go counterpart: the Go SDK always signs that way.) `go get` the S3 package and record it in `docs/go-setup.md`.
-  The Go SDK drops `Content-Type` from any presigned request without a body, so on its own an upload URL would accept any file type (Python's boto3, the course's, keeps it). A small `setContentType` stage puts it back into the signature (decided 2026-10-05).
-  *Check:* `go build ./...` runs clean; unit tests sign with made-up credentials and check the bucket, key, one-hour expiry, and `content-type` among the signed headers. *New:* presigned URLs.
+- [x] **3. The presigner.**
 
-- [x] **4. `POST /products/{id}/upload-url` handler.** 400 without an id, 404 if the product doesn't exist, otherwise 200 with `upload_url`, `object_key`, `content_type` and `expires_in`. (`content_type` is my addition: the client must send exactly `image/jpeg`, so the answer says so.) The URL is signed for `Content-Type: image/jpeg`, so S3 refuses anything sent as another type - the course's "restrict uploads to images". The photo routes get their own `ImageHandler` in `image_handler.go`, which needs both the repository and the presigner, so a photo route can't be built without one. It gets the presigner through a small interface, like the repository, so the unit tests use a plain struct that returns a fixed URL or an error.
-  *Check:* unit tests for 200, 404 and 500 pass. *New:* a second dependency in the handler.
+  - Create `internal/storage` with an S3 client and presigner.
+  - Add `UploadURL(ctx, key)` and, for step 8, `DownloadURL(ctx, key)`.
+  - Give both URLs a one-hour lifetime, as in the course.
+  - Use the object key `products/{id}/main.jpg`.
+  - Add the S3 package with `go get` and record the command in `docs/go-setup.md`.
+  - Add a `setContentType` signing stage to keep `Content-Type` in the upload signature (choice agreed 2026-10-05).
 
-- [x] **5. Deploy and upload a real photo.** `cmd/upload_url`, its Lambda and route, and `PRODUCT_IMAGES_BUCKET` as an environment variable. Its role can read the table and `s3:PutObject` under `products/` - even though the Lambda never uploads anything itself, a presigned URL can never do more than whoever signed it. Then: get a URL, `curl -X PUT -H 'Content-Type: image/jpeg' --upload-file photo.jpg "<url>"`.
-  *Check:* the photo is in the bucket (`aws s3 ls`); the same `curl` without the `Content-Type` header is refused with 403. *New.*
+  The Go SDK signs with S3 Signature Version 4 automatically, so no equivalent of the course's `signature_version='s3v4'` setting is needed.
+
+  Unlike the course's boto3 code, the Go SDK drops `Content-Type` when presigning a request without a body. The signing stage adds it back so the client must send the required header.
+
+  **Check:** `go build ./...` runs clean. Unit tests sign with made-up credentials and check the bucket, key, one-hour expiry and `content-type` among the signed headers. *New:* presigned URLs.
+
+- [x] **4. The upload URL handler.**
+
+  - Add `ImageHandler` in `image_handler.go`, requiring both the repository and the presigner.
+  - Define a small presigner interface so unit tests can use a plain struct returning a fixed URL or an error.
+  - Handle `POST /products/{id}/upload-url`.
+  - Return 400 without an ID and 404 if the product does not exist.
+  - Return 200 with `upload_url`, `object_key`, `content_type` and `expires_in`.
+  - Sign the URL for `Content-Type: image/jpeg` and return `content_type` so the client knows which header to send.
+
+  S3 rejects an upload with a different Content-Type header because it does not match the signature.
+
+  **Check:** unit tests for 200, 404 and 500 pass. *New:* a second dependency in the handler.
+
+- [x] **5. Deploy and upload a real photo.**
+
+  - Add the entrypoint in `cmd/upload_url`.
+  - Add its Lambda and API Gateway route in Terraform.
+  - Set the `PRODUCT_IMAGES_BUCKET` environment variable.
+  - Give its role read access to the table and `s3:PutObject` under `products/`.
+  - Deploy and request an upload URL.
+  - Upload a photo with `curl -X PUT -H 'Content-Type: image/jpeg' --upload-file photo.jpg "<url>"`.
+
+  The client uploads the photo, but the URL uses the signing Lambda's permissions. That is why its role needs `s3:PutObject`.
+
+  **Check:** the photo is in the bucket (`aws s3 ls`); the same `curl` without the `Content-Type` header is refused with 403. *New:* uploading through a presigned URL.
 
 ##### Part C — The S3 trigger
 
-**6. `process_image` handler**, in five sub-steps. Runs when a photo lands: it reads the product id from the key, and saves `image_key`, `image_size` and `image_uploaded_at` on the product. It doesn't touch `version`: a `PUT` never sets the image fields, so the two can't overwrite each other. On a failed save it returns the error, so Lambda retries.
-Split because it spreads: a new method on the `ProductStore` interface has to be added to every type that fits it - the DynamoDB repository, the in-memory one, and `brokenStore` in the tests - so 6b and 6d come before the handler in 6e. Each sub-step is 1-3 files, built and committed on its own.
+**6. The `process_image` handler**, in five sub-steps. When a photo arrives:
 
-- [x] **6a. The key, backwards.** `ProductIDFromKey` in `storage`, next to `ImageKey`: `products/prod_001/main.jpg` gives `prod_001`; any other key gives "not a product photo".
-  *Check:* a table test with one good key and four that aren't. *Files:* `storage/presigner.go`, `storage/presigner_test.go`.
+- Read the product ID from the object key.
+- Save `image_key`, `image_size` and `image_uploaded_at` on the product.
+- Leave `version` unchanged. A `PUT` updates separate fields, so it cannot overwrite the photo metadata.
+- Return save errors so Lambda retries the event.
 
-- [x] **6b. The photo fields, and `SetImage` in DynamoDB.** Three fields on `models.Product`, with `omitempty`. `SetImage` in the DynamoDB repository: one `UpdateItem` that sets the three fields, with `attribute_exists(id)`, so a photo for a product that doesn't exist can't create half a product. *Recap:* the same `UpdateItem` pattern as `UpdateProduct` in lesson 4.
-  *Check:* `go build ./...` runs clean. *Files:* `models/product.go`, `repository/product_repo.go`.
+Add `SetImage` to the DynamoDB and in-memory repositories before wiring the handler in 6e. The `ProductStore` interface and test store `brokenStore` must also have the method.
 
-- [x] **6c. Integration tests for `SetImage`** (optional - decide when we get here). Against DynamoDB Local in CI: the three fields are saved and `version` is unchanged; a missing product gives `ErrProductNotFound` and creates nothing. The only way to catch a typo in the `UpdateItem` expression before deploying.
-  *Check:* the `test` job's integration step is green. *File:* `repository/product_repo_integration_test.go`.
+Keep each sub-step to 1–3 files. Build, check and commit each one separately.
 
-- [x] **6d. `SetImage` in the in-memory repository.** The same rules, for the unit tests. Plus one fix found on the way: the in-memory `UpdateProduct` replaces the whole product, so a `PUT` would wipe the photo; it has to keep the photo fields, as the DynamoDB `SET` does by itself.
-  *Check:* a unit test: a `PUT` after a photo keeps the photo. *Files:* `repository/memory_product_repo.go`, `repository/memory_product_repo_test.go`.
+- [x] **6a. Read the product ID from the key.**
 
-- [x] **6e. The handler.** `SetImage` joins the `ProductStore` interface (and `brokenStore`). `ProcessImage` on `ProductHandler`: for each record in the S3 event, decode the key (as in 02a), skip a key that isn't a product photo, and call `SetImage` with the size and time from the event itself - no extra call to S3.
-  *Check:* unit tests: the photo is saved and `version` is unchanged; a key that isn't a product photo is skipped without an error; a missing product is an error. *Files:* `api/product_handler.go`, `api/product_handler_test.go`. *Seen in 02a and 02b.*
+  - Add `ProductIDFromKey` beside `ImageKey` in `storage`.
+  - Return `prod_001` for `products/prod_001/main.jpg`.
+  - Reject other keys as "not a product photo".
 
-- [x] **7. Wire the trigger.** The Lambda (no API Gateway route), permission for S3 to invoke it, and the bucket notification for new objects under `products/` ending in `.jpg`. Its role only needs `UpdateItem` on the table. (No loop risk, unlike 02b's thumbnails: it writes to DynamoDB, never back to S3.)
-  *Check:* after uploading a photo, `GET /products/{id}` shows `image_key` within a few seconds. *Seen in 02a.*
+  **Check:** a table-driven test covers one valid key and four invalid keys. *Files:* `storage/presigner.go`, `storage/presigner_test.go`.
+
+- [x] **6b. Photo fields and DynamoDB `SetImage`.**
+
+  - Add `image_key`, `image_size` and `image_uploaded_at` to `models.Product`, with `omitempty`.
+  - Add `SetImage` in the DynamoDB repository.
+  - Use one `UpdateItem` to set the three photo fields.
+  - Require `attribute_exists(id)` so an upload for a missing product cannot create an incomplete product.
+
+  *Recap:* this uses the same `UpdateItem` pattern as `UpdateProduct` in lesson 4.
+
+  **Check:** `go build ./...` runs clean. *Files:* `models/product.go`, `repository/product_repo.go`.
+
+- [x] **6c. Integration tests for `SetImage` (optional).**
+
+  - Test against DynamoDB Local in CI.
+  - Check that all three photo fields are saved and `version` is unchanged.
+  - Check that a missing product returns `ErrProductNotFound` and creates nothing.
+
+  These tests exercise the real `UpdateItem` expression before deployment.
+
+  **Check:** the `test` job's integration step is green. *File:* `repository/product_repo_integration_test.go`.
+
+- [x] **6d. `SetImage` in the in-memory repository.**
+
+  - Add `SetImage` with the same rules as the DynamoDB repository, for unit tests.
+  - Keep the photo fields when the in-memory `UpdateProduct` replaces a product.
+
+  DynamoDB's `SET` already preserves those fields because it only updates the named fields.
+
+  **Check:** a unit test confirms that a `PUT` after a photo upload keeps the photo fields. *Files:* `repository/memory_product_repo.go`, `repository/memory_product_repo_test.go`.
+
+- [x] **6e. The handler.**
+
+  - Add `SetImage` to `ProductStore` and the test store `brokenStore`.
+  - Add `ProcessImage` on `ProductHandler`.
+  - For each S3 event record, decode the object key, as in 02a.
+  - Skip keys that are not product photos.
+  - Call `SetImage` with the key, size and time from the event; no extra S3 call is needed.
+
+  **Check:** unit tests confirm that the photo is saved without changing `version`, unrelated keys are skipped without error, and a missing product returns an error. *Files:* `api/product_handler.go`, `api/product_handler_test.go`. *Seen in 02a and 02b.*
+
+- [x] **7. Wire the trigger.**
+
+  - Add the `process_image` Lambda without an API Gateway route.
+  - Add permission for S3 to invoke it.
+  - Add a bucket notification for new objects under `products/` ending in `.jpg`.
+  - Give its role `UpdateItem` permission on the table.
+
+  The handler writes only to DynamoDB, so it cannot start a loop by writing another object to S3.
+
+  **Check:** after uploading a photo, `GET /products/{id}` shows `image_key` within a few seconds. *Seen in 02a.*
 
 ##### Part D — Download URL
 
-**8. `GET /products/{id}/image-url`**, in four sub-steps. 404 if the product doesn't exist, 404 "Product has no image" if it has no `image_key`, otherwise 200 with `download_url` and `expires_in`. The course answers 404 when signing fails - but signing never contacts S3, so a missing photo still gets a URL that fails later. Checking `image_key` gives a real 404.
-Split because it mixes Go and Terraform (step 7 in one go was too much at once). Each sub-step is 1-2 files, explained, built and committed on its own.
+**8. `GET /products/{id}/image-url`**, in four sub-steps:
 
-- [x] **8a. The handler.** `DownloadURL` on `ImageHandler`, next to `UploadURL`: read the product, answer 404 when it's missing or has no `image_key`, otherwise sign a download link for that key. *Recap:* the presigner's `DownloadURL` already exists (step 3), and the tests use `fakeSigner`.
-  *Check:* unit tests: 200 with the signer's link; 404 for a missing product; 404 for a product without a photo; 500 when signing fails, without leaking the error. *Files:* `api/image_handler.go`, `api/image_handler_test.go`.
+- Return 404 if the product does not exist.
+- Return 404 with "Product has no image" if it has no `image_key`.
+- Return 200 with `download_url` and `expires_in` when a link is generated.
 
-- [x] **8b. The Lambda's entry point.** `cmd/image_url/main.go`, like `upload_url`'s: the table, the bucket, the presigner, `NewImageHandler`, then `lambda.Start(handler.DownloadURL)`.
-  *Check:* `./build.sh` builds `build/image_url/bootstrap`. *File:* `cmd/image_url/main.go`.
+The course returns 404 when signing fails. Presigning does not check whether an S3 object exists, so use the product's `image_key` to detect a product without a photo. Treat signing failures as 500 errors.
 
-- [x] **8c. The Lambda and its role.** `image_url` in the functions list, and its own role: read the table, and `s3:GetObject` under `products/` only - a download link can't do more than its signer, as with uploads in step 5.
-  *Check:* `terraform plan` shows the Lambda, the role and its policy, and nothing else. *Files:* `lambda.tf`, `iam.tf`.
+Keep Go and Terraform in separate sub-steps of 1–2 files. Explain, build, check and commit each one separately.
 
-- [x] **8d. The route, and try it.** The `image-url` path under `{id}`, with `GET` and `OPTIONS`; the API permission loop picks the new Lambda up from the route by itself. Requests in `products.http`.
-  *Check:* after a deploy, the link opens the photo in a private browser window (no AWS login), and the plain `https://<bucket>.s3.eu-west-1.amazonaws.com/products/<id>/main.jpg` answers *Access Denied*; `prod_002` (no photo) answers 404. *Files:* `api_gateway.tf`, `products.http`. *New.*
+- [x] **8a. The handler.**
+
+  - Add `DownloadURL` on `ImageHandler`, beside `UploadURL`.
+  - Read the product and return 404 if it is missing or has no `image_key`.
+  - Sign a download link for the stored key using the presigner's `DownloadURL` from step 3.
+  - Use `fakeSigner` in the unit tests.
+
+  **Check:** unit tests cover 200 with the signer's link, 404 for a missing product, 404 for a product without a photo, and 500 when signing fails without exposing the error. *Files:* `api/image_handler.go`, `api/image_handler_test.go`.
+
+- [x] **8b. The Lambda's entrypoint.**
+
+  - Create `cmd/image_url/main.go`, following `upload_url`.
+  - Read `PRODUCTS_TABLE` and `PRODUCT_IMAGES_BUCKET`.
+  - Set up the product repository and presigner.
+  - Create the handler with `NewImageHandler`.
+  - Start it with `lambda.Start(handler.DownloadURL)`.
+
+  **Check:** `./build.sh` builds `build/image_url/bootstrap`. *File:* `cmd/image_url/main.go`.
+
+- [x] **8c. The Lambda and its role.**
+
+  - Add `image_url` to Terraform's functions list.
+  - Create its own role with read access to the table.
+  - Grant `s3:GetObject` under `products/` only.
+
+  *Recap from step 5:* the link uses the signing Lambda's permissions, so its role needs access to the photo.
+
+  **Check:** `terraform plan` shows the Lambda, the role and its policy, and nothing else. *Files:* `lambda.tf`, `iam.tf`.
+
+- [x] **8d. The route and download check.**
+
+  - Add the `image-url` path under `{id}`.
+  - Connect `GET` to `image_url` and `OPTIONS` to the shared `options` Lambda.
+  - Use the existing API permission loop to grant API Gateway access to the new Lambda automatically.
+  - Add requests in `products.http`.
+  - Deploy and request a download URL.
+
+  **Check:** the link opens the photo in a private browser window without an AWS login. The plain `https://<bucket>.s3.eu-west-1.amazonaws.com/products/<id>/main.jpg` returns *Access Denied*, and `prod_002` (no photo) returns 404. *Files:* `api_gateway.tf`, `products.http`. *New:* downloading through a presigned URL.
 
 ##### Part E — Finish
 
-**9. End-to-end test of the whole trip**, in three sub-steps, as `TestProductPhotoFlow` in `e2e/e2e_test.go`. Create a product, ask for an upload URL, upload a tiny photo, wait for the trigger to set `image_key`, ask for a download URL, and get the same bytes back. Plus the 404 for a product with no image.
-Split because it's about 120 new lines with three new ideas in one file. Each sub-step can be checked in seconds against the live stack, from my machine: `API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./... -run TestProductPhotoFlow -v`, from `golang/`.
+**9. End-to-end photo flow**, in three sub-steps.
 
-- [x] **9a. Upload.** `TestProductPhotoFlow` starts: create a fresh product (so the seed can't get in the way), ask for its upload link, and upload a few bytes as `image/jpeg` - S3 never looks inside the file, so they don't have to be a real JPEG. A small `putBytes` helper, since `putJSON` only sends JSON. Before it, the same upload as `text/plain` answers 403 - the only automatic proof that the signed Content-Type is enforced by the real S3 (`text/plain`, not `image/png`, so the check stays true if more image types are allowed later; decided 2026-10-07).
-  *Check:* the test passes against the live stack. *File:* `e2e/e2e_test.go`.
+Add `TestProductPhotoFlow` in `e2e/e2e_test.go`. Cover the full flow: create a product, request an upload URL, upload bytes, wait for `image_key`, request a download URL and compare the downloaded bytes. Also check 404 for a product without a photo.
 
-- [x] **9b. Wait for the trigger.** The trigger runs on its own a few seconds after the upload, so the test asks for the product every second, for up to about 15 seconds, until `image_key` appears.
-  *Check:* the test passes against the live stack. *File:* `e2e/e2e_test.go`. *New:* waiting for something that happens on its own.
+Check each sub-step against the deployed dev stack. From `golang/`, run `API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./... -run TestProductPhotoFlow -v`.
 
-- [x] **9c. Download and compare.** Ask for the download link, download it, and check the bytes are exactly the ones uploaded. A fresh product with no photo answers 404 on `image-url`.
-  *Check:* the test passes against the live stack, then the apply job's End-to-end tests step is green. *File:* `e2e/e2e_test.go`.
+- [x] **9a. Upload.**
 
-**10. Notes and clean-up**, in three sub-steps. (The requests in `products.http` were done in 8d.)
+  - Start `TestProductPhotoFlow` by creating a fresh product, independent of the seed data.
+  - Request its upload URL.
+  - Add a `putBytes` helper, because `putJSON` only sends JSON.
+  - Try uploading with `Content-Type: text/plain` first and expect 403.
+  - Upload a few bytes with `Content-Type: image/jpeg`.
 
-- [x] **10a. README.** Lesson 6 module 1: what I built, and what tripped me up - that part in my words.
+  The bytes do not need to be a real JPEG: S3 checks the signed header here, without validating the file's contents.
+
+  Use `text/plain` for the rejection check so it remains valid if more image types are allowed later (choice agreed 2026-10-07).
+
+  **Check:** the test passes against the live stack. *File:* `e2e/e2e_test.go`.
+
+- [x] **9b. Wait for the trigger.**
+
+  - After uploading, request the product every second.
+  - Stop when `image_key` appears.
+  - Fail if it has not appeared after about 15 seconds.
+
+  The S3 trigger runs after the upload, so the test must wait for its update.
+
+  **Check:** the test passes against the live stack. *File:* `e2e/e2e_test.go`. *New:* waiting for a background update.
+
+- [x] **9c. Download and compare.**
+
+  - Request a download URL.
+  - Download the photo and check that its bytes match the uploaded bytes exactly.
+  - Check that a fresh product without a photo returns 404 from `image-url`.
+
+  **Check:** the test passes against the live stack, then the apply job's **End-to-end tests** step is green. *File:* `e2e/e2e_test.go`.
+
+**10. Notes and clean-up**, in three sub-steps. Use the `products.http` requests from step 8d.
+
+- [x] **10a. README.**
+
+  - Add lesson 6, module 1 to the README: what I built.
+  - Write what tripped me up in my own words.
+
   *File:* `README.md`.
 
-- [x] **10b. Notes.** `docs/notes/06-1-s3.md`: what I learnt about S3, in the same style as `05-1-testing.md` - first person, each point saying how it applies to 06 in Go.
+- [x] **10b. Notes.**
+
+  - Write the S3 learning notes in `docs/notes/06-1-s3.md`.
+  - Use first person, following the style of `05-1-testing.md`.
+  - Explain how each point applies to 06 in Go.
+
   *File:* `docs/notes/06-1-s3.md`.
 
-- [x] **10c. Destroy.** The destroy button.
-  *Check:* the URL no longer answers.
+- [x] **10c. Destroy.**
+
+  - Run the **destroy** workflow button.
+
+  **Check:** the URL no longer answers.
 
 Left out on purpose:
-- **`DeleteObject` and `ListBucket`** in the course's policy: nothing deletes or lists photos yet.
-- **The course's `update_product_images` call** and its `image_urls` list: the trigger does that job.
-- **Detail photos** (`?type=detail_1`): only `main` for now. More code, nothing new learnt.
-- **CORS on the bucket:** a browser uploading straight to S3 would need it; `curl` and the Go tests don't.
-- **CloudFront signed URLs:** for links longer than a Lambda's credentials last. Phase 2's CloudFront lesson.
+
+- **`DeleteObject` and `ListBucket` permissions:** the course grants them, but the photo code does not delete or list objects.
+- **The course's `update_product_images` call and `image_urls` list:** use the S3 trigger to save the photo's key.
+- **Detail photos (`?type=detail_1`):** support only `main` for now; extra photo types add code without a new idea.
+- **CORS on the bucket:** needed for a browser uploading directly to S3; `curl` and the Go tests do not need it.
+- **CloudFront signed URLs:** revisit in phase 2's CloudFront lesson for links that last longer than Lambda's credentials allow.
 
 #### Module 2 — Caching and performance
 
-**Scope agreed, 2026-10-03; steps agreed and split into sub-steps, 2026-10-07.** Each sub-step is 1-3 files and one or two new ideas, built, checked and committed on its own.
+**Scope agreed 2026-10-03; steps agreed and split 2026-10-07.** Keep each sub-step to 1–3 files and one or two new ideas. Build, check and commit each one separately.
 
-The idea in one line: **check the cache first; on a miss, read DynamoDB and keep a copy for a while; on every change, delete the copy.** That's *cache-aside*, the pattern the course uses for a read-heavy catalog.
+Use **cache-aside**, the course's pattern for a catalog with frequent reads:
 
-**Why two halves.** The cache (ElastiCache for Valkey) can't be reached from the internet: it lives inside a private network, a **VPC**. To use it, the Lambdas have to move into the VPC, and then they need a way back to DynamoDB, plus firewall rules (security groups), plus new permissions for the CI role. That's too many new things at once, so:
-- **Half 1, the code (steps 1–7):** the caching in Go, tested in GitHub Actions against a throwaway Valkey - the same idea as DynamoDB Local in lesson 5. No AWS cost, no networking. 06 deploys and works exactly as before, because the cache is only switched on when a cache address is configured.
-- **Half 2, for real (steps 8–12):** the VPC and the real cache (the CI role's permissions are step 0, before the lesson starts), deployed and measured. Billed by the hour, so destroy straight after.
+- Check the cache first. A saved copy is a **hit**; no usable copy is a **miss**.
+- On a hit, return the cached copy.
+- On a miss, read DynamoDB and cache a copy for a limited time.
+- After a successful write, delete the affected copies. This is **invalidation**.
 
-Choices, agreed 2026-10-03:
-- **What's cached:** one product (`product:{id}`, 1 hour) and the lists (`products:all` and `products:category:{category}`, 30 minutes) - the course's product and search caching. 06 has no text search, so the category list is its "search".
-- **The Go client:** `valkey-go`, Valkey's own client. Valkey speaks the Redis protocol, so this is the Go version of the course's `redis.Redis(...)`. Its commands are built step by step: `client.B().Get().Key(k).Build()`.
+ElastiCache for Valkey lives inside a **VPC**, a private AWS network. The Lambdas need access to that network, a way to reach DynamoDB and security groups for firewall rules. The CI role also needs the permissions from step 0.
 
-Where I go a different way from the course, on purpose:
-- **No `scan_iter` to find keys to delete.** The course searches the cache for keys matching a pattern, because its search keys can be anything. 06's list keys are known in advance: `products:all` plus one per category, and `Validate` already holds the five categories. A change deletes exactly those.
-- **Invalidation lives in one place.** A *cached repository* sits in front of the real one and has the same methods, so the handlers don't change at all. Every write - `POST`, `PUT`, and the S3 trigger's new photo from module 1 - goes through it, so none can forget to delete the copy.
+Build this in two halves:
+
+- **Half 1 — Code, steps 1–7:** build caching in Go and test it against a Valkey service container in GitHub Actions, as with DynamoDB Local in lesson 5. No AWS cache or network resources are needed yet. Without a cache address, the API keeps using DynamoDB directly.
+- **Half 2 — AWS, steps 8–12:** build the VPC and ElastiCache, deploy and measure the cache. These resources bill by the hour, so destroy after checking them.
+
+Cache entries, agreed 2026-10-03:
+
+| Data | Cache key | Lifetime |
+|---|---|---|
+| One product | `product:{id}` | 1 hour |
+| All products | `products:all` | 30 minutes |
+| One category | `products:category:{category}` | 30 minutes |
+
+Category lists cover the course's search-caching example; 06 has no text search.
+
+Use `valkey-go`, Valkey's Go client. Valkey speaks the Redis protocol, matching the course's `redis.Redis(...)` client. Build commands with calls such as `client.B().Get().Key(k).Build()`.
+
+Choices for 06:
+
+- **Delete known keys directly.** Use `products:all` and one list key for each of the five categories in `Validate`. The course uses `scan_iter` to find keys by a pattern because its search keys vary.
+- **Keep invalidation in one place.** Wrap the real repository with a cached repository using the same methods. Route `POST`, `PUT` and the S3 trigger's photo updates through it, so every write clears the relevant copies without changing the handlers.
 
 ##### Half 1, Part A — Cache-aside, on my machine only
 
 **1. The cache's shape**, in two sub-steps.
 
-- [x] **1a. The `Cache` interface.** A new package, `internal/cache`, with three methods: `Get` (the same "comma ok" style as `GetProduct`: found or not, plus an error only when the cache itself fails), `Set` with a TTL, and `Delete` for one or more keys. Values are strings: a product is stored as its JSON text.
-  *Check:* `go build ./...` runs clean. *File:* `cache/cache.go`. *New:* a cache, behind an interface; TTL.
+- [x] **1a. The `Cache` interface.**
 
-- [x] **1b. The in-memory cache.** `MemoryCache`, a map from key to value plus when each one expires; an expired value is a miss. The cache's counterpart of `MemoryProductRepository`, for the unit tests. *Recap:* the handlers get their products through an interface (lesson 4), so tests can hand them the in-memory catalog; this is the same trick for the cache. *Optional, decide when we get here:* a unit test of its own (set, get, delete, expired is a miss).
-  *Check:* `go build ./...` runs clean. *File:* `cache/memory.go`.
+  - Create `internal/cache` with a `Cache` interface.
+  - Add `Get`, returning the value, whether it was found, and an error only if the cache fails.
+  - Add `Set` with a TTL: how long the cached value stays valid.
+  - Add `Delete` for one or more keys.
+  - Store values as strings, using JSON for products.
 
-**2. `GetProduct` through the cache**, in three sub-steps. A `CachedProductRepository` sits in front of the real repository and has the same methods, so the handlers don't change at all.
+  *Recap:* `Get` uses the same found-or-not pattern as `GetProduct`.
 
-- [x] **2a. The wrapper, passing everything through.** `CachedProductRepository` holds the real repository and a cache, and every `ProductStore` method just calls the real one - no caching yet. It has to have all six methods to fit the interface, the same spread as `SetImage` in step 6 of module 1, so this step only makes it fit.
-  *Check:* `go build ./...`; a one-line compile check that it fits `ProductStore`. *File:* `repository/cached_product_repo.go`. *New:* wrapping one repository in another.
+  **Check:** `go build ./...` runs clean. *File:* `cache/cache.go`. *New:* a cache interface and TTL.
 
-- [x] **2b. Cache-aside for one product.** `GetProduct` looks in the cache first (`product:{id}`). Hit: answer from the cache, DynamoDB never called. Miss: read the real repository, store the product as JSON for 1 hour, answer. A product that doesn't exist isn't stored.
-  *Check:* unit tests: a second read is served from the cache (proved by changing the product in the in-memory repository after the first read, and still getting the old copy back). *Files:* `repository/cached_product_repo.go`, `repository/cached_product_repo_test.go`. *New:* cache-aside.
+- [x] **1b. The in-memory cache.**
 
-- [x] **2c. A broken cache doesn't break the request.** In AWS the cache is a separate server, and a server can have a bad moment (a network blip, a restart). If it doesn't answer, there are two choices: fail the request (what 2b did - the customer gets a 500), or **ask DynamoDB instead** (what 2c does - the customer gets the product, just a little slower). The second is right, because the cache only holds copies: DynamoDB always has the real product, so a cache problem should cost speed, never the answer. A WARN in the logs tells me the cache is in trouble.
+  - Add `MemoryCache`, a map storing each key's value and expiry time.
+  - Treat expired values as misses.
+  - Use it in unit tests.
+  - Optionally add tests for set, get, delete and expiry.
+
+  *Recap from lesson 4:* an interface lets tests use an in-memory implementation, just like `MemoryProductRepository`.
+
+  **Check:** `go build ./...` runs clean. *File:* `cache/memory.go`.
+
+**2. `GetProduct` through the cache**, in three sub-steps. Put `CachedProductRepository` in front of the real repository, using the same methods so handlers can keep their existing calls.
+
+- [x] **2a. The wrapper.**
+
+  - Add `CachedProductRepository`, holding the real repository and a cache.
+  - Implement all six `ProductStore` methods by forwarding calls to the real repository.
+  - Add a compile-time check that it satisfies `ProductStore`.
+
+  Add the interface methods first, as with `SetImage` in module 1. Caching starts in 2b.
+
+  **Check:** `go build ./...` runs clean and the compile-time interface check passes. *File:* `repository/cached_product_repo.go`. *New:* wrapping a repository.
+
+- [x] **2b. Cache-aside for one product.**
+
+  - Look up `product:{id}` in `GetProduct`.
+  - On a hit, read the cached JSON and return the product.
+  - On a miss, read the real repository, cache the product as JSON for one hour and return it.
+  - Leave missing products out of the cache.
+
+  **Check:** a unit test reads a product, changes it directly in the in-memory repository, then reads through the cache again. The second read returns the original cached copy. *Files:* `repository/cached_product_repo.go`, `repository/cached_product_repo_test.go`. *New:* cache-aside.
+
+- [x] **2c. Use DynamoDB if the cache fails.**
+
+  - Log cache problems as WARN.
+  - Add a `keepCopy` helper that saves a cached copy without failing the request if saving fails.
+
+  The cache holds copies; DynamoDB holds the product data. A cache problem should still allow a successful DynamoDB read to reach the caller.
 
   | What goes wrong | What happens |
   |---|---|
   | reading the cache fails | WARN, then ask DynamoDB, as on a miss |
-  | the copy is there but can't be read | WARN, then ask DynamoDB, as on a miss |
+  | the cached JSON cannot be read | WARN, then ask DynamoDB, as on a miss |
   | saving the new copy fails | WARN, and still answer with the product |
 
-  Saving the copy is a small helper, `keepCopy`, that never fails the request. The course calls this "the cache must not become a single point of failure": it must never be the one thing that takes the API down.
-  *Check:* `brokenCache`, a fake cache that fails at everything (a plain struct, like `brokenStore`): `GetProduct` through it still returns the product, with no error. *Files:* the same two.
+  This follows the course's rule that the cache must not become a single point of failure.
 
-- [x] **3. The lists through the cache.** `GetAllProducts` and `GetProductsByCategory`, keys `products:all` and `products:category:{category}`, 30 minutes - the same pattern as 2b, for lists.
-  *Check:* the same two kinds of unit test, for the lists. *Files:* the same two.
+  **Check:** use `brokenCache`, a plain struct that fails every cache operation, like `brokenStore`. `GetProduct` still returns the product without an error. *Files:* `repository/cached_product_repo.go`, `repository/cached_product_repo_test.go`.
 
-- [x] **4. Invalidation.** `InsertProduct` deletes the list keys. `UpdateProduct` and `SetImage` delete `product:{id}` and the list keys - every list, since a `PUT` can move a product to another category. Only after the real write succeeded.
-  *Check:* unit tests: read, change, read again - the second read has the new values, for `PUT`, `POST` and a new photo. *Files:* the same two. *New:* invalidation.
+- [x] **3. Cache the lists.**
+
+  - Apply the same cache-aside and failure-handling rules to `GetAllProducts` and `GetProductsByCategory`.
+  - Use `products:all` for all products.
+  - Use `products:category:{category}` for a category.
+  - Cache both kinds of list for 30 minutes.
+
+  **Check:** unit tests confirm cache hits and fallback when the cache fails, for both list methods. *Files:* `repository/cached_product_repo.go`, `repository/cached_product_repo_test.go`.
+
+- [x] **4. Invalidation.**
+
+  - In `InsertProduct`, delete the list keys.
+  - In `UpdateProduct` and `SetImage`, delete `product:{id}` and all list keys.
+  - Delete cached copies only after the real write succeeds.
+
+  Clear every category list because a `PUT` can move a product between categories.
+
+  **Check:** unit tests read, change and read again. The second read has fresh values after a `POST`, `PUT` or photo update. *Files:* `repository/cached_product_repo.go`, `repository/cached_product_repo_test.go`. *New:* invalidation.
 
 ##### Half 1, Part B — The real cache code, tested in GitHub Actions
 
-**5. The Valkey cache, `ValkeyCache`**, in two sub-steps: the real `Cache`, built on valkey-go, in `cache/valkey.go`. Split by idea: three new ones at once (valkey-go, TLS, timeouts) is too many for one step. No workflow change yet: `go build` downloads valkey-go by itself; the Valkey service container comes in 6a.
+**5. The Valkey cache, `ValkeyCache`**, in two sub-steps.
 
-- [x] **5a. Talking to Valkey.** `go get` valkey-go, recorded in `docs/go-setup.md`. `ValkeyCache` with a plain connection and the three methods: `GET` (Valkey's "no such key" answer becomes a miss), `SET … EX` (Valkey deletes the key itself when the TTL runs out), and `DEL` - one per key, sent together with `DoMulti`, because in AWS the cache is a cluster split into parts and one `DEL` with keys in different parts is refused.
-  *Check:* `go build ./...` runs clean. *Files:* `cache/valkey.go`, `go.mod`, `go.sum`, `docs/go-setup.md`. *New:* valkey-go.
+Implement `Cache` using valkey-go in `cache/valkey.go`. Start with the connection and commands, then add TLS and timeouts separately.
 
-- [x] **5b. Safe for ElastiCache.** The constructor gets a TLS switch - on in AWS (ElastiCache Serverless only accepts encrypted connections, and a client without TLS doesn't fail, it hangs), off for the local Valkey in CI - and a short time limit per command, so a silent cache fails fast and 2c's fallback takes over.
-  *Check:* `go build ./...` runs clean. *File:* `cache/valkey.go`. *New:* TLS; failing fast.
+Keep the workflow unchanged until 6a. Go can download the dependency during the build; the Valkey service container comes later.
 
-**6. Integration tests against a real Valkey**, in two sub-steps. *Recap:* lesson 5's integration tests run only with `-tags integration`, and only in GitHub Actions.
+- [x] **5a. Talking to Valkey.**
 
-- [x] **6a. Valkey in the test job, and tests for the cache.** A `valkey/valkey` service container next to DynamoDB Local, `VALKEY_ENDPOINT` for the integration step, and integration tests for `ValkeyCache`: set and get, expiry after the TTL, delete.
-  *Check:* the integration step is green. *Files:* the workflow, `cache/valkey_integration_test.go`. *Seen in lesson 5.*
+  - Add valkey-go with `go get` and record the command in `docs/go-setup.md`.
+  - Add `ValkeyCache` with a plain connection.
+  - Implement `Get` using `GET`; treat "no such key" as a cache miss.
+  - Implement `Set` using `SET … EX`, so Valkey removes the entry when its TTL expires.
+  - Implement `Delete` with one `DEL` per key, sent together using `DoMulti`.
 
-- [x] **6b. The cached repository on the real things.** An integration test with `CachedProductRepository` on a real Valkey *and* DynamoDB Local: a miss, a hit, a change, and a fresh read.
-  *Check:* the integration step is green; removing one key from the invalidation on purpose turns it red. *File:* `repository/cached_product_repo_integration_test.go`.
+  Separate `DEL` commands work with AWS's clustered cache, which rejects a single `DEL` for keys in different parts of the cluster.
+
+  **Check:** `go build ./...` runs clean. *Files:* `cache/valkey.go`, `go.mod`, `go.sum`, `docs/go-setup.md`. *New:* valkey-go.
+
+- [x] **5b. TLS and command timeouts.**
+
+  - Add a TLS option to the constructor.
+  - Enable TLS in AWS; ElastiCache Serverless requires encrypted connections.
+  - Disable TLS for the local Valkey container in CI.
+  - Set a short timeout per command so an unresponsive cache fails quickly and step 2c's DynamoDB fallback takes over.
+
+  Without TLS, the ElastiCache connection can hang while waiting for a response.
+
+  **Check:** `go build ./...` runs clean. *File:* `cache/valkey.go`. *New:* TLS and command timeouts.
+
+**6. Integration tests against Valkey**, in two sub-steps.
+
+*Recap from lesson 5:* use the `integration` build tag and run these tests only in GitHub Actions.
+
+- [x] **6a. Valkey in CI and cache tests.**
+
+  - Add a `valkey/valkey` service container next to DynamoDB Local in the `test` job.
+  - Set `VALKEY_ENDPOINT` for the integration test step.
+  - Test setting and getting a value with `ValkeyCache`.
+  - Test that a value expires after its TTL.
+  - Test deleting a value.
+
+  **Check:** the integration step is green. *Files:* the workflow, `cache/valkey_integration_test.go`. *Seen in lesson 5.*
+
+- [x] **6b. The cached repository with Valkey and DynamoDB Local.**
+
+  - Add an integration test using `CachedProductRepository` with Valkey and DynamoDB Local.
+  - Check that the first read misses the cache and stores a copy.
+  - Check that the next read hits the cache.
+  - Change the product and check that the next read returns fresh data.
+
+  **Check:** the integration step is green. Temporarily remove a key from invalidation and confirm the test turns red, then restore it and confirm it is green again. *File:* `repository/cached_product_repo_integration_test.go`.
 
 ##### Half 1, Part C — Switch it on only when there's a cache
 
-**7. The Lambdas use the cache when one is configured**, in two sub-steps. The connection is made **outside the handler**, so a reused Lambda keeps it - the course's tech talk traced a cache that made things *slower* to exactly this.
+**7. Use the cache when configured**, in two sub-steps.
 
-- [x] **7a. One function that builds the products store.** Seven Lambdas build a repository today, each with the same few lines. One shared function takes the table name and the cache's address: with a cache address, it connects and wraps the repository; without one, it returns the repository as now.
-  It's `repository.NewStore(ctx, tableName, cacheEndpoint)`, next to `Store`. TLS is always on there (the cache in AWS is ElastiCache), and if the cache can't be reached when a Lambda starts, it logs a WARN and runs without it - step 2c's rule, at startup.
-  *Check:* `go build ./...` and the unit tests pass. *File:* `repository/new_store.go`.
+Create the cache connection during Lambda startup, **outside the handler**, so later invocations can reuse it. The course's tech talk shows how reconnecting on every request can make caching slower.
 
-- [x] **7b. The seven Lambdas use it.** The same small change in each `cmd/…/main.go`: read `CACHE_ENDPOINT` next to `PRODUCTS_TABLE` (not checked - empty means no cache), and the repository lines become one `repository.NewStore` call. Seven files, but one identical change - mechanical, nothing new. `process_image` needs it too: its `SetImage` is what forgets the cached copy when a photo lands.
-  *Check:* `go build ./...`, `./build.sh`, and the apply button: nothing is deployed differently, since no Lambda has `CACHE_ENDPOINT` yet, and the end-to-end tests stay green. *Files:* the seven `main.go`.
+- [x] **7a. Build the product store in one place.**
 
-##### Half 2 — The real cache (later)
+  - Add `repository.NewStore(ctx, tableName, cacheEndpoint)` beside `Store`.
+  - Create the DynamoDB repository using the table name.
+  - With a cache address, connect using TLS and wrap the repository in `CachedProductRepository`.
+  - With no cache address, return the DynamoDB repository directly.
+  - If the cache connection fails at startup, log a WARN and return the DynamoDB repository directly.
 
-An outline, already split; the details get settled when half 1 is done. Billed by the hour from step 10 on, so destroy straight after each session.
+  *Recap from step 2c:* a cache failure allows requests to continue through DynamoDB. Apply the same rule at startup.
+
+  **Check:** from `golang/`, `go build ./...` and `go test -tags unit ./...` pass. *File:* `repository/new_store.go`.
+
+- [x] **7b. Use the shared setup in seven Lambdas.**
+
+  - Update each of the seven `cmd/…/main.go` files that builds a product repository.
+  - Read `CACHE_ENDPOINT` alongside `PRODUCTS_TABLE`.
+  - Allow an empty `CACHE_ENDPOINT` to mean caching is disabled.
+  - Replace the repository setup with one `repository.NewStore` call.
+  - Include `process_image`, so its `SetImage` clears cached copies after a photo upload.
+
+  Keep this as one step: the same change is repeated across seven files.
+
+  **Check:** run `go build ./...` and `./build.sh`, then use the **apply** button. No Lambda has `CACHE_ENDPOINT` yet, so the API keeps using DynamoDB directly and end-to-end tests stay green. *Files:* the seven `main.go` files.
+
+##### Half 2 — The cache in AWS
+
+Build the network, connect the Lambdas to ElastiCache and measure the cache. The cache bills while deployed, starting at step 10a, so destroy at the end of each session.
 
 **8. The network**, in two sub-steps.
 
-- [x] **8a. The VPC and its private subnets.** A small VPC (`10.0.0.0/16`) with one private subnet in each of 2 availability zones, `eu-west-1a` and `eu-west-1b` - the fewest ElastiCache Serverless accepts. Private because the VPC has no internet gateway. What each piece is: [`notes/06-2-vpc.md`](./notes/06-2-vpc.md).
-  *Check:* `terraform plan`. *New:* VPC, subnets. *File:* `terraform/vpc.tf`.
+- [x] **8a. The VPC and private subnets.**
 
-- [x] **8b. A way back to DynamoDB.** A **gateway endpoint for DynamoDB**: the free way for Lambdas inside a VPC to reach DynamoDB. Without it, they'd need a NAT gateway, which bills by the hour. It's one route in the VPC's main route table, the one both subnets use.
-  *Check:* `terraform plan`. *New:* VPC endpoints. *File:* `terraform/vpc.tf`.
+  - Create a VPC with the address range `10.0.0.0/16`.
+  - Add one private subnet in `eu-west-1a` and one in `eu-west-1b`, meeting ElastiCache Serverless's two-zone requirement.
+  - Keep the VPC without an internet gateway.
 
-- [x] **9. Security groups.** One for the Lambdas, one for the cache. The cache's only inbound rule: Valkey's two ports (the endpoint and the reader endpoint), from the Lambdas' group - not from an IP range, so it keeps working as the Lambdas' addresses change. No outbound rules for the cache (replies get back by themselves); the Lambdas may send anything out, since the private subnets already limit where it can go.
-  *Check:* `terraform plan`. *New:* security groups. *File:* `terraform/vpc.tf`.
+  What each network piece does is explained in the [VPC notes](./notes/06-2-vpc.md).
+
+  **Check:** `terraform plan` shows the VPC and two private subnets. *New:* VPCs and subnets. *File:* `terraform/vpc.tf`.
+
+- [x] **8b. A route to DynamoDB.**
+
+  - Add a **gateway endpoint for DynamoDB**.
+  - Attach it to the VPC's main route table, which both private subnets use.
+
+  This gives the Lambdas a private route to DynamoDB. The gateway endpoint is free; a NAT gateway would bill by the hour.
+
+  **Check:** `terraform plan` shows the DynamoDB gateway endpoint and its route-table connection. *New:* VPC endpoints. *File:* `terraform/vpc.tf`.
+
+- [x] **9. Security groups.**
+
+  - Create one security group for the Lambdas and one for the cache.
+  - Allow inbound TCP ports 6379 and 6380 on the cache, for its read/write and reader endpoints.
+  - Use the Lambda security group as the source, so changing Lambda IP addresses do not break the rule.
+  - Leave the cache without outbound rules; replies are allowed automatically.
+  - Allow all outbound traffic from the Lambda group. The subnet routes still control which destinations can be reached.
+
+  Details are in the [security-group notes](./notes/06-2-security-groups.md).
+
+  **Check:** `terraform plan` shows the two groups and their rules. *New:* security groups. *File:* `terraform/vpc.tf`.
 
 **10. The cache, and the Lambdas next to it**, in three sub-steps.
 
-- [x] **10a. The cache.** ElastiCache Serverless for Valkey in those subnets, with only the cache's security group, and usage limits on storage and requests, so nothing runaway can grow the bill: at most 1 GB and 1,000 ECPUs a second. Valkey 8, the same as the CI container. A `cache_endpoint` output gives its address, for 10c.
-  *Check:* `terraform plan`. *New:* ElastiCache Serverless. *Files:* `terraform/elasticache.tf`, `terraform/outputs.tf`.
+- [x] **10a. The cache.**
 
-- [x] **10b. The Lambdas move into the VPC.** All 8 Lambdas get the subnets and their security group (`vpc_config`; `options` doesn't need it, but they share one block), and all 5 roles get the managed policy that lets Lambda create its network interfaces (`AWSLambdaVPCAccessExecutionRole`), attached before the Lambdas change (`depends_on`). Still no `CACHE_ENDPOINT`, so the Lambdas reach DynamoDB only through the 8b endpoint - green end-to-end tests prove it works.
-  *Check:* `terraform plan`. *New:* a Lambda inside a VPC. *Files:* `terraform/lambda.tf`, `terraform/iam.tf`.
+  - Create ElastiCache Serverless for Valkey in the two private subnets.
+  - Attach only the cache's security group.
+  - Use Valkey 8, matching the CI container.
+  - Set the storage limit to 1 GB.
+  - Set the processing limit to 1,000 ECPUs per second.
+  - Output its address as `cache_endpoint`, ready for step 10c.
 
-- [x] **10c. Switch the cache on.** `CACHE_ENDPOINT` on the Lambdas (all 8 share the block), then deploy. The address is `local.cache_endpoint` in `elasticache.tf`, used by both the Lambdas and the `cache_endpoint` output.
-  *Check:* the apply button; the end-to-end tests stay green, **and** no cache WARNs in the logs - green alone isn't proof, since a cache that can't be reached only logs a WARN and falls back to DynamoDB (2c). *Files:* `terraform/lambda.tf`, `terraform/elasticache.tf`, `terraform/outputs.tf`.
+  **Check:** `terraform plan` shows the cache with its subnets, security group and usage limits. *New:* ElastiCache Serverless. *Files:* `terraform/elasticache.tf`, `terraform/outputs.tf`.
+
+- [x] **10b. Move the Lambdas into the VPC.**
+
+  - Add `vpc_config` with the private subnets and Lambda security group to all eight Lambdas.
+  - Attach `AWSLambdaVPCAccessExecutionRole` to all five Lambda roles, allowing Lambda to create network interfaces.
+  - Use `depends_on` so the policy is attached before the Lambdas move into the VPC.
+  - Keep `CACHE_ENDPOINT` unset for this step.
+
+  All eight Lambdas share one Terraform block, including `options`, which does not need VPC access itself. With caching still off, deployed requests reach DynamoDB through step 8b's endpoint; end-to-end tests check that route.
+
+  **Check:** `terraform plan` shows the Lambda VPC settings and role-policy attachments. *New:* Lambdas inside a VPC. *Files:* `terraform/lambda.tf`, `terraform/iam.tf`.
+
+- [x] **10c. Switch the cache on.**
+
+  - Define the address as `local.cache_endpoint` in `elasticache.tf`.
+  - Use it for `CACHE_ENDPOINT` in the shared environment block for all eight Lambdas.
+  - Use the same local for the `cache_endpoint` output.
+  - Run the **apply** workflow.
+
+  A cache connection failure falls back to DynamoDB, so passing API tests alone does not prove the cache works.
+
+  **Check:** end-to-end tests stay green, and the "Any cache trouble?" query in [logs-insights.md](./logs-insights.md) returns no cache WARNs across the eight log groups. *Files:* `terraform/lambda.tf`, `terraform/elasticache.tf`, `terraform/outputs.tf`.
 
 **11. Measure it**, in two sub-steps.
 
-- [x] **11a. A log line per read.** Hit or miss, and how long it took, as in Dave's demo: the first read is a miss, the second a hit, much faster. One INFO line, `cache read`, with `key`, `result` and `ms`, from `logRead` in the three cached reads. The time is to the answer: the cache lookup, plus DynamoDB on a miss.
-  *Check:* a miss and then a hit in the logs, with the times. *File:* `repository/cached_product_repo.go`.
+- [x] **11a. A log line per read.**
 
-- [x] **11b. The hit rate.** The cache's hit rate in CloudWatch.
-  *Check:* the hit rate shows the reads from 11a. *New.*
+  - Add `logRead` to the three cached read methods, following the course demo.
+  - Write one INFO line named `cache read`, with `key`, `result` and `ms`.
+  - Measure time until the answer, including the cache lookup and DynamoDB on a miss.
+  - Record the fields and used queries in `docs/logs-insights.md`.
+  - Read the same product twice to see a miss followed by a hit, and compare the times.
+
+  **Check:** the "Every cache read, in order" query in [logs-insights.md](./logs-insights.md) shows a miss followed by a hit, with their times. *Files:* `repository/cached_product_repo.go`, `docs/logs-insights.md`.
+
+- [x] **11b. The hit rate.**
+
+  - Open the cache's CloudWatch metrics: `CacheHits`, `CacheMisses` and `CacheHitRate`.
+  - Use `Sum` for hit and miss counts during the test period.
+  - Compare those counts with the `cache read` log lines from 11a over the same period.
+
+  **Check:** CloudWatch's hit and miss counts match the reads from 11a. *New:* cache metrics.
 
 **12. Notes and clean-up**, in three sub-steps.
 
-- [x] **12a. README.** Lesson 6 module 2: what I built, and what tripped me up.
-- [x] **12b. Notes.** `docs/notes/06-2-caching.md`.
-- [x] **12c. Destroy** - straight away, since the cache bills by the hour. (A Lambda inside a VPC can make destroy slower while AWS removes its network interfaces.)
+- [x] **12a. README.**
+
+  - Add lesson 6, module 2 to the README: what I built and what tripped me up.
+
+- [x] **12b. Notes.**
+
+  - Write the caching notes in `docs/notes/06-2-caching.md`.
+  - Use first person and explain how each point applies to 06 in Go.
+
+- [x] **12c. Destroy.**
+
+  - Run the **destroy** workflow as soon as the session finishes; the cache bills while it is deployed.
+
+  Destroy can take longer while AWS removes the Lambdas' VPC network interfaces.
 
 Left out on purpose:
-- **Write-through and write-behind:** the course names them for carts, sessions and inventory counts; 06 has none of those.
+
+- **Write-through and write-behind:** the course uses these patterns for carts, sessions and inventory counts, which 06 does not have.
 - **DAX and Memcached:** the course explains them and chooses ElastiCache for Valkey.
-- **The course's stats function:** it reads Valkey's `INFO` command. Step 12 uses CloudWatch's hit rate instead, which needs no code.
-- **A TTL table for six kinds of data:** 06 has two kinds, products and lists.
+- **The course's stats function:** it reads Valkey's `INFO` command. Use CloudWatch metrics in step 11b without adding a stats function.
+- **A TTL table for six kinds of data:** 06 only caches products and lists.
 
 ### Lesson 7 — Advanced Lambda patterns
 
-The course's *Advanced Lambda Patterns for Optimization and Resilience*. The course's Python code is in `aws-skill-builder/training/aws_developer/07-advanced_lambda_patterns_for_optimization_and_resilience/`. Builds on lesson 6's cache, so it comes after lesson 6.
+Build on lesson 6's cache with runtime settings and better handling of service failures.
 
-**Who writes it:** Claude, one step at a time, and I review, as in lesson 6.
+Course reference: [Advanced Lambda Patterns for Optimization and Resilience](../../aws-skill-builder/training/aws_developer/07-advanced_lambda_patterns_for_optimization_and_resilience/).
+
+Build and review one step at a time. If I want to write a step myself for practice, decide before it starts.
 
 **Before starting:**
 
-- [x] **0. The same code gives the same binary.** In `golang/build.sh`:
-  - `-buildvcs=false` and `-trimpath` on `go build`, so Go stops writing the commit id and the folder path into each binary;
-  - every build uses the Go version in `go.mod` (1.26.5 today): `GOTOOLCHAIN` set from `go list -m -f '{{.GoVersion}}'`, so my laptop (1.27) and CI build with the same compiler. The first build on my laptop downloads that version once;
-  - each binary's hash printed after it's built, so my build and CI's can be compared.
-  **Why:** today every commit changes every binary, even without a Go change: `go version -m build/get_product/bootstrap` shows the commit id (`vcs.revision`) and the Go version inside it. A new binary means a new `source_code_hash`, so every apply updates all 8 Lambdas, and inside the VPC each update takes minutes (lesson 6). Lesson 7 changes Lambdas often, so this comes first. A Lambda whose code did change still redeploys, as it should.
-  *Check:* `./build.sh`, then a commit that doesn't touch `golang/`, then `./build.sh` again: the same hashes. CI's build log shows the same hashes as mine. *File:* `golang/build.sh`. *New:* reproducible builds.
+- [x] **0. The same code gives the same binary.**
+
+  - Add `-buildvcs=false` to `go build` in `golang/build.sh`, leaving Git metadata out of the binaries.
+  - Add `-trimpath` to remove local folder paths from the binaries.
+  - Set `GOTOOLCHAIN` from `go list -m -f '{{.GoVersion}}'`, so local builds and CI use the Go version in `go.mod`.
+  - Print each binary's hash after building it, for comparison with CI.
+
+  The first local build downloads the required compiler if it is not already available.
+
+  **Why:** Git metadata, folder paths and different compilers can change a binary even when its source code is unchanged. A different `source_code_hash` makes Terraform redeploy the Lambda. This can update all eight Lambdas after a commit, with each VPC update taking minutes.
+
+  Inspect a binary's build metadata with `go version -m build/get_product/bootstrap`, including the compiler version and any `vcs.revision` entry. Changes to the Go code still produce a new binary and trigger deployment.
+
+  **Check:** run `./build.sh`, make a commit that does not touch `golang/`, then run `./build.sh` again. The hashes match, and CI's build log shows the same hashes as the local build. *File:* `golang/build.sh`. *New:* reproducible builds.
 
 #### Module 1 — Lambda layers and configuration
 
-**Scope agreed 2026-10-03, steps agreed 2026-10-13 (after the once-over that followed lesson 6).** Built as a real Go project would do it, not just to practise the course's tools.
+**Scope agreed 2026-10-03; steps agreed 2026-10-13.**
 
-**Why no Lambda layers.** A layer is a zip that Lambda unpacks into `/opt`, shared by several functions. The course uses layers for two things, and Go needs neither:
-- **Shared code** (validation, response helpers, logging): Go shares code through packages at build time. 06 already does: `internal/api`, `internal/repository` and the rest go into every Lambda's binary.
-- **Shared libraries** (Pillow, Pandas): Python loads them from disk at run time, so every function needs a copy. `go build` puts every library inside the one `bootstrap` file, so there is nothing to share.
+Use Go packages for shared code and Parameter Store for two cache settings.
 
-A layer still has uses in Go - files that aren't Go code (a tool like `ffmpeg`), and AWS's ready-made extensions, like the *Parameters and Secrets* extension that reads and caches parameters. I looked at that extension for step 3 and chose plain Go instead: it only exists inside Lambda, so unit tests and local runs can't use it, and its layer id changes per region and per chip type. A layer would be `aws_lambda_layer_version` in Terraform and `layers = [...]` on the function, if 06 ever needs one.
+**Why no Lambda layers:** a layer is a zip that Lambda unpacks into `/opt` and can share across functions. The course uses layers for:
 
-**What is built: two cache settings in Parameter Store.** Parameter Store is an AWS service that keeps named settings; a Lambda reads them while it runs. Unlike an environment variable, a parameter can be changed without a deploy. The split, as the course recommends:
-- **Environment variables** for what Terraform sets once per environment: the table name, the bucket name, the cache address. These stay as they are.
-- **Parameter Store** for what someone may want to change while the API is running: **cache on/off**, and **how long a product stays cached**.
+- **Shared code:** validation, response helpers and logging. In Go, packages such as `internal/api` and `internal/repository` are compiled into each Lambda's binary.
+- **Shared libraries:** Python loads libraries such as Pillow and Pandas at runtime. This Go build includes its Go dependencies in `bootstrap`.
+
+Layers can still provide external tools such as `ffmpeg` or AWS extensions. The Parameters and Secrets extension reads and caches parameters, but only runs inside Lambda and needs a different layer ARN for each region and CPU architecture. Use the Go SDK here so local runs and unit tests can use the same code.
+
+If a layer is needed later, define it with `aws_lambda_layer_version` and attach it with `layers = [...]`.
+
+**Configuration:** Parameter Store keeps named settings that Lambda can read at runtime. Change a parameter without deploying the API.
+
+- **Environment variables:** keep the table name, bucket name and cache address in Terraform, per environment.
+- **Parameter Store:** keep the cache on/off switch and product cache lifetime here, so they can change while the API runs.
 
 ##### Part A — On my machine only
 
-- [x] **1. Reading the settings.** A small `internal/settings` package (not `config`: the AWS SDK's own `config` package is used in the same files). Its Parameter Store client is made the way `db.NewClient` makes DynamoDB's; module 2's step 1a joins them. One `GetParameters` call reads both values from `/aws-hands-on/06/dev/cache/enabled` and `/aws-hands-on/06/dev/cache/product-ttl-seconds` (the environment is in the path, as the course's `/store/dev/...`). Each value gets a **default and limits**, like the course's timeout example: on by default; the TTL 1 hour by default, never under 1 minute or over 1 day. A missing or unreadable value uses the default instead of failing. Parameter Store is behind a small interface, so the unit tests use a plain struct holding the values.
-  *Check:* unit tests: good values are used; a missing, empty or out-of-range value gives the default or the nearest limit. *New:* Parameter Store.
+- [x] **1. Read the settings.**
 
-- [x] **2. Keep the settings for 5 minutes.** The settings and the time of the last read attempt (`lastReadAttempt`) are kept in a struct, made once in `main`. Every call checks the time since that attempt, in memory; after 5 minutes, the next request tries another read. Each attempt updates `lastReadAttempt`, even if it fails, so Parameter Store isn't asked on every request. Changes are picked up on a successful refresh. The time is passed in as a plain value, so a test can say "6 minutes later".
-  Like the cache, the settings must never fail **or slow** a request:
-  - a read gets **1 second** at most (`context.WithTimeout`, as the cache's commands do; a read every 5 minutes often opens a fresh connection, like the cache's 1 second to connect);
-  - if it fails or runs out of time: a WARN, and the last good settings are kept (the defaults, if there are none yet);
-  - a failed read also waits 5 minutes before the next try, so while Parameter Store can't be reached, one request in 5 minutes loses a second, not every request.
-  *Check:* unit tests: a second read within 5 minutes uses the copy (changing the test struct's values doesn't show yet); 6 minutes later, the new values show; a failed read keeps the old values, and isn't tried again on the next call, only 5 minutes later. *Files:* `internal/settings`, `docs/logs-insights.md` (the new WARN). *New.*
+  - Create `internal/settings`, avoiding confusion with the AWS SDK's `config` package.
+  - Set up a Parameter Store client following `db.NewClient`.
+  - Read both parameters below in one `GetParameters` call.
+  - Use defaults for missing, empty or unreadable values, and apply limits to the product TTL, following the course's timeout example.
+  - Put Parameter Store behind a small interface so tests can use a plain struct holding the values.
 
-- [x] **3a. The cache uses the settings.** The cached repository from lesson 6 is handed step 2's settings when it's made, and reads them: when the cache is off, reads go straight to DynamoDB; the product TTL comes from the settings (lists keep their 30 minutes). **Writes still delete cached copies when the cache is off**, so switching it back on can't serve a copy older than the switch.
-  *Check:* unit tests: off → the repository answers and nothing is stored in the cache; on → as in lesson 6; a write while off still deletes. *Files:* `repository/cached_product_repo.go` and its tests. *New.*
+  | Parameter | Default | Limits |
+  |---|---|---|
+  | `/aws-hands-on/06/dev/cache/enabled` | on | — |
+  | `/aws-hands-on/06/dev/cache/product-ttl-seconds` | 3600 seconds (1 hour) | 60–86400 seconds (1 minute–1 day) |
 
-- [ ] **3b. Every Lambda gets the settings.** `repository.NewStore` gets a fourth input, the settings path, and makes step 2's settings from it; every `main.go` passes `os.Getenv("CONFIG_PATH")`. Empty means the defaults and no Parameter Store, as an empty `CACHE_ENDPOINT` means no cache, so local runs and tests need nothing. The settings are only asked for when a read needs them: `insert_product`, `update_product` and `process_image` only write, so they never ask.
-  *Check:* `go build ./...`, the unit tests, and `./build.sh` pass. *Files:* `repository/new_store.go`, `cmd/*/main.go` (the same lines in each). *Recap:* lesson 6's 7a and 7b.
+  Include the environment in the path, as in the course's `/store/dev/...`. Module 2, step 1a will bring the AWS client setup together.
+
+  **Check:** unit tests use valid values and handle missing, empty or out-of-range values with the default or nearest limit. *New:* Parameter Store.
+
+- [x] **2. Keep the settings for five minutes.**
+
+  - Store the settings and `lastReadAttempt` in a struct created once during Lambda startup.
+  - Reuse the settings for five minutes after each read attempt.
+  - After five minutes, let the next request try a refresh, picking up changed values if it succeeds.
+  - Limit each Parameter Store read to one second with `context.WithTimeout`, as with cache commands.
+  - Update `lastReadAttempt` even if the read fails, so the next request does not retry immediately.
+  - On failure or timeout, log a WARN and keep the last good settings, or defaults if none have been read.
+  - Pass time into the code as a plain value so tests can simulate six minutes passing.
+
+  A failed refresh can delay one request by up to one second. Later requests reuse the settings until the next refresh attempt.
+
+  **Check:** unit tests confirm that settings stay unchanged within five minutes, refresh after six, and retain their old values after a failed read without retrying before another five minutes. *Files:* `internal/settings`, `docs/logs-insights.md` (the settings WARN). *New:* refreshing cached settings.
+
+- [x] **3a. Use the settings in the cache.**
+
+  - Pass the settings to `CachedProductRepository` when creating it.
+  - Send reads straight to DynamoDB when caching is off.
+  - Use the configured product TTL; keep list entries at 30 minutes.
+  - Keep deleting cached copies after writes, even when caching is off, so enabling it again does not bring back stale data.
+
+  **Check:** unit tests cover caching off with no copies stored, caching on as in lesson 6, and a write deleting copies while caching is off. *Files:* `repository/cached_product_repo.go` and its tests. *New:* controlling the cache with settings.
+
+- [ ] **3b. Pass settings into the Lambdas.**
+
+  - Add the settings path as the fourth input to `repository.NewStore`.
+  - Create step 2's settings there.
+  - Pass `os.Getenv("CONFIG_PATH")` from each Lambda entrypoint that builds a product store.
+  - Use defaults without calling Parameter Store when the path is empty, so local runs and tests need no Parameter Store setup.
+  - Fetch settings only when a read needs them. The writers `insert_product`, `update_product` and `process_image` do not fetch them.
+
+  *Recap from lesson 6's steps 7a–7b:* shared setup keeps the entrypoints simple. An empty `CONFIG_PATH` uses defaults, just as an empty `CACHE_ENDPOINT` disables caching.
+
+  **Check:** from `golang/`, `go build ./...`, `go test -tags unit ./...` and `./build.sh` pass. *Files:* `repository/new_store.go`, `cmd/*/main.go` (the same change in each).
 
 ##### Part B — Terraform, deploy, and try it
 
-- [ ] **4a. The parameters and the permission.** Both parameters in Terraform (`aws_ssm_parameter`), with `ignore_changes` on their value: Terraform creates them, and after that the value belongs to whoever changes it in AWS - otherwise the next apply would quietly set it back. The parameter path as an environment variable (`CONFIG_PATH=/aws-hands-on/06/dev`), and `ssm:GetParameters` on that path only, for the Lambdas that read through the cache: the read role (`get_product`, `query_products`), `upload_url` and `image_url` (both check the product exists). The writers never ask, so they don't get it.
-  *Check:* `terraform plan` shows the two parameters, the policy, and `CONFIG_PATH` on the Lambdas. *New:* `aws_ssm_parameter`, `ignore_changes`.
+- [ ] **4a. The parameters and permissions.**
 
-- [ ] **4b. A way to Parameter Store from inside the VPC.** In `terraform/vpc.tf`, next to the DynamoDB endpoint:
-  - an **interface endpoint** for `com.amazonaws.eu-west-1.ssm` in both private subnets, with private DNS on: a Parameter Store "desk" (an ENI) inside each subnet;
-  - a security group for it: in, port 443 (HTTPS) from the Lambdas' group, so the desk lets the Lambdas in;
-  - `enable_dns_hostnames = true` on the VPC, so Parameter Store's usual address leads to the desk instead of the internet. Lesson 6 left it off (the default), and AWS refuses private DNS without it. Changing it is free and doesn't rebuild the VPC.
-  **Why:** the Lambdas are in a closed VPC (lesson 6): they reach the cache, and DynamoDB through its free gateway endpoint, and nothing else. Gateway endpoints exist only for DynamoDB and S3; every other service needs an interface endpoint. Without it, reading the settings hangs until its time limit and the defaults are used: the API keeps working, but changing a setting does nothing. About $0.02/h (roughly $0.01 per subnet), so destroy as usual. Lesson 9's Firehose endpoint reuses the security group and the DNS setting.
-  *Check:* `terraform plan` shows the VPC changing in place, the security group, its rule and the endpoint. *File:* `terraform/vpc.tf`. *New:* interface endpoints, private DNS. *Recap:* lesson 6's gateway endpoint (8b) and security groups (9).
+  - Create both cache parameters with `aws_ssm_parameter`, using step 1's defaults.
+  - Add `ignore_changes = [value]` in each resource's `lifecycle` block, so later applies preserve values changed in AWS.
+  - Set `CONFIG_PATH=/aws-hands-on/06/dev` on the Lambdas.
+  - Grant `ssm:GetParameters` to the shared read role and the roles for `upload_url` and `image_url`.
+  - Scope the permission to the parameter path.
 
-- [ ] **5. Change a setting without a deploy.** Apply, then switch the cache off with `aws ssm put-parameter --overwrite`. Within about 5 minutes, the `cache read` log lines stop: with the cache off, reads go straight to DynamoDB and never touch the cache. Switch it back on and the lines, and the hits, return.
-  *Check:* the "Every cache read" query in `logs-insights.md` shows the lines stop and come back, with no deploy; and `terraform plan` afterwards shows no changes (thanks to `ignore_changes`). *New.*
+  The photo URL handlers read settings when checking whether a product exists. The writers never fetch settings, so their roles need no Parameter Store permission.
 
-- [ ] **6. Notes and clean-up.** Lesson 7 module 1 in the README, `docs/notes/07-1-configuration.md` (including why no layers), then destroy.
+  **Check:** `terraform plan` shows the two parameters, the policy and `CONFIG_PATH` on the Lambdas. *New:* `aws_ssm_parameter` and `ignore_changes`.
+
+- [ ] **4b. Reach Parameter Store from the VPC.**
+
+  - In `terraform/vpc.tf`, add an **interface endpoint** for `com.amazonaws.eu-west-1.ssm` in both private subnets.
+  - Enable private DNS on the endpoint.
+  - Give it a security group allowing inbound HTTPS on port 443 from the Lambda security group.
+  - Set `enable_dns_hostnames = true` on the VPC, which private DNS requires. This setting changes the VPC in place without an extra charge.
+
+  The endpoint creates a private network interface (ENI) in each subnet. Private DNS makes Parameter Store's usual address resolve to those interfaces.
+
+  **Why:** the VPC has no internet route. Without this endpoint, settings reads time out and use saved settings or defaults; the API works, but parameter changes are not picked up.
+
+  Allow roughly $0.02/h for the two subnet interfaces, plus data processing; see [AWS PrivateLink pricing](https://aws.amazon.com/privatelink/pricing/). Destroy at the end of the session. Lesson 9's Firehose endpoint will reuse the security group and DNS setting.
+
+  **Check:** `terraform plan` shows the VPC changing in place, the security group, its rule and the endpoint. *File:* `terraform/vpc.tf`. *New:* interface endpoints and private DNS. *Recap:* lesson 6's DynamoDB gateway endpoint (8b) and security groups (9).
+
+- [ ] **5. Change a setting without a deploy.**
+
+  - Run the **apply** workflow.
+  - Switch caching off with `aws ssm put-parameter --name /aws-hands-on/06/dev/cache/enabled --value false --overwrite`.
+  - Keep making product requests and allow about five minutes for settings to refresh. The `cache read` log lines stop as reads go directly to DynamoDB.
+  - Set the parameter back to `true` with the same command. After a refresh, the cache log lines and hits return.
+  - Run `terraform plan` to confirm it preserves the edited value.
+
+  **Check:** the "Every cache read, in order" query in [logs-insights.md](./logs-insights.md) shows the lines stop and return without a deploy. `terraform plan` shows no changes because of `ignore_changes`. *New:* changing runtime settings.
+
+- [ ] **6. Notes and clean-up.**
+
+  - Add lesson 7, module 1 to the README: what I built and what tripped me up.
+  - Write `docs/notes/07-1-configuration.md`, including why this Go project does not use layers.
+  - Run the **destroy** workflow.
 
 Left out on purpose:
-- **Layers**, explained above.
-- **Encrypted parameters** (`SecureString`): 06 has no secret yet. The course points to Secrets Manager for real secrets, in phase 4.
-- **Powertools' parameter cache:** Python only; step 2 is the Go version.
-- **The course's layer rollback script:** no layers to roll back.
+
+- **Layers:** use Go packages for this module's shared code, as explained above.
+- **Encrypted parameters (`SecureString`):** these cache settings are not secrets. Secrets Manager comes in phase 4.
+- **The course's Powertools parameter cache:** use the Go settings cache from step 2.
+- **The course's layer rollback script:** this module creates no layers to roll back.
 
 #### Module 2 — Circuit breakers and retries
 
-**Scope agreed 2026-10-03, steps agreed 2026-10-13.** Built as a real Go project would do it.
+**Scope agreed 2026-10-03; steps agreed 2026-10-13.**
 
-The lesson's four protections, each for a different failure: a **timeout** (a service that hangs), a **retry with backoff and jitter** (a short blip), a **circuit breaker** (a service that is really down), and a **bulkhead** (one slow service dragging the rest down). Its advice: timeouts always; retries for temporary errors, using the SDK's first; a circuit breaker only for an important service you don't control; nothing added just because the pattern is interesting; and the decisions written down.
+Set explicit SDK retries and time limits. Keep circuit breakers out of this build.
 
-**Where 06 starts from.** It calls DynamoDB, the cache (lesson 6) and Parameter Store (lesson 7, module 1). The Go SDK already retries with backoff and jitter (decided in lesson 5), but with numbers we never set; the cache already falls back to DynamoDB; each route already has its own Lambda. The cache has had time limits since lesson 6 (1 second to connect, 500 ms per command), and the settings since module 1 (1 second). What's missing is **time limits on DynamoDB**: today a hanging DynamoDB call waits until Lambda's 10 seconds run out, Lambda is stopped, and API Gateway answers with its own error instead of ours.
+The course covers four protections:
 
-**The time budget**, which the steps below make true. Lambda allows 10 seconds. One AWS call: 3 attempts × 2 seconds, plus at most 2 waits of 1 second = 8 seconds at worst. And a deadline for the whole request 1 second before Lambda's, so whatever happens, 06 answers itself.
+- **Timeout:** stop waiting for a service after a time limit.
+- **Retry with backoff and jitter:** retry a temporary failure, with increasing and varied waits.
+- **Circuit breaker:** temporarily stop calling a service after repeated failures.
+- **Bulkhead:** isolate work so one slow service does not hold up everything else.
+
+Follow the course's advice: set timeouts, use the SDK's retries first, consider a circuit breaker only for an important service outside our control, and write down the decisions.
+
+Where 06 starts:
+
+- The SDK already retries AWS calls with backoff and jitter, as chosen in lesson 5; its settings still use defaults.
+- The cache falls back to DynamoDB, and API handlers use separate Lambdas.
+- The cache has a one-second connection limit and a 500 ms command limit, from lesson 6.
+- Parameter Store reads have a one-second limit, from module 1.
+- Lambda allows ten seconds, but DynamoDB calls have no explicit timeout yet.
+
+Add DynamoDB time limits so a slow call leaves time for the handler to return an API error before Lambda stops it.
+
+**Time budget:** plan for three attempts of two seconds, plus two waits of at most one second: eight seconds for one AWS operation. Set the whole request's deadline one second before Lambda's ten-second deadline, leaving time to return the response.
 
 ##### Part A — On my machine only
 
-- [ ] **1a. One place for the AWS config.** A small `internal/awsconfig` package with `Load(ctx)`, which calls `config.LoadDefaultConfig`. `db.NewClient`, `storage.NewClient` and the settings' Parameter Store client (module 1) all build their client from it, instead of each loading their own.
-  **Why:** every AWS client is made from a settings pack: the Region, the credentials, and how it retries and waits. Steps 1b and 2 change how it retries and waits, for every client; with one place, they change one function, and no client is missed.
-  *Check:* `go build ./...` and the unit tests pass; nothing behaves differently yet. *Files:* `awsconfig/awsconfig.go`, `db/client.go`, `storage/client.go`, the settings' client. *New:* one shared AWS config.
+- [ ] **1a. One place for AWS config.**
 
-- [ ] **1b. Explicit retry settings.** In `internal/awsconfig`, the retries are set instead of left to the defaults, for every client: *standard* mode (backoff with jitter, plus a retry quota so a struggling service isn't flooded), **3 attempts in total**, and at most 1 second between attempts. In Go, `MaxAttempts` counts *all* attempts; Dave's demo shows Python's boto3 counting only the *retries*, so the same number means one more call there. Not *adaptive* mode: the course says it can delay even the first request, and is for a narrow case.
-  *Check:* a unit test asks the client what it recorded - its retryer says 3 attempts - as Dave does in the demo. *New.*
+  - Create `internal/awsconfig` with `Load(ctx)`, calling `config.LoadDefaultConfig`.
+  - Use it in `db.NewClient`, `storage.NewClient` and the settings' Parameter Store client.
+  - Keep the existing behavior for this step.
 
-- [ ] **2. A time limit per attempt.** In `internal/awsconfig`, the HTTP client stops each attempt after 2 seconds, for all three clients. A timed-out attempt is retried like a throttle, within the 3 attempts. The settings' read keeps its own 1-second limit (module 1, step 2): it's shorter, so it wins.
-  *Check:* `go build ./...` and the unit tests pass. *New.*
+  **Why:** AWS config supplies the region, credentials, retries and HTTP settings. Steps 1b and 2 can then set retry and timeout behavior in one place for all three clients.
 
-- [ ] **3. A deadline for the whole request.** Each handler runs with a deadline 1 second before Lambda's own (read from the `ctx` Lambda passes in). When it passes, every call still running stops, and the handler answers - so the caller always gets 06's error, never API Gateway's. In the unit tests there's no Lambda deadline, so none is added.
-  *Check:* unit test: a handler given a deadline that has already passed answers 503 from the repository's error, without waiting. *New.*
+  **Check:** from `golang/`, `go build ./...` and `go test -tags unit ./...` pass, with behavior unchanged. *Files:* `awsconfig/awsconfig.go`, `db/client.go`, `storage/client.go`, the settings' client. *New:* shared AWS config.
 
-- [ ] **4. A timeout answers 503, like throttling.** `isThrottled` (lesson 5) becomes `isTemporary`: throttling **or** a timeout. Both clear up on their own, so both are `ErrUnavailable` → 503 "try again later". Anything else stays 500.
-  *Check:* unit tests: a throttling error and a timeout error both give `ErrUnavailable`; another AWS error doesn't. *Seen in lesson 5.*
+- [ ] **1b. Explicit retry settings.**
+
+  - Set retry options in `internal/awsconfig` for all three AWS clients.
+  - Use **standard** mode: backoff, jitter and a retry quota to limit repeated calls to a struggling service.
+  - Set **three attempts in total**, including the first call.
+  - Limit the wait between attempts to one second.
+
+  Go's `MaxAttempts` includes the first call. The course's boto3 example counts retries, so the same number there allows one extra call. Keep adaptive mode out of this step; it can delay even the first request.
+
+  **Check:** a unit test reads the configured retryer and confirms three total attempts, as in the course demo. *New:* explicit retry settings.
+
+- [ ] **2. A time limit per attempt.**
+
+  - Set a two-second HTTP client timeout in `internal/awsconfig`.
+  - Apply it to the DynamoDB, S3 and Parameter Store clients.
+  - Let the SDK retry timed-out attempts within the three-attempt limit.
+  - Keep Parameter Store's one-second read deadline from module 1; the shorter limit takes effect first.
+
+  **Check:** from `golang/`, `go build ./...` and `go test -tags unit ./...` pass. *New:* HTTP timeouts.
+
+- [ ] **3. A deadline for the whole request.**
+
+  - Read the deadline from the context Lambda gives the handler.
+  - Set a request deadline one second earlier.
+  - Pass that context through the request's calls so they stop when its deadline expires.
+  - Leave contexts without a deadline unchanged, including the usual unit test contexts.
+
+  This leaves time to return an API response before Lambda's timeout. Step 4 maps timeout errors to 503.
+
+  **Check:** unit tests confirm that an expired deadline stops work promptly and that contexts without a deadline stay unchanged. *New:* request deadlines.
+
+- [ ] **4. Return 503 for timeouts.**
+
+  - Rename `isThrottled` from lesson 5 to `isTemporary`.
+  - Recognize both throttling and timeout errors.
+  - Map both to `ErrUnavailable`, which returns 503 with the existing "try again later" message.
+  - Keep other unexpected errors as 500 responses.
+
+  **Check:** unit tests map throttling and timeout errors to `ErrUnavailable`, but leave another AWS error unmapped. A handler with an expired deadline returns 503 without waiting. *Seen in lesson 5.*
 
 ##### Part B — Deploy, check, and write it down
 
-- [ ] **5. See a timeout answer 503 for real.** Like the interlude's red check: set the per-attempt limit to 1 millisecond on purpose, deploy, and call `GET /products/prod_001` - it must answer **503 `service_unavailable` with a `request_id`**, not API Gateway's 502 or 504. Then put it back and deploy again.
-  *Check:* 503 from 06 with the limit broken; 200 again once it's back; the end-to-end tests are green. *New.*
+- [ ] **5. Check a real timeout response.**
 
-- [ ] **6. The decisions, written down.** The course: "resilience trade-offs should be explicit, not buried in code". A short table in the README, one row per service 06 calls - DynamoDB, the cache, Parameter Store, S3 (presigning makes no network call), and the S3 trigger (async: Lambda retries twice; a DLQ waits in "After the course") - with the protection each has and why, and where it was built (the cache's in lesson 6, the settings' in module 1). Then `docs/notes/07-2-resilience.md`, and destroy.
-  *Check:* every service 06 calls has a row. 
+  - Temporarily set the per-attempt timeout to one millisecond.
+  - Deploy with the **apply** workflow, as with the interlude's deliberate failure check.
+  - Call `GET /products/<fresh-id>` using an ID that has not been queried before, so a cache hit cannot bypass DynamoDB.
+  - Check for 503 with code `service_unavailable` and a `request_id` in the response body.
+  - Restore the two-second timeout and deploy again.
+  - Call `GET /products/prod_001` to confirm normal reads work again.
+
+  The fresh ID does not need to exist: DynamoDB must perform the lookup before it can return "not found". The timeout should produce 06's structured error response rather than API Gateway's 502 or 504.
+
+  **Check:** the deliberately short timeout returns 503. After restoring it, `GET /products/prod_001` returns 200 and end-to-end tests are green. *New:* checking a deployed timeout.
+
+- [ ] **6. Write down the decisions and clean up.**
+
+  - Add a short resilience table to the README, following the course's advice to make trade-offs explicit.
+  - Include rows for DynamoDB, the cache, Parameter Store, S3 presigning and the S3 trigger.
+  - Record each one's protection, the reason for it and the lesson or step that added it.
+  - Note that presigning does not call S3, while the S3 trigger runs asynchronously with two Lambda retries and a DLQ deferred under "After the course".
+  - Write `docs/notes/07-2-resilience.md` in first person, explaining how the decisions apply to 06 in Go.
+  - Run the **destroy** workflow.
+
+  *Recap:* cache protections come from lesson 6; settings protections come from module 1.
+
+  **Check:** every listed service or flow has a row with its protections and reasons.
 
 **Not built, and why** (decided 2026-10-03):
-- **A circuit breaker.** The lesson keeps it for an important service you don't control, like a payment provider; for DynamoDB it calls one "overkill". 06 has no such service, and the cache is optional with its own fallback and short timeout. Lesson 5 decided the same. *When to add one:* the day 06 calls a third-party API it depends on, or the logs show a failing cache slowing down many requests.
-- **Our own retry loop** (the course's `retry_with_exponential_backoff`, Dave's decorator). The SDK's standard mode already does backoff with jitter, and a loop of our own around it would multiply the attempts: 3 of ours × 3 of the SDK's = 9 calls.
-- **Choosing a jitter style** (full, decorrelated, equal). The SDK picks one; there's nothing to choose without our own loop.
-- **A bulkhead with reserved concurrency.** Each route already runs in its own Lambda, the simplest bulkhead the course names. Reserving concurrency needs spare concurrency in the account, and nothing has shown one route starving another.
-- **The course's checkout degradation** (payment, shipping, inventory, email). 06 has no orders. Its one optional dependency, the cache, already degrades to DynamoDB.
-- **Honouring `Retry-After`.** That header comes from third-party HTTP APIs; 06 only calls AWS, through the SDK.
+
+- **A circuit breaker:** the course reserves it for an important service outside our control, such as a payment provider, and considers it unnecessary for DynamoDB here. Keep lesson 5's decision to leave it out. The cache has a short timeout and fallback from lesson 6. Revisit if 06 depends on a third-party API or logs show a failing cache slowing many requests.
+- **A separate retry loop:** the SDK's standard mode already provides backoff and jitter. Wrapping it with the course's `retry_with_exponential_backoff` or decorator could multiply three application attempts by three SDK attempts into nine calls.
+- **Choosing a jitter style (full, decorrelated or equal):** leave this to the SDK.
+- **Reserved concurrency as a bulkhead:** handlers already use separate Lambdas. Reserving concurrency needs spare account capacity and evidence that one handler is using capacity others need.
+- **The course's checkout degradation (payment, shipping, inventory and email):** 06 has no orders. Its optional cache already falls back to DynamoDB.
+- **Handling `Retry-After`:** leave AWS retry behavior to the SDK. Revisit this header when adding a third-party HTTP API.
 
 ### Lesson 8 — Adding asynchronous processing
 
-The course's *Adding Asynchronous Processing*, two modules: queues and topics (SQS and SNS), then event-driven architecture. The course's Python code is in `aws-skill-builder/training/aws_developer/08-adding_asynchronous_processing/`. Builds on lesson 6's photo trigger, so it comes after lessons 6 and 7.
+Build on lesson 6's photo trigger and lesson 7's error handling:
 
-**Who writes it:** Claude, one step at a time, and I review, as in lessons 6 and 7.
+- **Module 1 — Queues and topics:** learn SQS and SNS, then add a queue for photo processing.
+- **Module 2 — Event-driven architecture:** publish product changes and add an SNS email notification.
+
+Course reference: [Adding Asynchronous Processing](../../aws-skill-builder/training/aws_developer/08-adding_asynchronous_processing/).
 
 #### Module 1 — Queues and topics
 
-**Scope agreed, 2026-10-04; the steps below are proposed, not agreed yet.** Built as a real Go project would do it.
+**Scope agreed 2026-10-04; the steps below are proposed, not agreed yet.**
 
-The lesson in one line: **a queue (SQS) is one job for one worker, kept until it's done; a topic (SNS) is one message for many listeners at once.** Its advice: stay synchronous when the caller needs the answer now; go async for background work or when several things must react; when unsure, start synchronous.
+The two messaging services have different jobs:
 
-**What 06 builds: a queue for the photo trigger.** In lesson 6, S3 calls the `process_image` Lambda directly. If it fails, Lambda retries twice and then **the event is gone**. With a queue in between (S3 → SQS → Lambda), a failed photo goes back on the queue and is tried again, and after 5 failures it moves to a **dead-letter queue (DLQ)**, kept to be looked at instead of lost. This closes the "DLQ for the S3 trigger" item in "After the course".
+- **SQS queue:** hold work until a worker processes it successfully.
+- **SNS topic:** send a copy of a message to multiple subscribers.
 
-**Why no SNS topic here (decided 2026-10-04).** 06 has nothing that needs a "product changed" message yet, and sending one from the API handler has a weak spot: the product saves, the send fails, and the message is lost. The production way publishes from DynamoDB's own record of changes, which belongs to event-driven architecture - module 2. **If module 2 doesn't use SNS, SNS gets built there**, so nothing from this lesson is lost.
+Follow the course's advice: stay synchronous when the caller needs an immediate answer. Use asynchronous processing for background work or several independent reactions. When unsure, start synchronous.
+
+**Build a queue for the photo trigger:** change the flow to `S3 → SQS → process_image`.
+
+- Store upload notifications in the queue; the photos stay in S3.
+- Retry failed messages after their visibility timeout.
+- Move messages that still fail after five receives to a **dead-letter queue (DLQ)** for inspection.
+
+The direct trigger from lesson 6 has no DLQ: after Lambda's two retries of a function error, the failed event is discarded. This module addresses the "DLQ for the S3 trigger" item under "After the course".
+
+**Keep SNS for module 2** (decision agreed 2026-10-04). Publishing from the API handler risks saving the product but losing the notification if the send fails. Module 2 proposes publishing from DynamoDB's change records, with an SNS email notification.
 
 ##### Part A — Terraform
 
-- [ ] **1. The queue and its dead-letter queue.** `aws-hands-on-06-dev-image-uploads` and `aws-hands-on-06-dev-image-uploads-dlq`, with Dave's numbers: a **visibility timeout** of 60 seconds (while one worker has a message, SQS hides it from the others; AWS says at least 6 × the Lambda's 10-second timeout), and a **redrive policy** that moves a message to the DLQ after 5 receives (AWS says at least 5, so two unlucky blips can't dead-letter a good message). The DLQ keeps messages for 14 days, the longest SQS allows. The DLQ is created first: a queue can only point at one that exists.
-  *Check:* `terraform plan` shows the two queues and the redrive policy. *New:* SQS.
+- [ ] **1. The queue and dead-letter queue.**
 
-- [ ] **2. S3 sends to the queue instead of the Lambda.** The bucket notification from lesson 6 points at the queue. A **queue policy** lets this bucket, and only this bucket, send to it - the queue's version of the invoke permission S3 had on the Lambda, which goes away. *Recap:* a resource policy says who may use a resource; lesson 6's `aws_lambda_permission` was one.
-  *Check:* `terraform plan` shows the notification changing, the queue policy added, and the Lambda permission removed. *New.*
+  - Create `aws-hands-on-06-dev-image-uploads-dlq` first.
+  - Set its message retention to 14 days, the SQS maximum.
+  - Create the main queue, `aws-hands-on-06-dev-image-uploads`.
+  - Set its **visibility timeout** to 60 seconds, following the course demo.
+  - Add a **redrive policy** pointing to the DLQ, with `maxReceiveCount = 5`.
+
+  The visibility timeout hides a received message while it is being processed. If processing fails, the message becomes available again after that timeout.
+
+  Sixty seconds is six times Lambda's ten-second timeout. AWS recommends this minimum and at least five receives before moving a message to the DLQ, allowing several retry attempts. See [AWS's SQS configuration guidance](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html).
+
+  **Check:** `terraform plan` shows the two queues and the redrive policy. *New:* SQS.
+
+- [ ] **2. Send S3 notifications to the queue.**
+
+  - Change lesson 6's bucket notification to target the main queue, keeping the `products/` prefix and `.jpg` suffix.
+  - Add a **queue policy** allowing S3 to call `sqs:SendMessage`, restricted to this bucket's ARN.
+  - Have Terraform create the queue policy before updating the bucket notification.
+  - Remove the old permission for S3 to invoke `process_image` directly.
+
+  *Recap from lesson 6:* a resource policy says who may use a resource. The queue policy allows S3 to send messages, as `aws_lambda_permission` previously allowed S3 to invoke the Lambda.
+
+  **Check:** `terraform plan` shows the notification changing, the queue policy added and the old Lambda permission removed. *New:* queue policies.
 
 ##### Part B — The Lambda reads the queue
 
-- [ ] **3. `process_image` takes a batch from the queue.** The handler now gets an SQS event: up to 10 messages, each with an S3 event inside its body (two layers to unwrap). Each photo is saved with lesson 6's `SetImage`. Two things to get right:
-  - **Partial batch response:** a failed message is reported by its id and the loop carries on, so only that one is retried - not the 9 good ones with it.
-  - **S3's test message:** when the notification is first set up, S3 sends one `s3:TestEvent` message to the queue. It's skipped, not treated as an error.
+- [ ] **3. Process a batch of queue messages.**
 
-  Saving the same photo twice is harmless (same key, same values), which matters because a standard queue can deliver a message more than once.
-  *Check:* unit tests: a good batch reports no failures; one bad message in a batch is the only one reported; the test message is skipped. *New:* SQS events, partial batch responses.
+  - Change `process_image` to receive an SQS event with up to ten messages.
+  - Decode each message's body as an S3 event, then process its records using lesson 6's `SetImage`.
+  - Skip S3's `s3:TestEvent` notification as a successful message.
+  - Keep processing other messages when one fails.
+  - Return a **partial batch response** listing only the failed SQS message IDs, so only those messages are retried.
 
-- [ ] **4. Connect the queue to the Lambda.** An **event source mapping**: Lambda polls the queue itself and calls the function with batches of up to 10 - no polling code of our own. It needs `ReportBatchItemFailures` switched on; without it, Lambda treats a reported failure as success and deletes the whole batch, as Dave shows. The role gets `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:GetQueueAttributes` on this queue only.
-  *Check:* `terraform plan` shows the mapping with `ReportBatchItemFailures`. *New.*
+  A standard queue can deliver a message more than once. Reprocessing the same photo event writes the same key and metadata again, so duplicate delivery is safe.
+
+  **Check:** unit tests cover a successful batch, a batch reporting only its one failed message, and an S3 test message skipped without error. *New:* SQS events and partial batch responses.
+
+- [ ] **4. Connect the queue to Lambda.**
+
+  - Add an **event source mapping** from the queue to `process_image`.
+  - Set the batch size to ten.
+  - Enable `ReportBatchItemFailures` so Lambda uses the failed-message IDs returned in step 3.
+  - Grant the Lambda role `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:GetQueueAttributes` on this queue only.
+
+  Lambda manages polling and calls the handler with each batch. Without `ReportBatchItemFailures`, a normally returned failure list is ignored and Lambda can delete the whole batch as successful, as shown in the course demo.
+
+  **Check:** `terraform plan` shows the mapping with `ReportBatchItemFailures` and the permissions scoped to this queue. *New:* SQS event source mappings.
 
 ##### Part C — Deploy and check
 
-- [ ] **5. A good photo, and a poison one.** Apply, then upload a photo for a real product: `image_key` appears on it as before. Then upload `products/not-a-product/main.jpg` - a photo for a product that doesn't exist, which fails every time (a *poison message*). Watch it fail 5 times, a minute apart (the visibility timeout), then land in the DLQ, where `aws sqs receive-message` on the DLQ shows it.
-  *Check:* the real photo is saved; the poison one is in the DLQ after about 5 minutes, and the main queue is empty. *New.*
+- [ ] **5. Check a good photo and a failing message.**
 
-  *From course 12, to look at when this lesson is agreed:* make the poison photo an end-to-end test, not only a check by hand. Melissa: "a test that uploads a corrupt image and asserts the failure event arrives in the dead letter queue is worth 10 happy path tests". It waits about 5 minutes for the DLQ, so either the test waits that long or dev uses a shorter visibility timeout.
+  - Run the **apply** workflow.
+  - Upload a photo for an existing product and check that `image_key` appears on it.
+  - Upload `products/not-a-product/main.jpg`, for a product that does not exist.
+  - Watch that notification fail repeatedly and move to the DLQ after five receives, allowing about five minutes with the 60-second visibility timeout.
+  - Inspect the DLQ message with `aws sqs receive-message --queue-url <dlq-url>`.
 
-- [ ] **6. Notes and clean-up.** The end-to-end photo test from lesson 6 still passes through the queue. Lesson 8 module 1 in the README, `docs/notes/08-1-async.md`, the DLQ row removed from "After the course", then destroy.
+  A message that repeatedly fails is a **poison message**. Here, the missing product makes the photo update fail each time.
+
+  **Check:** the valid photo's metadata is saved, the failing notification reaches the DLQ after about five minutes, and the main queue is empty. *New:* checking retries and DLQ delivery.
+
+  *Proposed follow-up from course 12, to agree before implementation:* automate this case as an end-to-end test that checks the message actually reaches the DLQ. Allow roughly five minutes for the test, or agree on a shorter visibility timeout for dev.
+
+- [ ] **6. Notes and clean-up.**
+
+  - Run lesson 6's `TestProductPhotoFlow` to check the full photo flow through the queue.
+  - Add lesson 8, module 1 to the README: what I built and what tripped me up.
+  - Write `docs/notes/08-1-async.md` in first person, explaining how each point applies to 06 in Go.
+  - Remove the completed "DLQ for the S3 trigger" row from "After the course" once its check passes.
+  - Run the **destroy** workflow.
+
+  **Check:** the existing photo end-to-end test passes through the queue before cleanup.
 
 Not built, and why (decided 2026-10-04):
-- **An SNS topic**, explained above: waits for module 2, and is built there if module 2 doesn't use SNS.
-- **A FIFO queue:** the order photos are saved in doesn't matter, and saving one twice is harmless, so a standard queue is right.
-- **The course's queue-depth scaling script:** Lambda's event source mapping scales the consumers itself.
-- **The order workflow with rollback, and the email and SMS messages:** 06 has no orders or customers.
-- **Message attributes and long-polling settings:** nothing reads the attributes, and the event source mapping long-polls on its own.
+
+- **An SNS topic in this module:** planned for module 2's product-change email notification.
+- **A FIFO queue:** use a standard queue and make processing safe for duplicate messages; this module does not add strict ordering.
+- **The course's queue-depth scaling script:** Lambda's event source mapping manages consumer scaling.
+- **The order workflow, rollback and customer email/SMS messages:** 06 has no orders or customers.
+- **Custom message attributes and long-polling settings:** no custom attributes are needed, and the event source mapping handles long polling.
 
 #### Module 2 — Event-driven architecture
 
-**Scope agreed, 2026-10-04; the steps below are proposed, not agreed yet.** Built as a real Go project would do it.
+**Scope agreed 2026-10-04; the steps below are proposed, not agreed yet.**
 
-The lesson in one line: **a service announces "something happened" once, and EventBridge's rules send it only to the places that want it.** Unlike SNS, which gives every subscriber a copy, EventBridge picks targets by the event's content. Each target gets retries and a dead-letter queue. The trade-off is *eventual consistency*: the caller is answered before every reaction has happened.
+An **event** announces that something happened. Use EventBridge rules to match its contents and send it to the relevant targets.
 
-**What 06 builds: a "Product Changed" event, and an email to me when it happens.** This is where SNS gets built, as promised in module 1: the course uses SNS as a target of a rule.
+- Configure retries and dead-letter queues for delivery failures.
+- Expect **eventual consistency**: the API can answer before reactions such as email delivery have finished.
+
+**Build a "Product Changed" event and an email notification.** An EventBridge rule sends matching events to SNS, which emails me. This is the SNS work planned in module 1, following the course's rule-to-topic example.
 
 ```
 Products table ──► DynamoDB Stream ──► EventBridge Pipe ──► event bus ──► rule ──► SNS topic ──► my email
   (the save)       (list of changes)     (connector, no code)  (router)
 ```
 
-**Why the event comes from the save, not from the API (decided 2026-10-04).** The course's handlers call EventBridge themselves after saving. If the save works and that call fails, the event is lost and nobody knows. Instead, **DynamoDB Streams** records every change to the table as part of the save itself, and an **EventBridge Pipe** (an AWS-managed connector, set up in Terraform, no code) reads those changes and puts them on the bus, retrying until it works. So every `POST`, `PUT` and new photo becomes an event, the API code doesn't change, and no event can go missing between the save and the send. Streams and Pipes are not in the course; they're how production closes that gap.
+**Publish from database changes** (decision agreed 2026-10-04):
+
+- Record product creates, edits and photo metadata changes with **DynamoDB Streams**.
+- Forward those records to the bus with an **EventBridge Pipe**, an AWS-managed connector configured in Terraform.
+- Configure retries and a DLQ for failed delivery.
+
+The course publishes from its API handlers after saving. A save can succeed while that separate publish fails. Reading the database's change records avoids relying on the handler to perform both operations. Streams and Pipes extend the course's samples without adding Go code to publish events.
 
 ##### Part A — Terraform: from the save to the bus
 
-- [ ] **1. A stream on the Products table.** `stream_enabled = true` with `NEW_AND_OLD_IMAGES`, so each change record holds the product before and after. Each record says INSERT (`POST`) or MODIFY (`PUT`, or a new photo). The seed script's writes are changes too, so they become events after every apply.
-  *Check:* `terraform plan` changes the table in place, nothing replaced. *New:* DynamoDB Streams.
+- [ ] **1. A stream on the Products table.**
 
-- [ ] **2. The event bus, and a log of everything on it.** A custom bus, `aws-hands-on-06-dev-catalog` - the course's "one bus per business area", and 06 has one area. Plus a catch-all rule that copies every event on the bus into a CloudWatch log group, so I can always see what was announced (as Dave says, the logs are the evidence).
-  *Check:* `terraform plan` shows the bus, the rule and the log group. *New:* EventBridge.
+  - Set `stream_enabled = true` on the Products table.
+  - Set `stream_view_type = "NEW_AND_OLD_IMAGES"` to include product values before and after updates.
+  - Expect `INSERT` records for new products and `MODIFY` records for edits and photo updates.
 
-- [ ] **3. The pipe.** Source: the table's stream. Target: the bus, with source `catalog.products` and detail-type `Product Changed`. Its own role can read the stream and put events on this bus only. A failed hand-over is retried, then goes to a dead-letter queue. *Recap:* a DLQ keeps what couldn't be delivered, instead of losing it (lesson 8, module 1).
-  *Check:* `terraform plan`; after an apply, a `PUT` shows up as an event in the catch-all log. *New:* EventBridge Pipes.
+  Seed writes also produce change records, so seeding after an apply can generate events.
+
+  **Check:** `terraform plan` updates the existing table in place without replacing it. *New:* DynamoDB Streams.
+
+- [ ] **2. The event bus and its log.**
+
+  - Create the custom bus `aws-hands-on-06-dev-catalog`.
+  - Add a catch-all rule for events on this bus.
+  - Send those events to a CloudWatch log group.
+  - Allow EventBridge to write to that log group.
+
+  Follow the course's one-bus-per-business-area approach: 06 has one catalog area. The log provides evidence of the events published to it.
+
+  **Check:** `terraform plan` shows the bus, rule, log group and log-write permission. *New:* EventBridge.
+
+- [ ] **3. The Pipe.**
+
+  - Create an EventBridge Pipe from the table's stream to the custom bus.
+  - Set each emitted event's `source` to `catalog.products` and `detail-type` to `Product Changed`.
+  - Give the Pipe its own role, scoped to reading this stream and calling `events:PutEvents` on this bus.
+  - Configure retries and a dead-letter queue for failed deliveries.
+  - Allow the Pipe's role to call `sqs:SendMessage` on that DLQ only.
+
+  *Recap from module 1:* a DLQ records failed deliveries for inspection after retries are exhausted.
+
+  **Check:** review `terraform plan`, then run the **apply** workflow. A `PUT` produces a `Product Changed` event in the catch-all log. *New:* EventBridge Pipes.
 
 ##### Part B — The listener: an email
 
-- [ ] **4. The SNS topic and my email subscription.** `aws-hands-on-06-dev-product-changes`, with a topic policy that lets EventBridge (and only it) publish to it. *Recap:* a resource policy, like lesson 8's queue policy. The email address is a Terraform variable, never in the repo: locally an environment variable, and in CI a GitHub Actions variable. AWS emails a "confirm subscription" link first; nothing arrives until I click it.
-  *Check:* `terraform plan` shows the topic, the policy and the subscription. *New:* SNS.
+- [ ] **4. The SNS topic and email subscription.**
 
-- [ ] **5. The rule.** Matches `catalog.products` events whose change is INSERT or MODIFY, and sends them to the topic. An **input transformer** turns the raw change record into a readable line: "Product *Wireless Headphones* (prod_001) was changed." A **retry policy** and a **dead-letter queue** on the target, as the course does.
-  *Check:* `terraform plan` shows the rule, its target with the retry policy and DLQ, and the DLQ's queue policy for EventBridge. *New:* rules, event patterns, input transformers.
+  - Create `aws-hands-on-06-dev-product-changes`.
+  - Add a topic policy allowing EventBridge to call `sns:Publish` on this topic.
+  - Add an email subscription using a Terraform variable for the address.
+  - Supply the address through an environment variable locally and a GitHub Actions variable in CI; keep it out of the repo.
+
+  AWS sends a subscription-confirmation email after deployment. Click its link before expecting event notifications.
+
+  *Recap from module 1:* the topic policy is a resource policy, like the queue policy allowing S3 to send messages.
+
+  **Check:** `terraform plan` shows the topic, policy and email subscription. *New:* SNS.
+
+- [ ] **5. The rule and readable message.**
+
+  - Add a rule matching source `catalog.products`, detail-type `Product Changed`, and `INSERT` or `MODIFY` changes.
+  - Set the SNS topic as its target.
+  - Add an **input transformer** that reads the product's title and ID from the change record.
+  - Format a message such as "Product Wireless Headphones (prod_001) was changed."
+  - Configure a retry policy and dead-letter queue on the target, following the course.
+  - Give EventBridge permission to send to the DLQ through a queue policy restricted to this rule.
+
+  This DLQ covers failed delivery from EventBridge to SNS.
+
+  **Check:** `terraform plan` shows the rule, target, input transformer, retry policy, DLQ and its queue policy. *New:* event patterns and input transformers.
 
 ##### Part C — Deploy and check
 
-- [ ] **6. Change a product, get an email.** Apply, confirm the subscription, then `POST` a product and `PUT` it: two emails, and both events in the catch-all log. A new photo gives a "changed" email too.
-  *Check:* the emails arrive within seconds; the log shows each event with its detail. *New.*
+- [ ] **6. Change a product and check the email.**
 
-  *From course 12, to look at when this lesson is agreed:* a test of step 5's event pattern, since the course names "incorrect EventBridge event patterns" as a bug only integration tests catch. EventBridge's `TestEventPattern` call checks a sample event against a pattern without deploying anything: a `PUT`'s event should match, and an event of another type shouldn't.
+  - Run the **apply** workflow.
+  - Confirm the SNS email subscription using AWS's email link.
+  - Create a product with `POST`, then update it with `PUT`.
+  - Check for an email and a catch-all log event for each change.
+  - Upload a photo and check for another product-change notification.
+  - Match the emails and log events using the new product's ID, since seed writes also generate events.
 
-- [ ] **7. Notes and clean-up.** Lesson 8 module 2 in the README, `docs/notes/08-1-async.md` (both modules), then destroy.
+  **Check:** product creation, updates and photo changes produce email notifications, with corresponding events and details in the catch-all log. *New:* checking event-driven notifications.
+
+  *Proposed follow-up from course 12, to agree before implementation:* test step 5's pattern with EventBridge's `TestEventPattern` API, using sample events without deploying resources. A product-update event should match; an event with another source or detail-type should not. This checks the pattern itself, which handler unit tests do not exercise.
+
+- [ ] **7. Notes and clean-up.**
+
+  - Add lesson 8, module 2 to the README: what I built and what tripped me up.
+  - Extend `docs/notes/08-1-async.md` to cover both modules, in first person with examples from 06 in Go.
+  - Run the **destroy** workflow.
 
 Not built, and why (decided 2026-10-04):
-- **The API publishing events itself** (the course's `put_events`): it can lose an event, explained above.
-- **Three buses** (orders, inventory, customers): 06 has one business area, the catalog.
-- **The course's order, inventory and customer events and patterns** (customer tiers, order amounts, states): 06 has no orders or customers.
-- **A change history in the `AnalyticsEvents` table** (the course's `analytics_processor`, a light version of event sourcing): agreed to wait; it's in "After the course".
-- **Lambda event handlers:** the email needs none - the rule sends straight to SNS.
-- **The course's CloudWatch dashboard:** dashboards are phase 6.
+
+- **Publishing from the API with the course's `put_events`:** use database change records to avoid the gap between saving and publishing, as explained in Part A.
+- **Three buses for orders, inventory and customers:** use one bus for 06's catalog area.
+- **The course's order, inventory and customer patterns (tiers, amounts and states):** 06 has no orders or customers.
+- **Change history in `AnalyticsEvents`:** the course's `analytics_processor` is a simple event-sourcing example. This listener is deferred under "After the course".
+- **Lambda event handlers for email:** the rule sends directly to SNS.
+- **The course's CloudWatch dashboard:** dashboards come in phase 6.
 
 ### Lesson 9 — Real-time data streaming
 
-The course's *Real-time Data Streaming*, two modules: streaming concepts and Amazon Data Firehose, then transforming and delivering with Firehose. The course's Python code is in `aws-skill-builder/training/aws_developer/09-real_time_data_streaming/`. Comes after lesson 8.
+Build a product-view log after lesson 8:
 
-**Who writes it:** Claude, one step at a time, and I review, as in lessons 6 to 8.
+- **Module 1 — Streaming concepts and Amazon Data Firehose:** send product views to S3 through Firehose.
+- **Module 2 — Transforming and delivering:** filter test traffic, reject broken records and add product information.
 
-**Scope and steps proposed, 2026-10-04; not agreed yet.** Built as a real Go project would do it.
+Course reference: [Real-time Data Streaming](../../aws-skill-builder/training/aws_developer/09-real_time_data_streaming/).
 
-The lesson in one line: **the app hands each event to a Firehose delivery stream and moves on; Firehose collects them for a while (a *buffer*), optionally reshapes them with a Lambda, and writes them to S3 as one file per batch.** No consumer code, nothing to size. Its advice (Joe's): just collecting and delivering → Firehose; several consumers, replay or custom per-event logic → Kinesis Data Streams. And it's *near* real time: the buffer is the delay, traded against cost.
+**Scope and steps proposed 2026-10-04; not agreed yet.**
 
-**What 06 builds: a product-view log.** Every successful `GET /products/{id}` sends a `product_view` event to a delivery stream, which writes them into an S3 bucket as gzipped JSON lines, in folders by hour - the course's customer activity, for the one activity 06 has. Module 2 adds a Lambda in the stream that drops test traffic, rejects broken records, and adds the product's name and category.
+Use Firehose to collect and deliver events:
 
-**Cost:** Firehose has no hourly charge - it bills per GB taken in (each record counted as at least 5 KB), so a few hundred test views cost nothing worth counting. Unlike lesson 6's cache, nothing here bills while idle.
+- Send each event to a delivery stream.
+- Let Firehose collect events in a **buffer** and write batches to S3.
+- Add an optional transformation Lambda in module 2.
 
-Where I go a different way from the course, on purpose:
-- **A failed send never fails the request.** The view log is analytics; the customer asked for a product. A send that fails logs a WARN and the product is still answered, with a short time limit so a slow Firehose can't slow the API down - the same rule as the cache in lesson 6.
-- **No user or session id on the event.** The course's events carry `user_id` and `session_id`; 06 has no users until Cognito (phase 4). The event carries the `request_id` instead, so a view can be matched to its log lines.
-- **Test traffic is marked by a header, not a `test_` user.** The course drops users whose id starts with `test_`. The end-to-end tests send `X-Traffic-Source: e2e`, the handler copies it onto the event, and module 2's Lambda drops those views.
+Follow the course's guidance: use Firehose for collection and delivery; consider Kinesis Data Streams for multiple consumers, replay or custom processing of individual events. Firehose manages delivery without a consumer application to run. Buffering makes this **near real time**, trading delivery delay against cost.
+
+**Build a product-view log:** after a successful `GET /products/{id}`, send a `product_view` event. Store views as GZIP-compressed JSON lines in S3, grouped by hour. Module 2 adds a Lambda that drops test views, rejects broken records and adds the product's title and category.
+
+**Cost:** Direct PUT ingestion is billed by data volume, rounded to 5 KB increments per record; see [Firehose pricing](https://aws.amazon.com/firehose/pricing/). The required VPC interface endpoint has hourly charges per availability zone and data-processing charges; see [PrivateLink pricing](https://aws.amazon.com/privatelink/pricing/). Destroy at the end of each session.
+
+Choices for 06:
+
+- **Keep product reads successful when analytics fails.** Log a WARN and return the product if sending a view fails. Limit the send to 500 ms to bound the extra response time, following lesson 6's optional-cache approach.
+- **Use `request_id` for correlation.** The course uses `user_id` and `session_id`; 06 has no users until Cognito in phase 4.
+- **Mark test traffic with a header.** End-to-end tests send `X-Traffic-Source: e2e`. Copy that marker onto the event so module 2 can filter it, covering the course's `test_`-user example.
 
 #### Module 1 — Streaming concepts and Amazon Data Firehose
 
 ##### Part A — Terraform, and a test record from the terminal
 
-- [ ] **1. The activity bucket.** A new bucket `aws-hands-on-06-dev-activity-<account-id>` (separate from lesson 6's photos: different data, different rules), all four public-access blocks on, and `force_destroy = true` so the destroy button can delete a bucket full of delivered files.
-  *Check:* `terraform plan` shows only the new bucket resources. *Seen in lesson 6.*
+- [ ] **1. The activity bucket.**
 
-- [ ] **2. The delivery stream.** A new `terraform/firehose.tf`: `aws-hands-on-06-dev-product-views`, records sent in directly by the app (the course's *Direct PUT*), delivered to the activity bucket under `product-views/`. Firehose adds `YYYY/MM/DD/HH/` after the prefix by itself - folders by hour, for free. The course's online-store numbers: **1 MB or 60 seconds**, whichever comes first, so a view lands within about a minute. GZIP on. Error logging to a CloudWatch log group (Dave: without it, a failed delivery shows nothing). The buffer encrypted with an AWS-owned key (Dave's "data held inside a service is easy to forget"). Its own role: write objects to this bucket and write to its log group, nothing else. In Terraform, the S3 destination is `extended_s3` - the plain `s3` one was removed from the AWS provider; it's also the one that allows module 2's Lambda.
-  *Check:* `terraform plan` shows the stream, its role and the log group; after an apply, `aws firehose describe-delivery-stream` says `ACTIVE`. *New:* Firehose.
+  - Create `aws-hands-on-06-dev-activity-<account-id>`.
+  - Keep activity data separate from lesson 6's photo bucket, so each can have its own rules.
+  - Enable all four public-access blocks.
+  - Set `force_destroy = true` so destroy can remove delivered files and the bucket.
 
-- [ ] **3. Send a record by hand.** Dave's demo: three `aws firehose put-record` calls from the terminal, with a newline at the end of each record's JSON. The trap he shows: AWS CLI v2 expects the record's data base64-encoded and refuses plain JSON - `--cli-binary-format raw-in-base64-out` makes the CLI encode it for me.
-  *Check:* a minute or so later, `aws s3 ls --recursive` shows a file under `product-views/<year>/<month>/<day>/<hour>/`; `aws s3 cp <file> - | gunzip` prints the three records, one per line. *New.*
+  **Check:** `terraform plan` shows only the new bucket resources. *Seen in lesson 6.*
+
+- [ ] **2. The delivery stream.**
+
+  - Add `terraform/firehose.tf` with the stream `aws-hands-on-06-dev-product-views`.
+  - Use **Direct PUT**, accepting records directly from the app, as in the course.
+  - Set an `extended_s3` destination using the activity bucket and prefix `product-views/`. This destination also supports module 2's Lambda.
+  - Set the buffer hints to **1 MB or 60 seconds**, whichever comes first, following the course's store example.
+  - Enable GZIP compression.
+  - Enable delivery-error logging to a CloudWatch log group.
+  - Encrypt buffered data with an AWS-owned key.
+  - Give Firehose its own role with delivery permissions scoped to this bucket and log-write permissions for its log group.
+
+  Firehose adds `YYYY/MM/DD/HH/` after the prefix. The buffer settings aim for delivery after about a minute at low volume; they are hints rather than a strict delivery deadline.
+
+  **Check:** `terraform plan` shows the stream, role and log group. After applying, `aws firehose describe-delivery-stream --delivery-stream-name aws-hands-on-06-dev-product-views` reports `ACTIVE`. *New:* Firehose.
+
+- [ ] **3. Send records from the terminal.**
+
+  - Run `aws firehose put-record` three times, following the course demo.
+  - End each record's JSON with a newline, so delivered records appear on separate lines.
+  - Add `--cli-binary-format raw-in-base64-out` when passing raw data; AWS CLI v2 otherwise expects base64-encoded record data.
+  - After the buffer is delivered, find the file with `aws s3 ls --recursive`.
+  - Read it with `aws s3 cp <file> - | gunzip`.
+
+  **Check:** after about a minute, the file under `product-views/<year>/<month>/<day>/<hour>/` contains the three records, one per line. *New:* Firehose CLI record encoding.
 
 ##### Part B — The API sends views
 
-- [ ] **4. An `internal/activity` package.** A `View` (time, `event_type` = `product_view`, `product_id`, `request_id`, and `test` for marked traffic), a small `Sender` interface with one `Send(ctx, View)` method, and the Firehose version: `PutRecord` with the JSON and a newline at the end. In Go, the SDK base64-encodes the data itself - step 3's CLI trap doesn't exist here. `go get` the Firehose package and record it in `docs/go-setup.md`.
-  *Check:* `go build ./...` runs clean. *New:* the Firehose SDK.
+- [ ] **4. The `internal/activity` package.**
 
-- [ ] **5. `GET /products/{id}` sends a view.** Only after a 200 - a 404 or a 500 is not a view. It's marked `test` when the request has `X-Traffic-Source: e2e`. A failed send logs a WARN and the product is still answered, and the send gets **500 ms**, so a slow Firehose costs a view, never a slow page. When `ACTIVITY_STREAM` isn't set, nothing is sent, as with the cache in lesson 6. *Recap:* the handler gets its repository through an interface so tests can hand it another one (lesson 4); the sender works the same way.
-  *Check:* unit tests with a plain struct that keeps what it was sent, or returns an error: a 200 sends one view with the right `product_id`; a 404 sends none; a sender that fails still gets a 200; the header gives `test: true`. *New.*
+  - Create `internal/activity`.
+  - Add `View` with the event time, `event_type: product_view`, `product_id`, `request_id` and a `test` marker.
+  - Add a small `Sender` interface with `Send(ctx, View)`.
+  - Implement the Firehose sender using `PutRecord`, with a newline after the JSON.
+  - Add the Firehose SDK package with `go get` and record the command in `docs/go-setup.md`.
 
-- [ ] **6. Deploy, and see views land.** `ACTIVITY_STREAM` on the `get_product` Lambda, and `firehose:PutRecord` on this stream only in its role. The end-to-end tests send `X-Traffic-Source: e2e` on their requests. (Inside the VPC from lesson 6, half 2, `get_product` would also need a VPC endpoint for Firehose, billed by the hour like Parameter Store's.)
-  *Check:* `GET /products/prod_001` three times; about a minute later, a file in the bucket has three lines, and their `request_id`s match the Lambda's log lines. After an end-to-end run, its views are there too, with `test: true` - module 2 removes them. *New.*
+  The Go SDK handles base64 encoding, so pass the JSON bytes directly.
+
+  **Check:** from `golang/`, `go build ./...` runs clean. *New:* the Firehose SDK.
+
+- [ ] **5. Send a view for a successful product read.**
+
+  - Send one view for a successful `GET /products/{id}` returning 200; send none for failed reads.
+  - Set `test: true` when the request has `X-Traffic-Source: e2e`.
+  - Give the send a **500 ms** deadline.
+  - On a send failure, log a WARN and still return the product with 200.
+  - Keep sending disabled when `ACTIVITY_STREAM` is empty, as with an empty cache address in lesson 6.
+  - Document the WARN fields in `docs/logs-insights.md`.
+
+  *Recap from lesson 4:* inject the sender through its interface, as with the repository. Tests use a plain struct that records views or returns an error.
+
+  **Check:** unit tests cover one view with the correct product ID for a 200, no view for a 404, a 200 despite sender failure, and `test: true` for the header. *New:* optional analytics sends.
+
+- [ ] **6. Wire the sender, deploy and inspect views.**
+
+  - Connect the sender in `get_product` and set its `ACTIVITY_STREAM` environment variable.
+  - Grant its execution role `firehose:PutRecord` on this stream only.
+  - Add a Firehose interface endpoint in both private subnets, reusing lesson 7's endpoint security group and private DNS setup.
+  - Make end-to-end requests send `X-Traffic-Source: e2e`.
+  - Run the **apply** workflow, then call `GET /products/prod_001` three times.
+  - Inspect the delivered records and correlate their `request_id`s with Lambda logs, using [logs-insights.md](./logs-insights.md).
+
+  Firehose can batch manual and end-to-end views into the same files. Find the manual requests by their IDs rather than expecting a file with exactly three lines.
+
+  **Check:** after about a minute, the three manual views appear in S3 with matching request IDs. End-to-end views also arrive with `test: true`; module 2 will filter them out. *New:* sending to Firehose through a VPC endpoint.
 
 #### Module 2 — Data transformation and delivery
 
-The lesson in one line: **Firehose hands a Lambda each batch before delivering it; the Lambda returns every record with the same id and a result - `Ok` (deliver it), `Dropped` (left out on purpose), or `ProcessingFailed` (broken, written to an error folder instead).** A record whose id doesn't come back counts as failed. A record the code tags as failed is not retried (it would fail the same way); a Lambda that errors or times out is retried 3 times.
+Add a Lambda that transforms each batch before Firehose delivers it to S3. Return every record with its original `recordId` and one result:
+
+| Result | What Firehose does |
+|---|---|
+| `Ok` | Deliver the transformed record. |
+| `Dropped` | Leave the record out on purpose; count it as successfully processed. |
+| `ProcessingFailed` | Send the failed record to the S3 error prefix. |
+
+Keep record IDs unchanged; missing or mismatched IDs cause transformation failures. See the [Firehose response contract](https://docs.aws.amazon.com/firehose/latest/dev/data-transformation-status-model.html).
+
+Returning `ProcessingFailed` rejects that record without retrying it. If the Lambda invocation fails or times out, Firehose retries it **three times by default**. See [transformation failure handling](https://docs.aws.amazon.com/firehose/latest/dev/data-transformation-failure-handling.html).
 
 ##### Part C — The transform Lambda, on my machine only
 
-- [ ] **7. The contract.** `cmd/transform_views`, a handler that takes `events.KinesisFirehoseEvent` and returns `events.KinesisFirehoseResponse` (aws-lambda-go already has both). Every record comes back with its own `recordId`. A Go difference from the course: `Data` is a `[]byte`, and Go's JSON decoding turns Firehose's base64 into bytes by itself, and back on the way out - the decode-and-encode lines Dave calls "the line people forget" happen without me. A record that isn't JSON comes back `ProcessingFailed` with its original bytes, so one bad record fails alone, as in Dave's `except` branch.
-  *Check:* unit tests: a good record comes back `Ok` with the same id; a record that isn't JSON comes back `ProcessingFailed` with its bytes unchanged; a mixed batch returns every id. *New:* Firehose transformation.
+- [ ] **7. The transform handler.**
 
-- [ ] **8. Drop test traffic, reject incomplete records.** `test: true` → `Dropped`. Missing `event_type`, `product_id` or the time → `ProcessingFailed`. The course's filter, with 06's header in place of its `test_` users.
-  *Check:* unit tests for each result. *New:* `Dropped`.
+  - Add `cmd/transform_views`.
+  - Accept `events.KinesisFirehoseEvent` and return `events.KinesisFirehoseResponse`; `aws-lambda-go` already provides both types.
+  - Return every record with its original `recordId`.
+  - Return valid JSON as `Ok`, keeping a newline after each record for the S3 JSON-lines files.
+  - Return invalid JSON as `ProcessingFailed`, keeping its original bytes so one bad record fails alone.
 
-- [ ] **9. Add the product's name and category.** Looked up through the repository (the in-memory one in tests), **once per product per batch** - a busy product appears many times in one batch. A product that no longer exists: the view is kept `Ok`, without the fields. A lookup that *fails* (DynamoDB unavailable) makes the whole invocation return an error, so Firehose retries it - it's temporary, so a retry can work; tagging those records failed would skip the retry. Why enrich here and not in the handler, which has the product in hand: the course's point - producers stay simple, the stream decides what an event looks like, and later producers (a list view, a cart) get the same fields without each adding them.
-  *Check:* unit tests: the fields are added; two views of one product in a batch make one lookup; a missing product stays `Ok` without them; a failing repository returns an error. *New.*
+  In Go, `Data` is a `[]byte`. JSON decoding handles Firehose's base64 input, and JSON encoding handles the response; the course's manual base64 steps are unnecessary here.
+
+  **Check:** unit tests cover a good record returning `Ok` with the same ID, invalid JSON returning `ProcessingFailed` with unchanged bytes, and a mixed batch returning every ID. *New:* Firehose transformation.
+
+- [ ] **8. Drop test traffic and reject incomplete records.**
+
+  - Return `Dropped` for `test: true`.
+  - For other records, return `ProcessingFailed` if `event_type`, `product_id` or the event time is missing.
+  - Keep complete, non-test records as `Ok`.
+
+  This is the course's test-traffic filter, using 06's header marker instead of its `test_` users.
+
+  **Check:** unit tests cover test traffic, each missing field and a complete record. *New:* `Dropped`.
+
+- [ ] **9. Add product information.**
+
+  - Look up the product through the repository; use the in-memory repository in tests.
+  - Fill `product_name` from the product's title and add its `category`.
+  - Look up each product **once per batch**, reusing the result for repeated views.
+  - If the product no longer exists, keep the view as `Ok` without the extra fields.
+  - If the lookup fails, return an error for the whole invocation so Firehose can retry the batch.
+
+  Add these fields here so producers only send the view. Future producers can share the same transformation. A temporary database failure should trigger a retry; returning `ProcessingFailed` would reject those records instead.
+
+  **Check:** unit tests cover added fields, one lookup for repeated views, a missing product staying `Ok`, and a repository failure returning an invocation error. *New:* enriching a batch from the repository.
 
 ##### Part D — Terraform, deploy, and check
 
-- [ ] **10. Switch transformation on.** The Lambda (60-second timeout - the console warns below a minute, and a timeout is a failed invocation), its role with `dynamodb:GetItem` on the table only. On the stream: processing turned on with this Lambda, and its own smaller buffer - **1 MB or 60 seconds**, the defaults Dave shows (Lambda's 6 MB request and response limit is why it can't go above 3 MB). The stream's role gets permission to invoke this one function. Failed records go under `errors/`, as the course sets it. The app doesn't change at all.
-  *Check:* `terraform plan` shows the Lambda, the stream changed in place, and the stream role's new permission. *New.*
+- [ ] **10. Enable the transform Lambda in Terraform.**
 
-- [ ] **11. See all three results for real.** Apply, then: a `GET` → a delivered line with `product_name` and `category` the event never had. An end-to-end run → none of its views delivered. A broken record sent by hand with the CLI (step 3) → under `errors/`, with the error code and the original data in `rawData`. Then the stream's monitoring tab: delivery success, data freshness about the buffer interval, and the Lambda's successful runs.
-  *Check:* all three land where they should; the metrics show no delivery errors. *New.*
+  - Add the Lambda with a **60-second timeout** and its own execution role.
+  - Give that role `dynamodb:GetItem` on the product table, alongside its normal logging permissions.
+  - Enable Lambda processing on the existing Firehose stream.
+  - Set the transformation buffer hints to **1 MB or 60 seconds**.
+  - Give the stream's role permission to invoke this function.
+  - Configure failed records to go under `errors/` in the activity bucket.
 
-  *From course 12, to look at when this lesson is agreed:* turn the broken record into an end-to-end test that polls `errors/` until it shows up, the course's "test your failure paths, not just the happy paths". It waits about a minute for the buffer.
+  The transformation buffer is separate from the S3 delivery buffer in module 1. Its size hint can be at most 3 MB; Lambda's synchronous request and response limits are 6 MB each. See [Firehose transformation buffering](https://docs.aws.amazon.com/firehose/latest/dev/data-transformation.html).
 
-- [ ] **12. Notes and clean-up.** Lesson 9 in the README (what I built, what tripped me up), `docs/notes/09-1-streaming.md`, then destroy.
+  **Check:** `terraform plan` shows the new Lambda and role, the stream updated in place, and its permission to invoke the function. *New:* Firehose Lambda processing.
+
+- [ ] **11. Deploy and check all three results.**
+
+  - Run the **apply** workflow.
+  - Make a manual `GET /products/{id}` and find its delivered view with `product_name` and `category`.
+  - Run the end-to-end tests and confirm their views are excluded from normal delivery.
+  - Use request IDs from these new requests, because module 1's older test views remain in S3.
+  - Send a broken record with the CLI, as in step 3, and find it under `errors/`.
+  - Inspect its error code and decode the base64 `rawData` to see the original record.
+  - Open the stream's monitoring tab and check delivery success, data freshness and the transform Lambda's invocations.
+
+  Allow for both transformation and delivery buffering; the wait can exceed one minute.
+
+  **Check:** normal views arrive with product information, new test views are dropped, and the broken record appears under `errors/`. Normal delivery has no unexpected failures. *New:* checking Firehose transformation in AWS.
+
+  *From course 12, to consider when agreeing this lesson:* add an end-to-end test that sends a broken record and polls `errors/` until it appears. Allow for buffering in the test's timeout.
+
+- [ ] **12. Notes and clean-up.**
+
+  - Add lesson 9 to the README: what I built and what tripped me up.
+  - Write `docs/notes/09-1-streaming.md`.
+  - Run the **destroy** workflow when finished.
 
 Not built, and why (proposed 2026-10-04):
-- **Kinesis Data Streams:** one destination, no replay, no second consumer - Joe's heuristic says Firehose. It also bills per shard hour.
+
+- **Kinesis Data Streams:** this feature needs one destination, no replay and no second consumer, matching the course's guidance to use Firehose.
 - **Managed Service for Apache Flink and Amazon MSK:** the course only compares them.
-- **`PutRecordBatch`:** each Lambda run answers one request, so there's one view to send. The course's batch call is for a producer holding many events at once.
+- **`PutRecordBatch`:** each API invocation sends one view. The course's batch call is for a producer holding many events at once.
 - **Cart and purchase events, and CSV for Redshift:** 06 has no carts or orders.
-- **Redshift and OpenSearch streams** (one stream per destination): they bill by the hour and nothing would read them. S3 is the course's default and its cheapest.
-- **SNS fanout to several streams:** there's one stream.
-- **A customer-managed KMS key** for the buffer and the files: KMS is phase 4; the AWS-owned key covers the buffer until then.
-- **Views of the product lists:** the course's `product_view` is one product.
+- **Redshift and OpenSearch streams:** there is no analytics consumer for either; keep S3 as the course's delivery destination.
+- **SNS fanout to several streams:** this feature uses one stream.
+- **A customer-managed KMS key for the buffer and files:** KMS comes in phase 4; use an AWS-owned key for the Firehose buffer for now.
+- **Views of product lists:** follow the course's `product_view`, which represents one product.
 
 ## Phase 3 — Expand your toolkit
 
@@ -995,627 +2215,1703 @@ The API in containers (ECS on Fargate) and on EC2 behind a load balancer, resili
 
 ### Lesson 10 — Containerized applications
 
-The course's *AWS Developer - Containerized Applications*: one module, *Container Deployment*, in two lessons. The first is when containers beat Lambda; the second is building an image, storing it in ECR, and running it on ECS with Fargate. The course's code is in `aws-skill-builder/training/aws_developer/10-containerized_applications/`. Comes after lesson 9.
+Build a small Go recommendations service on ECS Fargate after lesson 9.
 
-**Who writes it:** Claude, one step at a time, and I review.
+The course has one module, *Container Deployment*, covering two topics:
 
-**Scope agreed, 2026-10-10: the full build, CI included.** The feature itself would fit Lambda; it's built as a container on purpose, to learn the path. The other options were a shorter version without Part G, or notes only. **Also agreed, 2026-10-11: one platform at a time, picked by a switch.** Lesson 11 runs the same program on EC2, so a variable, `recommendations_platform` (`none`, `fargate` or `ec2`), decides which one is built, and each platform is its own Terraform module. Fargate first (this lesson), destroy, then EC2 (lesson 11), destroy, then I choose the default. **The steps and the three choices below are proposed, not agreed yet; I agree them on the day lesson 10 starts.** I found this lesson hard, so the steps are smaller than usual, and each says **why** it's needed. Nothing is deployed until Part F; before that, every step is checked on my machine or with a `terraform plan`.
+- When to choose containers instead of Lambda.
+- How to build an image, store it in ECR and run it on ECS with Fargate.
 
-#### The lesson in plain words (read this first)
+Course reference: [Containerized Applications](../../aws-skill-builder/training/aws_developer/10-containerized_applications/).
 
-**Lambda or a container.** A Lambda is a function: AWS starts it when a request comes in, and it stops when there's nothing to do. A container is a whole program that **keeps running**, listening on a port and answering requests, like `go run` on a machine that never stops. The course's three signals for a container: the job runs **longer than 15 minutes**, it needs **its own runtime** (exact library or OS versions), or it has to **stay up** (warm connections, a big model kept in memory). Short, event-driven work that can scale to zero stays on Lambda.
+**Agreed scope:**
 
-**The pieces, in the order they're used:**
+- **2026-10-10:** build the full service, including CI. Use containers to learn the deployment process, even though this small feature would fit Lambda.
+- **2026-10-11:** run one recommendations platform at a time, selected by `recommendations_platform`: `none`, `fargate` or `ec2`.
+- Give each platform its own Terraform module. Build Fargate in this lesson, destroy it, then build EC2 in lesson 11. Choose the default after trying both.
 
-| # | Piece | In plain words |
+**The steps and three choices below are proposed, not agreed yet. Agree them before starting the build.**
+
+Work one small step at a time, reviewing each change and its check. Each step includes a **why**. Create the separate image registry in Part C; deploy the running service in Part F. Check the earlier service steps locally or with `terraform plan`.
+
+#### The lesson in plain words
+
+**Lambda and containers:**
+
+- Lambda invokes a function for each event. Each invocation can run for up to 15 minutes; AWS manages the execution environment and may reuse it for later requests.
+- A container packages a program and what it needs to run. Here, the program keeps running and listens for HTTP requests, like a Go web server on my machine.
+- Consider containers for work lasting longer than 15 minutes, more control over the runtime and system libraries, or a service that needs to stay running, such as one holding a large model in memory.
+- Keep short, event-driven work on Lambda when it fits. The recommendations service uses Fargate here to practise the container path.
+
+**The pieces:**
+
+| # | Piece | What it does here |
 |---|---|---|
-| 1 | **Dockerfile** | The recipe: how to build the image. |
-| 2 | **Image** | What the recipe makes: my program plus everything it needs to run, packed together. It runs the same on my laptop and in AWS. |
-| 3 | **ECR** | A shelf for images in my AWS account. ECS can't reach my laptop, so the image has to be pushed here first. |
-| 4 | **Task definition** | The instruction card: which image, how much CPU and memory, which port, which environment variables, where the logs go, which roles. Every change makes a new **revision** (`:1`, `:2`, …), and old ones stay, so I can go back. |
-| 5 | **Task** | One running copy of a task definition. It gets its own private IP address. |
-| 6 | **Cluster** | A named box the tasks run in. It costs nothing and runs nothing by itself. |
-| 7 | **Service** | "Keep 2 tasks running, always." If one dies or fails its health check, the service starts a replacement. |
-| 8 | **Fargate** | Who supplies the machine. I ask for a quarter of a CPU and 512 MB, and AWS finds the computer. No servers to patch, which is why it's called serverless containers. |
-| 9 | **Load balancer (ALB)** | The one address that never changes. Tasks come and go and their IPs change; the ALB calls `/health` on each one and only sends requests to the healthy ones. |
+| 1 | **Dockerfile** | Gives Docker the instructions to build the image. |
+| 2 | **Image** | Packages the Go program and its runtime files for the laptop and AWS. |
+| 3 | **ECR** | Stores the image in my AWS account so ECS can download it. |
+| 4 | **Task definition** | Defines the image, CPU, memory, port, environment variables, logs and IAM roles. An update registers a new revision (`:1`, `:2`, …). |
+| 5 | **Task** | Runs a copy of that definition, with its own private IP address. |
+| 6 | **Cluster** | Groups ECS services and tasks. Creating the cluster alone starts no tasks. |
+| 7 | **Service** | Maintains the desired task count, here two, and replaces failed tasks. |
+| 8 | **Fargate** | Supplies the compute for each task: here 0.25 vCPU and 512 MB. AWS manages the servers. |
+| 9 | **Application Load Balancer (ALB)** | Provides a stable DNS name, checks `/health` and routes requests to the tasks. Task IPs can change without changing the client URL. |
 
-**Two roles, not one.** This is the part Joe says trips people up:
-- the **execution role** is used by ECS itself, *before* my code starts: to pull the image from ECR and to write the logs;
-- the **task role** is used by *my Go code*: to read DynamoDB. It's the container's version of a Lambda's role.
+**The two IAM roles:**
 
-Mix them up and the task starts fine but my code gets "access denied", or the image never downloads at all.
+| Role | Who uses it | Permissions for this service |
+|---|---|---|
+| **Execution role** | ECS, to run the container. | Pull the image from ECR and send container logs to CloudWatch. |
+| **Task role** | The Go program inside the container. | Read products from DynamoDB, like a Lambda execution role. |
 
-**The network (Dave's design).** The load balancer sits in **public** subnets, where the internet can reach it. The tasks sit in **private** subnets, where nothing outside can reach them. The tasks still need a way *out*, to pull their image and send their logs, so a **NAT gateway** lets them call out while nothing can call in.
+Missing execution-role permissions can prevent startup or logging. Missing task-role permissions let the container start but make its DynamoDB calls fail. See AWS's [execution role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html) and [task role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html) explanations.
+
+**The network:**
+
+- Put the ALB in two **public subnets**, accepting requests on port 80.
+- Run the tasks across two **private subnets**, without public IP addresses.
+- Allow requests to task port 8000 only from the ALB's security group.
+- Use a **NAT gateway** for outbound access to ECR and CloudWatch. It allows outgoing connections and their replies, without accepting new connections from the internet.
+- Keep DynamoDB traffic on lesson 6's gateway endpoint.
 
 ```text
-a request:   curl ──► ALB (public subnet, port 80) ──► task (private subnet, port 8000) ──► DynamoDB
-a deploy:    go code ──► docker build ──► image ──► push to ECR ──► terraform apply (a new task definition revision)
-             ──► the service starts new tasks ──► they pull the image through the NAT ──► /health passes ──► the old tasks stop
+Request: curl → ALB (public, port 80) → task (private, port 8000) → DynamoDB
+Deploy:  Go code → docker build → push image to ECR → terraform apply → new tasks → health checks pass → old tasks stop
 ```
+
+During deployment, the new tasks download their image through the NAT gateway.
 
 #### What 06 builds
 
-**A small recommendations service in Go:** `GET /recommendations/{id}` answers with up to 3 other products from the same category, so `prod_001` gets `prod_002`. It runs as a container on Fargate, 2 copies (one per availability zone), behind a load balancer. The product API stays on Lambda. That's the course's own design: Joe and Melissa keep the API on Lambda and move only the recommendation engine to containers.
+**The service:**
 
-**The switch.** Everything that is Fargate lives in one folder, a **module**: a folder of `.tf` files used like a Go function, with inputs (its variables) and outputs. The stack calls it with `count = 1` when `recommendations_platform` is `fargate`, and `count = 0` (nothing built) otherwise. Lesson 11 adds the EC2 module next to it. The front door is shared by both, and costs nothing while the switch is `none`: the load balancer and the NAT only exist when a platform is on. The free pieces (the public subnets) are always there.
+- Add `GET /recommendations/{id}` in Go, returning up to three other products from the same category. For the seed data, `prod_001` gets `prod_002`.
+- Run two copies on Fargate across two availability zones, behind the ALB.
+- Keep the product API on Lambda, following the course's design of moving the recommendation engine to containers.
+
+**The platform switch:**
+
+| `recommendations_platform` | What the stack builds |
+|---|---|
+| `none` (default) | No recommendations service, ALB or NAT gateway. |
+| `fargate` | The Fargate module, plus the shared ALB and NAT gateway. |
+| `ec2` | Lesson 11's EC2 module, plus the shared ALB and NAT gateway. |
+
+- Keep each platform in a **Terraform module**: a folder of `.tf` files with inputs and outputs, similar to a Go function.
+- Set the Fargate module's `count` to `1` when selected and `0` otherwise.
+- Keep the public subnets and internet gateway in the main stack; they have no hourly charge of their own.
+- Switch through `none`, or destroy first, before changing platforms. The module being removed and its replacement both use an ALB listener on port 80.
 
 ```text
 terraform/
-  registry/                        kept between sessions: ECR (this lesson), the binary bucket (lesson 11)
-  *.tf                             the stack as today: Lambdas, API, table, VPC, cache
-  recommendations.tf               the switch, the NAT, the load balancer
+  registry/                       kept between sessions: ECR, then lesson 11's binary bucket
+  *.tf                            existing Lambdas, API, table, VPC and cache
+  recommendations.tf              platform switch, NAT gateway and ALB
   modules/
-    recommendations-fargate/       this lesson: the tasks' security group, roles, cluster, task definition, target group, listener, service
-    recommendations-ec2/           lesson 11
+    recommendations-fargate/      task security group, roles, cluster, task definition, target group, listener and service
+    recommendations-ec2/          lesson 11's platform
 ```
 
-**To be honest about it:** in a real project, a service this small would stay on Lambda. None of the three signals apply to it. 06 builds it on Fargate to learn the path from Go code to a running container, which is the whole lesson. The decision rule is still the course's.
+**Cost:** use roughly **$0.10/hour as an initial estimate** for the ALB, one NAT gateway and two small tasks, before public IPv4, traffic and logs. Recheck current `eu-west-1` rates before deploying: [ALB pricing](https://aws.amazon.com/elasticloadbalancing/pricing/), [NAT and public IPv4 pricing](https://aws.amazon.com/vpc/pricing/), and [Fargate pricing](https://aws.amazon.com/fargate/pricing/).
 
-**Cost:** this bills by the hour while it's up: the load balancer about $0.025/h, the NAT gateway about $0.05/h plus a little per GB, and the 2 tasks about $0.025/h together. That's roughly **$0.10 an hour**, so destroy straight after each session. With the switch at `none`, none of it is built and none of it bills. The ECR images cost almost nothing (a Go image is about 15 MB).
+- Destroy the main stack at the end of each session.
+- With the switch at `none`, the recommendations tasks, ALB and NAT charges stop; other resources in the stack still have their own costs.
+- Keep the registry between sessions. Stored images continue to incur [ECR storage charges](https://aws.amazon.com/ecr/pricing/), based on their total size.
 
-**Choices to agree:**
-1. **Where the image shelf (ECR) lives. Recommended: its own small Terraform folder, `terraform/registry/`, applied once by me and kept between sessions.** The destroy button deletes the whole 06 stack every session. If the repository were part of it, the apply job would have to create the repository, push the image, and only then create the service: a first `terraform apply -target=…` just for the repository. Kept apart, the shelf is already there when CI pushes, and the destroy button stays as it is. It also fits phase 5, where dev and prod run the *same* image. Cost: about a cent a month. *The other way:* everything in the one stack, plus the `-target` apply in CI.
-2. **The tasks' way out. Recommended: the private subnets plus a NAT gateway**, Dave's design: the tasks have no public address at all. *The other way:* the tasks go in the public subnets with a public IP, as the course's `08-service_definition.json` does (`assignPublicIp: ENABLED`). It's about $0.05/h cheaper, and the security group still lets only the ALB in, but every task has a public address. The NAT only exists while the switch is on, so the Lambdas inside the VPC can't count on it: lessons 7 and 9's interface endpoints (Parameter Store, Firehose) stay. (Changed 2026-10-11, with the switch; before, the plan was to maybe drop them for the NAT.)
-3. **Image tags. Recommended: a new tag for every image, never `:latest`, and the repository refuses to reuse a tag (*immutable* tags).** With `:latest`, the task definition never changes, so Terraform says "No changes" and nothing redeploys. That's the same trap as the Go binaries in `AGENTS.md`. With a new tag each time, a new image means a new task definition revision, and ECS rolls it out. CI tags with the git commit (`github.sha`); my hand pushes are tagged `local-<date-time>`, so I don't have to commit a test change first.
+#### Three choices to agree before building
 
-Where I go a different way from the course, on purpose:
-- **Docker, not Finch.** Finch's commands are Docker's (`build`, `run`, `tag`, `push`, `login`), Docker is already installed here, and GitHub's runners have it.
-- **A Go image, built in two stages.** The first stage has the Go compiler and builds the binary; the second has only the binary, on `distroless/static`, which holds the CA certificates (needed for HTTPS to DynamoDB), a non-root user, and nothing else (not even a shell). About 15 MB, against the course's 236 MB Python image.
-- **Terraform, not the console wizard.** Dave's tip, "check these values whenever a wizard builds a load balancer for you", becomes: every value is written down in a `.tf` file.
-- **Draining takes 30 seconds, not 300.** When a task stops, the ALB gives its in-flight requests time to finish (Dave's 5 minutes). 06's requests take milliseconds, and every deploy and destroy would wait the full 5 minutes.
-- **`/health` only says "the program is up", not "DynamoDB is up".** If it checked DynamoDB, one short DynamoDB problem would make every task fail its health check, and ECS would replace all of them at once, turning a small problem into an outage. (Course 11 argues for the deep check; the trade-off is written out in lesson 11's choice 3.)
-- **A failed deploy rolls back by itself** (the *deployment circuit breaker*). The course doesn't show it, but without it a broken image is retried forever.
+1. **Where to keep ECR. Recommended: `terraform/registry/`, with separate state.**
+
+   - Create and apply it manually once; keep it between sessions.
+   - Let CI push to the existing repository before deploying the service.
+   - Keep images available for later sessions and phase 5's shared dev/prod image.
+   - Alternative: include ECR in the main stack and add a targeted apply in CI to create it before pushing the image.
+
+2. **How tasks reach ECR and CloudWatch. Recommended: private subnets and one NAT gateway.**
+
+   - Give tasks no public IP addresses, following the course's network design.
+   - Create the NAT only while a recommendations platform is selected.
+   - Keep lessons 7 and 9's Parameter Store and Firehose interface endpoints; the Lambdas must still work with the switch at `none`.
+   - Alternative: use public subnets and public task IPs, as in the course's `08-service_definition.json` (`assignPublicIp: ENABLED`). This avoids NAT charges but adds public IPv4 charges; the security group still limits incoming requests to the ALB.
+
+3. **How to identify an image. Recommended: unique, immutable tags.**
+
+   - Give each new image a new tag and configure ECR to reject overwriting tags.
+   - Use `github.sha` in CI and `local-<date-time>` for manual builds.
+   - Pass that tag into the task definition so Terraform sees the change and ECS deploys a new revision.
+   - Avoid `:latest`: pushing new contents under an unchanged tag alone gives Terraform no task-definition change to deploy, similar to lesson 3's stale Go binary problem.
+
+#### Choices for 06 compared with the course
+
+- **Use Docker.** It is already installed locally and available on GitHub's runners. Use `build`, `run`, `tag`, `push` and `login`, the same command names shown with Finch in the course.
+- **Build the Go image in two stages.** Compile in the first stage, then copy the binary into a small `distroless/static` image with CA certificates for HTTPS. Use its non-root variant; it has no shell. Measure the final image size when built rather than treating 15 MB as guaranteed. See the [Distroless project](https://github.com/GoogleContainerTools/distroless).
+- **Define the infrastructure in Terraform.** Record the load balancer settings explicitly, following the course's advice to check what the console wizard creates.
+- **Set ALB draining to 30 seconds.** Give requests already in progress time to finish when removing a task, with a shorter delay than the default 300 seconds for this small API.
+- **Keep `/health` focused on the program.** Return whether the server is running. A temporary DynamoDB problem should not trigger replacement of otherwise healthy tasks. Lesson 11's third choice explains the trade-off with the course's deeper health check.
+- **Enable the ECS deployment circuit breaker with rollback.** Stop a deployment that cannot become healthy and roll back when a previous completed deployment exists. The first deployment has nothing to roll back to. See [ECS deployment failure handling](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html).
 
 ##### Before starting (I write and apply this myself)
 
-- [ ] **0. Permissions for the CI apply role, for lessons 10 and 11 at once.** In `00-setup/github-oidc/terraform/iam-apply.tf`:
-  - add `"ecr:*"`, `"ecs:*"` and `"elasticloadbalancing:*"` (this lesson) and `"autoscaling:*"` (lesson 11) to the `ManageTutorialResources` list, and reword its "all at once so this role only changes once" comment, which is no longer true;
-  - add the instance profile actions (`iam:CreateInstanceProfile`, `DeleteInstanceProfile`, `GetInstanceProfile`, `AddRoleToInstanceProfile`, `RemoveRoleFromInstanceProfile`, `TagInstanceProfile`) to `ManageTutorialIAM`, with `instance-profile/aws-hands-on-*` next to the role and policy names (lesson 11);
-  - turn the `iam:CreateServiceLinkedRole` statement's one role into a list of four: ElastiCache's (there today), ECS's, the load balancer's and Auto Scaling's (`AWSServiceRoleForECS`, `AWSServiceRoleForElasticLoadBalancing`, `AWSServiceRoleForAutoScaling`). Rename it from `CreateElastiCacheServiceRole` to `CreateServiceLinkedRoles`, and make its comment about all four.
-  **Why:** the apply job will push images and create the cluster, the service and the load balancer, and in lesson 11 the Auto Scaling group and the instance profile. And the first ECS cluster, load balancer or Auto Scaling group in an account makes AWS create a role for *itself*, which the `aws-hands-on-*` name limit would block. That's the same as ElastiCache in lesson 6. Both lessons in one change, so `00-setup` is planned and applied once, not twice.
-  *Check:* `terraform plan` in `00-setup/github-oidc` shows only the apply role's policy changing; then I apply it. *Seen in lesson 6.*
+- [ ] **0. Extend the CI apply role for lessons 10 and 11.**
 
-##### Part A — The Go service, on my machine (free, no AWS)
+  File to edit: [00-setup/github-oidc/terraform/iam-apply.tf](../../00-setup/github-oidc/terraform/iam-apply.tf).
 
-- [ ] **1. The recommendation rule.** A plain function in a new package, `internal/recommend`: given a product and the products in its category, return up to 3 others, never the product itself, sorted by id so the answer is always the same.
-  **Why:** the "business" part is kept apart from HTTP and DynamoDB, so it can be tested with plain data, no fakes. It's a gentle start: plain Go, nothing new.
-  *Check:* unit tests: `prod_001` gets `prod_002`, a product alone in its category gets an empty list, and never more than 3. *Files:* `recommend/recommend.go`, `recommend/recommend_test.go`.
+  - Add these actions to `ManageTutorialResources`, following its existing service-wide permissions:
 
-- [ ] **2. The HTTP handler.** `RecommendationHandler` in `internal/api`, holding the `ProductStore` interface, with two routes, `GET /health` and `GET /recommendations/{id}`. It uses Go's own router (`http.ServeMux`); since Go 1.22 it reads `{id}` with `r.PathValue("id")`, where the Lambdas read `PathParameters`. A missing product answers 404 in 06's error shape. The `request_id` is the `X-Amzn-Trace-Id` header the ALB adds to every request, which plays the part of API Gateway's request id.
-  **Why:** a Lambda gets its request as an event; a container program gets real HTTP requests, so it needs ordinary `net/http` handlers. *Recap:* the handler takes the store through an interface, so the tests hand it the in-memory repository (lesson 4).
-  *Check:* unit tests with `httptest`, Go's fake request and response recorder, labelled Arrange / Act / Assert the first time: 200 with `prod_002`, 404, and `/health` 200. *Files:* `api/recommendation_handler.go`, `api/recommendation_handler_test.go`. *New:* `net/http` handlers, `httptest`.
+    | Actions | Used for |
+    |---|---|
+    | `ecr:*` | Lesson 10's image repository and image pushes |
+    | `ecs:*` | Lesson 10's cluster, task definitions and service |
+    | `elasticloadbalancing:*` | The ALB, listeners and target groups shared by lessons 10 and 11 |
+    | `autoscaling:*` | Lesson 11's Auto Scaling group |
 
-- [ ] **3. The program that listens.** `cmd/recommendations/main.go` reads `PRODUCTS_TABLE` and `PORT` (8000 by default), builds the store with lesson 6's `repository.NewStore` (no cache address), and serves the two routes. `build.sh` skips this folder, because it isn't a Lambda.
-  **Why:** a Lambda's runtime calls my handler for me. A container has no runtime around it, so my program has to open the port and answer requests itself, and keep running.
-  *Check:* `go run ./cmd/recommendations` with `PRODUCTS_TABLE` set, then `curl localhost:8000/health` answers `{"status":"ok"}`. *Files:* `cmd/recommendations/main.go`, `build.sh`. *New:* a long-running server.
+  - Add the instance-profile actions to `ManageTutorialIAM`: `iam:CreateInstanceProfile`, `iam:DeleteInstanceProfile`, `iam:GetInstanceProfile`, `iam:AddRoleToInstanceProfile`, `iam:RemoveRoleFromInstanceProfile`, `iam:TagInstanceProfile` and `iam:UntagInstanceProfile`.
+  - Add `arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/aws-hands-on-*` to that statement's resources, alongside the existing role and policy ARN patterns.
+  - Rename `CreateElastiCacheServiceRole` to `CreateServiceLinkedRoles`, keeping its `iam:CreateServiceLinkedRole` action.
+  - Replace its single resource ARN with four service-linked role ARNs. Use the format `arn:aws:iam::<account-id>:role/aws-service-role/<service>/<role>`, deriving the account ID as the file already does:
 
-- [ ] **4. Stopping cleanly.** When the program gets `SIGTERM`, it stops taking new requests, finishes the ones in flight (up to 20 seconds), then exits.
-  **Why:** ECS stops tasks all the time, on every deploy, scale-in and replacement. It sends `SIGTERM`, waits 30 seconds, then kills the task. Without this, a deploy cuts requests off halfway. Lambda never needed it, because Lambda decides when a function stops.
-  *Check:* run it, press Ctrl+C: a "shutting down" log line, then a clean exit. *File:* `cmd/recommendations/main.go`. *New:* signals, `http.Server.Shutdown`.
+    | Service | Role name |
+    |---|---|
+    | `elasticache.amazonaws.com` | `AWSServiceRoleForElastiCache` (keep the existing entry) |
+    | `ecs.amazonaws.com` | `AWSServiceRoleForECS` |
+    | `elasticloadbalancing.amazonaws.com` | `AWSServiceRoleForElasticLoadBalancing` |
+    | `autoscaling.amazonaws.com` | `AWSServiceRoleForAutoScaling` |
 
-- [ ] **5. A log line per request.** A small wrapper around the handlers logs one JSON line per request: `method`, `path`, `status`, `duration_ms`, `request_id`. Same `internal/logging` as the Lambdas.
-  **Why:** a container writes its logs to stdout, the same as a Lambda, but nothing logs requests for me. Lambda's `START`/`END`/`REPORT` lines don't exist here. The fields go into `docs/logs-insights.md` (the fields table, for the new log group).
-  *Check:* each `curl` prints one line with the five fields. *Files:* `cmd/recommendations/main.go`, `docs/logs-insights.md`. *New:* middleware (a handler that wraps another handler).
+  - Update the comments to describe the additional services and four service-linked roles; remove the claim that the policy will only change once.
+  - Use `export AWS_PROFILE=developer` and `aws login --profile developer`, then plan and apply this setup change manually from `00-setup/github-oidc/terraform/`.
+
+  **Why:** CI needs permission to push images and manage the resources in both lessons. Preparing both lessons together keeps this as one update to the setup stack.
+
+  An **instance profile** holds the IAM role passed to an EC2 instance; lesson 11 introduces it. CI needs these actions to create or delete the profile, add or remove its role, and manage its tags. See [instance profiles](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html).
+
+  A **service-linked role** lets an AWS service manage resources on my behalf. AWS creates it when needed, but the caller needs permission to trigger that creation. These AWS-named roles fall outside the `aws-hands-on-*` pattern, so list their ARNs separately. *Recap from lesson 6:* the policy already does this for ElastiCache. See the service roles for [ECS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using-service-linked-roles.html), [load balancing](https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/elb-service-linked-roles.html) and [Auto Scaling](https://docs.aws.amazon.com/autoscaling/ec2/userguide/autoscaling-service-linked-role.html).
+
+  **Check (mine):** `terraform plan` in the setup folder shows only `aws_iam_role_policy.apply_write` changing in place. Review the added actions and ARN patterns, then apply the change manually.
+
+  *File:* `00-setup/github-oidc/terraform/iam-apply.tf`. *Seen in lesson 6.*
+
+##### Part A — The Go service, on my machine
+
+Keep these checks local: use the in-memory repository in unit tests and call `/health` without querying DynamoDB. Run unit tests from `golang/` with `go test -tags unit ./...`.
+
+- [ ] **1. The recommendation rule.**
+
+  - Add `internal/recommend` with a plain function accepting a product and the products in its category.
+  - Exclude the product itself.
+  - Sort the remaining products by ID, then return up to three so the result is predictable.
+  - Return an empty list when there are no other products in the category.
+
+  **Why:** keep the recommendation rule separate from HTTP and DynamoDB so it can be tested with plain data.
+
+  **Check:** unit tests cover `prod_001` getting `prod_002`, an empty result, exclusion of the original product, stable ordering and the three-product limit.
+
+  *Files:* `internal/recommend/recommend.go`, `internal/recommend/recommend_test.go`.
+
+- [ ] **2. The HTTP handler.**
+
+  - Add `RecommendationHandler` in `internal/api`, using the existing `ProductStore` interface.
+  - Register `GET /health` and `GET /recommendations/{id}` with Go's `http.ServeMux`.
+  - Read the product ID with `r.PathValue("id")`, available since Go 1.22. The Lambda handlers use `PathParameters` for the same purpose.
+  - Look up the product and its category's products, then call step 1's recommendation function.
+  - Return 404 in 06's error shape when the product is missing.
+  - Make `/health` return 200 with `{"status":"ok"}` without calling the repository.
+  - Use `X-Amzn-Trace-Id` as the `request_id` behind the ALB; generate an ID when the header is absent, as with local requests.
+
+  **Why:** a container serves HTTP directly, so it needs `net/http` handlers. The ALB adds or updates the [trace header](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-request-tracing.html), providing a value to correlate requests with logs.
+
+  *Recap from lesson 4:* inject the repository through its interface and use the in-memory repository in tests. Use `httptest` to create requests and record responses; label Arrange / Act / Assert the first time.
+
+  **Check:** unit tests cover 200 with `prod_002`, 404, `/health` returning 200 without a repository call, and request IDs with and without the header.
+
+  *Files:* `internal/api/recommendation_handler.go`, `internal/api/recommendation_handler_test.go`. *New:* `net/http` handlers, `httptest`.
+
+- [ ] **3. The program that listens.**
+
+  - Add `cmd/recommendations/main.go`.
+  - Read `PRODUCTS_TABLE` and `PORT`, defaulting the port to 8000.
+  - Create the store with `repository.NewStore`, leaving the cache endpoint and configuration path empty.
+  - Connect the handler and start an HTTP server on that port.
+  - Make `golang/build.sh` skip `cmd/recommendations`, because it builds Lambda binaries.
+
+  **Why:** Lambda calls the handler through its runtime. This program must open a port, accept requests and keep running itself.
+
+  **Check:** from `golang/`, run `PRODUCTS_TABLE=none AWS_REGION=eu-west-1 go run ./cmd/recommendations`. In another terminal, `curl localhost:8000/health` returns `{"status":"ok"}` without accessing a real table.
+
+  *Files:* `cmd/recommendations/main.go`, `golang/build.sh`. *New:* a long-running HTTP server.
+
+- [ ] **4. Stop cleanly.**
+
+  - Handle `SIGINT` from Ctrl+C and `SIGTERM` from ECS.
+  - Log `shutting down` and call `http.Server.Shutdown` with a **20-second deadline**.
+  - Stop accepting new requests and allow requests already running to finish within that deadline.
+  - Wait for shutdown to finish before exiting the program.
+
+  **Why:** ECS stops tasks during deployments and replacements. Its default stop timeout is **30 seconds**, so the program's 20-second shutdown leaves time to exit before a forced stop. See [ECS stop timeouts](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html#container_definition_timeout).
+
+  **Check:** run the built server and stop it with Ctrl+C; restart it and send `SIGTERM` to its process. Both produce the shutdown log and a clean exit.
+
+  *File:* `cmd/recommendations/main.go`. *New:* signals, [`http.Server.Shutdown`](https://pkg.go.dev/net/http#Server.Shutdown).
+
+- [ ] **5. Log each request.**
+
+  - Reuse `internal/logging` to write JSON to standard output.
+  - Wrap the handlers with a small function that records each completed request.
+  - Include `method`, `path`, `status`, `duration_ms` and `request_id` in that log line.
+  - Update the fields table in `docs/logs-insights.md` for the service's planned log group, explaining what these fields mean on its request logs.
+
+  **Why:** the server needs its own request logs; containers do not receive Lambda's `START`, `END` and `REPORT` lines. The wrapper is called **middleware**: a handler around another handler.
+
+  **Check:** each `curl` produces one request-summary JSON line with all five fields and the returned HTTP status.
+
+  *Files:* `cmd/recommendations/main.go`, `docs/logs-insights.md`. *New:* middleware.
 
 ##### Part B — The image, on my machine (free)
 
-- [ ] **6. The Dockerfile.** In `cmd/recommendations/`, built from the `golang/` folder (it needs the whole module). Stage 1, `public.ecr.aws/docker/library/golang:1.26`, copies `go.mod` and `go.sum` and runs `go mod download` *before* copying the code, then builds a static binary (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`). Stage 2, `gcr.io/distroless/static-debian12:nonroot`, gets only the binary. A `.dockerignore` keeps `build/` (the Lambda binaries) out.
-  **Why:** the image is what ECS runs. Two stages, because the Go compiler (hundreds of MB) is only needed to build. Dependencies before code is Dave's layer-order point, in Go: a code change skips the slow download. The Go image comes from ECR Public, as the course's do, because Docker Hub limits how often an unknown user can pull. Distroless comes from Google's registry (`gcr.io`), where Google publishes it.
-  *Check:* `docker build -f cmd/recommendations/Dockerfile -t recommendations:dev .` works, and `docker images` shows about 15 MB. *Files:* `cmd/recommendations/Dockerfile`, `golang/.dockerignore`. *New:* a Dockerfile, a multi-stage build.
+Run the commands below from `golang/`. These steps build and run the image locally; pushing it to ECR comes in Part C.
 
-- [ ] **7. Run it as a container.** `docker run --rm -p 8000:8000 -e PRODUCTS_TABLE=none recommendations:dev`, then `curl localhost:8000/health`. Then `docker stop`: it sends `SIGTERM`, as ECS does, so step 4's shutdown line appears. Then change one line of Go and build again: Docker reports the dependency layers `CACHED`, Dave's demo.
-  **Why:** mistakes in the image (a wrong port, a binary that isn't static, missing certificates) are found here, in seconds and for free, not in AWS after a deploy. `/health` doesn't touch DynamoDB, so no AWS credentials are needed.
-  *Check:* `/health` answers; the shutdown line appears on `docker stop`; the second build is mostly cached. *No files.* *New:* running a container, port mapping (`-p mine:its`).
+- [ ] **6. Write the Dockerfile.**
 
-- [ ] **8. The image builds on every push.** The workflow's test job runs the same `docker build` (no push).
-  **Why:** a broken Dockerfile is caught on any branch, before the apply button. *Recap:* the test job runs on every push (the interlude).
-  *Check:* the test job is green. *File:* the workflow. *Seen in the interlude.*
+  - Add `cmd/recommendations/Dockerfile` and use `golang/` as the **build context**, the folder Docker can copy files from.
+  - Use two stages: one to compile the program, one to run it.
+  - In the build stage, use `public.ecr.aws/docker/library/golang` with the same Go version as `go.mod`, currently `1.26.5`.
+  - Copy `go.mod` and `go.sum`, then run `go mod download` before copying the source code.
+  - Build `./cmd/recommendations` as a static Linux binary with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64`, matching the planned ECS architecture.
+  - Copy only the binary into `gcr.io/distroless/static-debian13:nonroot`, a small runtime image with CA certificates and no shell.
+  - Start the binary with the JSON form of `ENTRYPOINT`, such as `["/recommendations"]`, so it receives shutdown signals directly.
+  - Add `golang/.dockerignore` to exclude `build/`, the Lambda output folder, from the build context.
+
+  **Why:** the final image needs the program and runtime files; the compiler stays in the build stage. Copying dependency files first lets Docker reuse the download layer when only Go source changes. See [multi-stage builds](https://docs.docker.com/build/building/multi-stage/) and [build caching](https://docs.docker.com/build/cache/optimize/).
+
+  Use ECR Public for the Go image, following the course and avoiding Docker Hub's [anonymous pull limits](https://docs.docker.com/docker-hub/usage/pulls/). Use the Distroless project's currently maintained [runtime image](https://github.com/GoogleContainerTools/distroless).
+
+  **Check:** `docker build --platform linux/amd64 -f cmd/recommendations/Dockerfile -t recommendations:dev .` succeeds. Inspect its size with `docker images recommendations`; record the measured size rather than requiring exactly 15 MB.
+
+  *Files:* `cmd/recommendations/Dockerfile`, `golang/.dockerignore`. *New:* a Dockerfile, a multi-stage build.
+
+- [ ] **7. Run the container locally.**
+
+  - Run `docker run --rm --name recommendations-local -p 127.0.0.1:8000:8000 -e PRODUCTS_TABLE=none -e AWS_REGION=eu-west-1 recommendations:dev`.
+  - In another terminal, run `curl localhost:8000/health`.
+  - Stop it with `docker stop --timeout 30 recommendations-local` and look for step 4's shutdown log in the first terminal.
+  - Make a temporary change to the Go source and repeat step 6's build command. Check that the dependency-download layer is marked `CACHED`, then restore the temporary change.
+
+  **Why:** this checks that the image starts, serves HTTP and stops cleanly before deployment. `/health` does not query DynamoDB, so the check needs no AWS credentials. HTTPS access to DynamoDB is checked after deployment.
+
+  `-p 127.0.0.1:8000:8000` connects the laptop's local port 8000 to the container's port 8000.
+
+  *Recap from Part A:* the program handles `SIGTERM` with a 20-second shutdown. Docker sends that signal when stopping; the explicit 30-second timeout gives it time to finish. See [Docker stop behaviour](https://docs.docker.com/reference/cli/docker/container/stop/).
+
+  **Check:** `/health` returns `{"status":"ok"}`, stopping produces the shutdown log and a clean exit, and a source-only rebuild reuses the dependency layer.
+
+  *No permanent file changes.* *New:* running a container, port mapping.
+
+- [ ] **8. Build the image in CI.**
+
+  - Add step 6's Docker build command to the workflow's `test` job, which already runs from `golang/`.
+  - Build the image on pushes that match 06's path filter, on any branch.
+  - Keep this step as a build check; add the ECR push in the later deployment steps.
+
+  **Why:** a broken Dockerfile should fail the test job before deployment. *Recap from the CI interlude:* the test job runs on matching pushes; deployment is a manual workflow action.
+
+  **Check:** the test job is green and its log shows the image build succeeding.
+
+  *File:* `.github/workflows/06-online_store_product_catalog_api.yaml`. *Seen in the CI interlude.*
 
 ##### Part C — The image shelf (ECR), kept between sessions
 
-- [ ] **9a. The repository.** A new, small Terraform folder, `terraform/registry/`, with its own state file in the same S3 bucket. In it, `aws-hands-on-06-recommendations`, with scan on push (ECR checks each new image for known security holes; the basic scan is free) and immutable tags. Its address as an output. I run `init`, `plan` and `apply` there myself, once.
-  **Why:** choice 1. The shelf has to exist before anything can be pushed, and has to survive the destroy button. *Recap:* a Terraform folder with its own state is what `00-setup/` already does.
-  *Check:* `terraform plan` shows 1 resource; after apply, `aws ecr describe-repositories` lists it. *Files:* `registry/providers.tf`, `registry/ecr.tf`, `registry/outputs.tf`. *New:* ECR.
+Create the repository before pushing an image. Keep this separate Terraform setup between sessions, as proposed in choice 1. Before local Terraform or AWS commands, run `export AWS_PROFILE=developer` and `aws login --profile developer`.
 
-- [ ] **9b. The lifecycle policy.** Dave's two rules: untagged images expire after 1 day (priority 1); of the tagged ones, keep the 10 newest (priority 2, the tag filter `*`, which ECR requires on a tagged rule).
-  **Why:** nothing deletes images by itself. Every deploy adds one, and every stored image is paid for. Count, not age, for tagged images: an age rule would delete my last good image after a month without deploys.
-  *Check:* `terraform plan`; after apply, the console's "preview" shows nothing to expire yet (Dave's check). *File:* `registry/ecr.tf`. *New:* lifecycle policies.
+- [ ] **9a. Create the ECR repository.**
 
-- [ ] **10. Push an image by hand.** `scripts/push-recommendations-image.sh`: it gets the account id from `aws sts get-caller-identity` (Dave: derive it, don't type it), logs Docker in with `aws ecr get-login-password | docker login --username AWS --password-stdin …`, builds, tags `local-<date-time>`, pushes, and prints the tag.
-  **Why:** Docker doesn't understand IAM, only a username and password, so ECR hands out a password valid for 12 hours, and the username is always `AWS`. The tag starts with the registry's address, which is how Docker knows where to push.
-  *Check:* the tag is printed and `aws ecr list-images` shows it; a second push after a one-line change says `Layer already exists` for nearly every layer. *File:* `scripts/push-recommendations-image.sh`. *New:* `docker login` with an ECR token; tag and push.
+  - Add `terraform/registry/` with its own Terraform configuration.
+  - Use the existing state bucket with a separate key: `06-online_store_product_catalog_api/registry/terraform.tfstate`.
+  - Enable `use_lockfile = true`, use `eu-west-1` and keep `profile` commented out, as in the main stack.
+  - Create the private repository `aws-hands-on-06-recommendations`.
+  - Enable basic scanning on push to check the image's OS packages for known vulnerabilities.
+  - Set tags to **immutable**, so a new image cannot overwrite an existing tag.
+  - Output the repository URL for tagging and pushing images.
+  - Run `terraform init`, `terraform plan` and `terraform apply` manually from `terraform/registry/`.
+
+  **Why:** the repository must exist before Docker can push an image. Separate state keeps it outside the main stack's destroy workflow, ready for the next session. *Recap from `00-setup/`:* each independent Terraform setup has its own state.
+
+  **Check:** the plan shows one new ECR repository. After applying, `aws ecr describe-repositories --repository-names aws-hands-on-06-recommendations --region eu-west-1` lists it, and the Terraform output shows its URL.
+
+  *Files:* `terraform/registry/providers.tf`, `terraform/registry/ecr.tf`, `terraform/registry/outputs.tf`. *New:* ECR.
+
+- [ ] **9b. Add the lifecycle policy.**
+
+  - Add `aws_ecr_lifecycle_policy` for this repository in `terraform/registry/ecr.tf`.
+  - Use the course's two cleanup rules:
+
+    | Priority | Images selected | Expiration rule |
+    |---|---|---|
+    | 1 | Untagged images | Expire images pushed more than one day ago. |
+    | 2 | Tagged images matching `*` | Keep the ten newest images by push time; expire older ones. |
+
+  - Set `tagPatternList = ["*"]` on the tagged rule; ECR requires a tag pattern or prefix for tagged-image rules.
+  - Plan and apply this change from `terraform/registry/`.
+  - Open the repository's lifecycle policy preview in the ECR console and inspect which images would expire.
+
+  **Why:** stored images accumulate and incur storage charges. Keeping a count of tagged images preserves recent versions even after a long break; an age-only rule could remove the last good image.
+
+  **Check:** the plan adds the lifecycle policy. After applying, the preview matches the two rules; the new repository has no images to expire yet. Eligible images are removed asynchronously, within 24 hours of meeting the criteria. See [ECR lifecycle policies](https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html).
+
+  *File:* `terraform/registry/ecr.tf`. *New:* lifecycle policies.
+
+- [ ] **10. Build, tag and push an image manually.**
+
+  - Add `scripts/push-recommendations-image.sh`.
+  - Read the account ID with `aws sts get-caller-identity` and use `eu-west-1` to form the registry address.
+  - Log Docker in with `aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin <registry-address>`.
+  - Build the image using Part B's Dockerfile, `golang/` build context and `linux/amd64` platform.
+  - Give each build a unique `local-<date-time>` tag and tag the image as `<repository-url>:<tag>`.
+  - Push that image with `docker push` and print the tag for the later deployment step.
+
+  **Why:** Docker needs ECR registry credentials. The AWS CLI uses the current IAM identity to obtain a password valid for **12 hours**; Docker uses it with username `AWS`. The repository URL in the image name tells Docker where to push. See [ECR authentication](https://docs.aws.amazon.com/AmazonECR/latest/userguide/registry_auth.html).
+
+  **Check:** run the script and confirm its printed tag appears in `aws ecr list-images --repository-name aws-hands-on-06-recommendations --region eu-west-1`. Repeat after a source change with a new tag: unchanged layers report `Layer already exists`, while changed layers are uploaded.
+
+  *File:* `scripts/push-recommendations-image.sh`. *New:* ECR login, image tagging and pushing.
 
 ##### Part D — The switch, and the network: a front door and a way out
 
-*Recap:* lesson 6 built the VPC with two private subnets, no way to the internet, and a free gateway endpoint for DynamoDB ([`notes/06-2-vpc.md`](./notes/06-2-vpc.md)).
+*Recap from lesson 6:* the VPC has two private subnets using its **main route table**, no internet route and a DynamoDB gateway endpoint. See [the VPC notes](./notes/06-2-vpc.md).
 
-- [ ] **11a. An internet gateway and two public subnets.** `10.0.101.0/24` in `eu-west-1a` and `10.0.102.0/24` in `eu-west-1b`, with their own route table: "anything not in the VPC goes to the internet gateway", and a link (`aws_route_table_association`) from each public subnet to it. A subnet without one quietly uses the VPC's main route table, and stays private. Always built, whatever the switch says: none of them cost anything.
-  **Why:** an internet-facing load balancer has to sit in subnets with a route to the internet, and in at least two availability zones. A subnet is "public" only because of that route.
-  *Check:* `terraform plan`. *File:* `vpc.tf`. *New:* internet gateway, public subnets, route tables and their links.
+Run these checks from `terraform/`. Deploy the main stack in Part F; plans here include earlier changes that have not been applied yet, so check what each step adds rather than expecting "No changes".
 
-- [ ] **11b. The switch.** A variable `recommendations_platform`, default `none`, with a `validation` block that only allows `none`, `fargate` or `ec2`; and a local, `recommendations_on`, true unless it's `none`.
-  **Why:** the agreed one-at-a-time design (top of this lesson). `none` is the default so a plain `apply`, in this lesson's early steps or any later lesson that doesn't need the service, builds none of the billed pieces. The validation turns a typo (`fargte`) into a clear error instead of quietly building nothing.
-  *Check:* `terraform plan -var recommendations_platform=fargte` fails with the validation's message; a plain `terraform plan` shows no changes. *Files:* `variables.tf`, `recommendations.tf`. *New:* variable validation.
+- [ ] **11a. Add an internet gateway and two public subnets.**
 
-- [ ] **11c. A NAT gateway, only while a platform is on.** One, in the `eu-west-1a` public subnet, with a fixed public address (an *Elastic IP*), and one new route (`aws_route`) in the VPC's **main** route table, the one the private subnets use since they have none of their own (lesson 6's DynamoDB route is there too): "anything not in the VPC goes to the NAT". All three with `count = local.recommendations_on ? 1 : 0`.
-  **Why:** choice 2. The tasks have no public address, but they must reach ECR (for the image) and CloudWatch (for logs). Through the NAT they can call out, and nothing outside can call in. Billed by the hour, hence the `count`: `1` builds it, `0` doesn't. A real production VPC has one per zone; one is enough here. The Lambdas share that table, so while a platform is on they could reach the internet too: harmless, and gone at `none`. DynamoDB still goes through its endpoint, because the more exact route wins.
-  *Check:* `terraform plan` shows nothing new; `terraform plan -var recommendations_platform=fargate` shows the NAT, its address and the route. *File:* `recommendations.tf`. *New:* NAT gateway, Elastic IP, `count` to switch a resource on or off.
+  - Attach an internet gateway to the existing VPC.
+  - Add the two public subnets:
 
-- [ ] **12. The load balancer's security group.** In, port 80 from anywhere. The rule out to the tasks comes in step 13b, from the module, since the tasks' group lives there. With the same `count` as the NAT.
-  **Why:** Dave's "the load balancer is reachable, the tasks are not". It's here, not in the module, because lesson 11's instances sit behind the same load balancer.
-  *Check:* `terraform plan -var recommendations_platform=fargate`. *File:* `recommendations.tf`. *Seen in lesson 6.*
+    | Availability zone | Subnet range |
+    |---|---|
+    | `eu-west-1a` | `10.0.101.0/24` |
+    | `eu-west-1b` | `10.0.102.0/24` |
+
+  - Create a separate public route table with `0.0.0.0/0` pointing to the internet gateway.
+  - Associate both public subnets with it using `aws_route_table_association`.
+  - Keep the existing private subnets on the main route table.
+  - Include these public-network resources regardless of the platform switch; the subnets, route table and internet gateway have no hourly charge of their own.
+
+  **Why:** the internet-facing ALB needs public subnets in two availability zones. The route to the internet gateway makes these subnets public. A subnet without an explicit association uses the VPC's main route table; its routes determine where traffic can go.
+
+  **Check:** `terraform plan` shows the internet gateway, two public subnets, their route table, internet route and associations. The existing private subnets keep their main-table routing.
+
+  *File:* `terraform/vpc.tf`. *New:* internet gateway, public subnets and route-table associations.
+
+- [ ] **11b. Add the platform switch.**
+
+  - Add `recommendations_platform`, defaulting to `none`.
+  - Add validation allowing only `none`, `fargate` or `ec2`.
+  - Add the local value `recommendations_on = var.recommendations_platform != "none"`.
+
+  **Why:** this implements the agreed one-platform-at-a-time design. The default leaves recommendations off, while validation catches typos before they can select the wrong configuration.
+
+  **Check:** `terraform plan -var='recommendations_platform=fargte'` fails with the validation message. A plain `terraform plan` uses `none`; adding the variable and local introduces no managed resources beyond the earlier steps.
+
+  *Files:* `terraform/variables.tf`, `terraform/recommendations.tf`. *New:* variable validation.
+
+- [ ] **11c. Add a NAT gateway while a platform is selected.**
+
+  - Allocate an **Elastic IP**, the public IPv4 address the NAT gateway will use.
+  - Create one public NAT gateway in the `eu-west-1a` public subnet, using that address.
+  - Add an `aws_route` to the VPC's main route table: `0.0.0.0/0` pointing to the NAT gateway.
+  - Set `count = local.recommendations_on ? 1 : 0` on the address, gateway and route: `1` creates them, `0` leaves them out.
+  - Keep the existing DynamoDB endpoint route. It is more specific than `0.0.0.0/0`, so DynamoDB traffic continues through the endpoint.
+  - Keep the Parameter Store and Firehose interface endpoints; the Lambdas must still work when the platform is `none`.
+
+  **Why:** private tasks need outbound access to download images from ECR and send logs to CloudWatch. The NAT gateway allows outgoing connections and replies without accepting new internet connections to the tasks. Creating it only while a platform is selected limits its running cost.
+
+  Both private subnets use the main route table, so this also gives their Lambdas outbound internet access while the platform is on. Use one NAT gateway here to limit learning costs; both subnets then depend on its availability zone for internet access. See [NAT gateway availability](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html) and [route priority](https://docs.aws.amazon.com/vpc/latest/userguide/route-tables-priority.html).
+
+  **Check:** a plain `terraform plan` omits the NAT gateway, Elastic IP and NAT route. `terraform plan -var='recommendations_platform=fargate'` includes all three, alongside the earlier public-network changes.
+
+  *File:* `terraform/recommendations.tf`. *New:* NAT gateway, Elastic IP and conditional resources with `count`.
+
+- [ ] **12. Add the ALB security group.**
+
+  - Create the group in the main stack with `count = local.recommendations_on ? 1 : 0`.
+  - Allow incoming TCP traffic on port **80** from `0.0.0.0/0`.
+  - Add the outbound rule to task port **8000** in step 13b, once the task security group exists in the Fargate module.
+
+  **Why:** clients reach the ALB, which forwards requests to the private tasks. Keep the ALB group in the main stack so lesson 11's EC2 platform can use it too. *Recap from lesson 6:* security groups control which connections are allowed.
+
+  **Check:** `terraform plan -var='recommendations_platform=fargate'` adds the ALB security group and its port-80 inbound rule. With the default `none`, both are omitted.
+
+  *File:* `terraform/recommendations.tf`. *Seen in lesson 6.*
 
 ##### Part E — ECS on Fargate, in its own module, one piece at a time
 
-Each step here is checked with `terraform plan -var recommendations_platform=fargate` (step 16 onwards adds `-var recommendations_image_tag=test`). Nothing is applied until Part F, so it's fine for the plan to show pieces that can't run yet. File names below are inside `terraform/modules/recommendations-fargate/` unless they say otherwise.
+Run the checks from `terraform/`:
 
-- [ ] **13a. The module, empty.** The folder with a `variables.tf` for its inputs (the name prefix, the VPC and private subnet ids, the table's name and ARN, the load balancer's ARN and security group) and an `outputs.tf`. In `recommendations.tf`, `module "recommendations_fargate"` with `source = "./modules/recommendations-fargate"`, `count = var.recommendations_platform == "fargate" ? 1 : 0`, and the inputs. Inputs are added as later steps need them.
-  **Why:** everything that is Fargate in one place, switched on or off as one. A module is to Terraform what a function is to Go: the stack calls it with arguments, and it can't see anything it isn't given.
-  *Check:* `terraform init` first (Terraform has to find a new module before it can use it; CI's `init` does it every run), then `terraform plan` shows no changes. *Files:* `variables.tf`, `outputs.tf`, and `terraform/recommendations.tf`. *New:* modules, `count` on a module.
+- **Steps 13a–15:** `terraform plan -var='recommendations_platform=fargate'`.
+- **Step 16 onwards:** `terraform plan -var='recommendations_platform=fargate' -var='recommendations_image_tag=test'`.
 
-- [ ] **13b. The tasks' security group.** In, port 8000 only from the load balancer's group (an input); out, anything. And the load balancer's rule out: port 8000 to this group.
-  **Why:** the tasks only take requests that come through the load balancer. By group, not address, because task addresses change. *Recap:* exactly lesson 6's cache group, which only lets the Lambdas in.
-  *Check:* `terraform plan`. *File:* `security_groups.tf`. *Seen in lesson 6.*
+Use `test` only as a plan placeholder; deployment needs a tag pushed in Part C. Keep the earlier pending changes in the plan and apply the main stack in Part F, after all pieces are connected.
 
-- [ ] **13c. The log group and the execution role.** The log group `/ecs/aws-hands-on-06-dev-recommendations`, with a retention period so old logs don't pile up. The execution role `aws-hands-on-06-dev-recommendations-execution`: trusted by `ecs-tasks.amazonaws.com`, with AWS's own `AmazonECSTaskExecutionRolePolicy` (pull from ECR, write logs).
-  **Why:** the first of the two roles: what ECS needs *before* my code runs. Without it, the task can't even download its image. *Recap:* a trust policy says who may use a role; the Lambdas' says `lambda.amazonaws.com`.
-  *Check:* `terraform plan`. *Files:* `iam.tf`, `ecs.tf`. *New:* the execution role.
+File names below are inside `terraform/modules/recommendations-fargate/` unless a full path is given.
 
-- [ ] **14. The task role.** `aws-hands-on-06-dev-recommendations-task`: trusted by `ecs-tasks.amazonaws.com`, allowed `dynamodb:GetItem` on the table and `dynamodb:Query` on its `category-index`, nothing else.
-  **Why:** the second role: what my Go code gets. The SDK in the container finds these credentials by itself, as it does in a Lambda.
-  *Check:* `terraform plan`. *File:* `iam.tf`. *New:* the task role.
+- [ ] **13a. Add the empty Fargate module.**
 
-- [ ] **15. The cluster.** `aws-hands-on-06-dev`, with Container Insights explicitly off.
-  **Why:** the box the service lives in. Creating it starts nothing and costs nothing (Dave). Container Insights bills per metric; phase 6 is about monitoring.
-  *Check:* `terraform plan`. *File:* `ecs.tf`. *New:* ECS cluster.
+  - Create `terraform/modules/recommendations-fargate/` with `variables.tf` and an empty `outputs.tf`.
+  - Declare inputs for the name prefix, VPC ID, private subnet IDs, table name and ARN, and ALB security group ID.
+  - Declare `image_tag` and `alb_arn` with empty defaults; connect them when steps 16 and 17b add their values.
+  - In `terraform/recommendations.tf`, add `module "recommendations_fargate"` with `source = "./modules/recommendations-fargate"`.
+  - Set its `count` to `var.recommendations_platform == "fargate" ? 1 : 0`.
+  - Pass the inputs already defined in the main stack; pass the ALB ARN after creating the ALB in step 17b.
 
-- [ ] **16. The task definition.** Fargate, `awsvpc` networking, 256 CPU (a quarter of a CPU) and 512 MB, Linux on `X86_64` (Dave: "architecture is not cosmetic"; the image is built for amd64). Both roles. One container: the image from the registry (a `data` lookup by name) with the tag from a new variable, `recommendations_image_tag`; port 8000; `essential`; `PRODUCTS_TABLE` and `PORT` as environment variables; logs to step 13c's group.
-  **Why:** the instruction card from the table at the top. The stack's `recommendations_image_tag` defaults to empty, with a `validation` that refuses an empty tag when the switch is `fargate`: a forgotten tag stops the apply instead of deploying something old, and with the switch off nobody has to pass a tag. Locally I pass it with `-var recommendations_image_tag=…`.
-  *Check:* `terraform plan -var recommendations_platform=fargate` without a tag fails with the validation's message; with `-var recommendations_image_tag=test` it shows the container definition. *Files:* `ecs.tf`, `variables.tf`, and `terraform/variables.tf`. *New:* task definitions, a validation that reads another variable.
+  **Why:** keep Fargate's resources together so the switch can create or remove the whole module. *Recap:* a module has inputs and outputs, similar to a Go function.
 
-- [ ] **17a. The target group.** Port 8000, target type `ip` (each task has its own address, from `awsvpc`), health check `GET /health` expecting 200, and draining (`deregistration_delay`) of 30 seconds.
-  **Why:** the list of healthy tasks the load balancer can send requests to. ECS adds and removes the tasks itself, never by hand. The default health check path is `/`, which every task would fail (Dave).
-  *Check:* `terraform plan`. *File:* `alb.tf`. *New:* target groups, health checks.
+  **Check:** run `terraform init` to register the new module, then the plan command above. The empty module adds no managed resources; earlier pending changes remain visible. CI already runs `init` on each run.
 
-- [ ] **17b. The load balancer, and its listener in the module.** In `terraform/recommendations.tf`, with the switch's `count`: an internet-facing ALB in the two public subnets with step 12's security group, and the output `recommendations_url` (`http://` plus its DNS name, empty while the switch is `none`). In the module: a listener on port 80 forwarding to step 17a's target group.
-  **Why:** the one stable address, shared by both platforms; the listener belongs to whichever module is on, so the switch decides where `:80` leads. No HTTPS yet: it needs a domain name and a certificate (see "After the course"). **The switch only changes from `none`.** To go from Fargate to EC2, apply `none` (or destroy) first. Straight across, the new listener is added while the old one is still draining, and AWS refuses a second listener on port 80 (`DuplicateListener`). Running apply again fixes it.
-  *Check:* `terraform plan`. *Files:* `alb.tf`, and `terraform/recommendations.tf`, `terraform/outputs.tf`. *New:* the ALB, listeners.
+  *Files:* `variables.tf`, `outputs.tf`, `terraform/recommendations.tf`. *New:* modules, `count` on a module.
 
-- [ ] **18a. The service.** On the cluster, with the task definition, `desired_count = 2`, Fargate, in the private subnets, with the tasks' security group, and no public IP.
-  **Why:** the part that keeps the tasks running. ECS spreads the 2 copies across the two zones by itself.
-  *Check:* `terraform plan`. *File:* `ecs.tf`. *New:* ECS services.
+- [ ] **13b. Add the tasks' security group.**
 
-- [ ] **18b. The service behind the load balancer.** A `load_balancer` block (the target group, the container's name and port 8000), a short grace period before health checks count, and a `depends_on` on the listener.
-  **Why:** this is what makes ECS register each new task with the target group, and remove it when it stops. The grace period gives a starting task a few seconds before a failed health check counts against it.
-  *Check:* `terraform plan`. *File:* `ecs.tf`.
+  - Allow incoming TCP traffic on port **8000** only from the ALB's security group, supplied as an input.
+  - Allow outbound IPv4 traffic from the tasks.
+  - Add the ALB's outbound rule: TCP port **8000** to the tasks' security group.
 
-- [ ] **18c. A failed deploy rolls back by itself.** The deployment circuit breaker, with rollback on.
-  **Why:** if new tasks keep failing to start or fail their health checks, ECS gives up and goes back to the last working task definition, instead of retrying forever.
-  *Check:* `terraform plan`. *File:* `ecs.tf`. *New:* the deployment circuit breaker.
+  **Why:** only the ALB should send requests to the tasks. Referencing security groups keeps the rules valid when task IP addresses change. *Recap from lesson 6:* the cache group similarly allows connections only from the Lambda group.
+
+  **Check:** the plan shows the task group, its inbound and outbound rules, and the ALB's rule to reach it on port 8000.
+
+  *File:* `security_groups.tf`. *Seen in lesson 6.*
+
+- [ ] **13c. Add the log group and execution role.**
+
+  - Create `/ecs/aws-hands-on-06-dev-recommendations` with an explicit log-retention period.
+  - Create `aws-hands-on-06-dev-recommendations-execution`.
+  - Set its trust policy to allow `ecs-tasks.amazonaws.com` to assume it.
+  - Attach AWS's `AmazonECSTaskExecutionRolePolicy` for ECR image pulls and CloudWatch log writes.
+
+  **Why:** ECS uses the execution role to download the image and send container logs. Those permissions support startup and logging while the program runs. See the [task execution role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html).
+
+  *Recap:* a trust policy says who can assume the role. Lambda roles trust `lambda.amazonaws.com`; these ECS roles trust `ecs-tasks.amazonaws.com`.
+
+  **Check:** the plan shows the log group, execution role and managed-policy attachment.
+
+  *Files:* `iam.tf`, `ecs.tf`. *New:* the execution role.
+
+- [ ] **14. Add the task role.**
+
+  - Create `aws-hands-on-06-dev-recommendations-task`, trusting `ecs-tasks.amazonaws.com`.
+  - Allow `dynamodb:GetItem` on the products table ARN.
+  - Allow `dynamodb:Query` on `<table-arn>/index/category-index`.
+
+  **Why:** the Go program uses this role to find the requested product and others in its category. The SDK obtains temporary credentials automatically. These are the application's permissions, separate from ECS's image-pull and logging permissions. See the [task role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html).
+
+  **Check:** the plan shows the task role with reads scoped to the table and its category index, without product-write permissions.
+
+  *File:* `iam.tf`. *New:* the task role.
+
+- [ ] **15. Add the ECS cluster.**
+
+  - Create the cluster `aws-hands-on-06-dev`.
+  - Set Container Insights explicitly to disabled.
+
+  **Why:** the cluster groups the service and tasks; creating it alone starts no tasks. ECS on Fargate has [no separate cluster charge](https://aws.amazon.com/ecs/pricing/). Keep the additional Container Insights monitoring for phase 6.
+
+  **Check:** the plan adds the cluster with Container Insights disabled.
+
+  *File:* `ecs.tf`. *New:* ECS cluster.
+
+- [ ] **16. Define how a task runs.**
+
+  - Add the main stack's `recommendations_image_tag` variable, defaulting to empty.
+  - Validate that it contains a non-empty tag whenever `recommendations_platform` is `fargate`.
+  - Pass it into the module's `image_tag` input in `terraform/recommendations.tf`.
+  - Look up `aws-hands-on-06-recommendations` with an ECR repository data source inside the Fargate module.
+  - Add the task definition with these settings:
+
+    | Setting | Value |
+    |---|---|
+    | Launch type and network | Fargate with `awsvpc` networking |
+    | CPU and memory | `256` CPU units (0.25 vCPU), `512` MB |
+    | Operating system and architecture | Linux, `X86_64`, matching Part B's `linux/amd64` image |
+    | IAM roles | Step 13c's execution role and step 14's task role |
+    | Container | One essential container named `recommendations` |
+    | Image | The ECR repository URL plus the supplied tag |
+    | Container port | `8000` |
+    | Environment | `PRODUCTS_TABLE` set to the table name, `PORT=8000` |
+    | Logging | `awslogs`, using step 13c's group, `eu-west-1` and a stream prefix |
+
+  **Why:** the task definition gives ECS the settings needed to start a copy of the program. Requiring a tag when Fargate is selected catches a forgotten image choice; with the switch at `none`, no tag is needed. See [Fargate task definitions](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html).
+
+  **Check:** a Fargate plan without an image tag fails validation. With `recommendations_image_tag=test`, the plan shows the task definition and expected image URL. A default `none` plan requires no tag and omits the Fargate module's resources.
+
+  *Files:* `ecs.tf`, `terraform/variables.tf`, `terraform/recommendations.tf`. *New:* task definitions, validation that reads another variable.
+
+- [ ] **17a. Add the target group.**
+
+  - Create an HTTP target group on port **8000**, with target type **`ip`**.
+  - Check `GET /health` and expect status **200**.
+  - Set `deregistration_delay` to **30 seconds** to allow requests already running to finish when a task is removed.
+
+  **Why:** the target group lists the task addresses the ALB can send requests to. `awsvpc` gives each task its own IP, so use IP targets. Set `/health` explicitly; the default path `/` is not a health route in this service.
+
+  **Check:** the plan shows an IP target group on port 8000, `/health` checks expecting 200, and the 30-second draining setting.
+
+  *File:* `alb.tf`. *New:* target groups, health checks.
+
+- [ ] **17b. Add the ALB and listener.**
+
+  - In `terraform/recommendations.tf`, create an internet-facing ALB in the two public subnets, using step 12's security group.
+  - Use `count = local.recommendations_on ? 1 : 0` so either platform can use it.
+  - Pass its ARN into the module's `alb_arn` input.
+  - In the module, add an HTTP listener on port **80**, forwarding to step 17a's target group.
+  - In `terraform/outputs.tf`, add `recommendations_url`: `http://` plus the ALB's DNS name, or empty when the platform is `none`.
+
+  **Why:** clients use the ALB's DNS name while task addresses can change. The ALB belongs to the main stack; each platform supplies its own listener and targets. HTTPS needs a domain and certificate, covered under "After the course".
+
+  Switch platforms through `none`, or destroy first, before selecting the other platform. Both modules use port 80, so replacing them directly can cause a listener conflict. Removing and recreating the ALB can change its DNS name; read the new URL after deployment.
+
+  **Check:** the plan shows the ALB, port-80 listener, forwarding target group and URL output. With `none`, the ALB and listener are omitted and the URL is empty.
+
+  *Files:* `alb.tf`, `terraform/recommendations.tf`, `terraform/outputs.tf`. *New:* the ALB, listeners.
+
+- [ ] **18a. Add the ECS service.**
+
+  - Create the service on step 15's cluster using step 16's task definition.
+  - Select Fargate and set `desired_count = 2`.
+  - Supply both private subnet IDs and step 13b's task security group.
+  - Disable public IP assignment.
+
+  **Why:** the service maintains the desired number of tasks and replaces failed ones. ECS manages their placement across the available zones.
+
+  **Check:** the plan shows a Fargate service requesting two tasks in the private subnets, with the task group and public IP assignment disabled.
+
+  *File:* `ecs.tf`. *New:* ECS services.
+
+- [ ] **18b. Connect the service to the ALB.**
+
+  - Add the service's `load_balancer` block with the target group ARN, container name `recommendations` and port **8000**.
+  - Set a short `health_check_grace_period_seconds` so failed checks do not count against a task immediately after startup.
+  - Add a service `depends_on` for the listener, so the target group is attached to the ALB before ECS uses it.
+  - At the main stack's module call, add a dependency on the NAT route so the outbound network is ready before tasks start.
+
+  **Why:** this lets ECS register new task IPs with the target group and remove them when tasks stop. The grace period allows startup time; the dependencies put the listener and outbound route in place before the service starts.
+
+  **Check:** the plan shows the service's target group, matching container name and port, and startup grace period. Review the explicit listener and NAT-route dependencies in the configuration.
+
+  *Files:* `ecs.tf`, `terraform/recommendations.tf`.
+
+- [ ] **18c. Enable deployment failure detection and rollback.**
+
+  - Enable the deployment circuit breaker on the service's rolling deployments.
+  - Enable its rollback option.
+
+  **Why:** ECS marks a deployment as failed when its new tasks repeatedly fail to start or become healthy. It can then roll back to a previous completed deployment. The first deployment has no previous version to restore. See [ECS deployment failure handling](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html).
+
+  **Check:** the plan shows both circuit-breaker and rollback settings enabled.
+
+  *File:* `ecs.tf`. *New:* the deployment circuit breaker.
 
 ##### Part F — For real, by hand first
 
-- [ ] **19. The first deploy.** In order: step 10's script (it prints the tag), `./build.sh`, then `terraform apply -var recommendations_platform=fargate -var recommendations_image_tag=<the tag>`. Then `curl $(terraform output -raw recommendations_url)/health` and `/recommendations/prod_001`. In the console: 2 tasks running, 2 healthy targets, one in each zone, and the log lines in the new log group.
-  **Why:** the whole chain from the top of this lesson, run once by hand so I can see each piece appear.
-  *Check:* mine. Both `curl`s answer, `prod_001` gets `prod_002`, and the log line has its five fields.
+Run these deployment checks manually. Before starting, run `export AWS_PROFILE=developer` and `aws login --profile developer`.
 
-- [ ] **20. Watch it heal.** With a `curl` loop running, I stop one task by hand (`aws ecs stop-task`; I run it). The service starts a replacement within about 30 seconds, and the loop keeps getting answers from the other task.
-  **Why:** Dave's "desired count is a contract, not a starting value". This is what the service is for.
-  *Check:* mine. Back to 2 running; no failed `curl`.
+- [ ] **19. Deploy and inspect the service.**
 
-- [ ] **21. Roll out a new version.** A small visible change (say, a `count` field in the answer), a new image with step 10's script, and `apply` with the switch at `fargate` and the new tag. The plan shows a new task definition revision; ECS starts 2 new tasks, waits for them to be healthy, then drains and stops the old ones.
-  **Why:** this is what every future deploy looks like. The `curl` loop shows the answer change with no failed requests in between.
-  *Check:* mine. The new field appears; ECR holds both images; the task definition is at revision 2.
+  - From the tutorial root, run `./scripts/push-recommendations-image.sh` and keep the printed image tag.
+  - From `golang/`, run `./build.sh` to rebuild the Lambda binaries before applying the main stack.
+  - From `terraform/`, run `terraform plan -var='recommendations_platform=fargate' -var='recommendations_image_tag=<printed-tag>'`, replacing the placeholder with the tag just pushed.
+  - Review the plan, then run `terraform apply` with those same two variable values.
+  - Run `../scripts/seed-products.sh` from `terraform/` so the products exist in the new table.
+  - Set `RECOMMENDATIONS_URL=$(terraform output -raw recommendations_url)`.
+  - Call `curl -fsS "$RECOMMENDATIONS_URL/health"` and `curl -fsS "$RECOMMENDATIONS_URL/recommendations/prod_001"`.
+  - In the ECS console, confirm two tasks are running across the two availability zones. In the ALB target group, confirm both targets are healthy.
+  - Open `/ecs/aws-hands-on-06-dev-recommendations` in CloudWatch and inspect the request logs.
+
+  **Why:** follow the full path once by hand: build, push, deploy, seed and request. *Recap:* Terraform packages the Lambda binaries but does not compile them; rebuild before every manual apply.
+
+  **Check (mine):** `/health` returns `{"status":"ok"}`, `prod_001` gets `prod_002`, and the request log includes `method`, `path`, `status`, `duration_ms` and `request_id`. Two tasks and two healthy targets are visible, one in each zone.
+
+- [ ] **20. Watch ECS replace a stopped task.**
+
+  - Keep requesting the recommendations route in a loop:
+
+    ```bash
+    while true; do
+      curl -fsS --max-time 5 -w '\nHTTP %{http_code}\n' "$RECOMMENDATIONS_URL/recommendations/prod_001"
+      sleep 1
+    done
+    ```
+
+  - In another terminal, choose one running task in the ECS console and copy its ARN.
+  - Stop it with `aws ecs stop-task --cluster aws-hands-on-06-dev --task '<task-arn>' --region eu-west-1 --profile developer`, replacing the placeholder with that ARN.
+  - Watch the service's events and task list as ECS starts a replacement, then check its target becomes healthy.
+  - Allow for image download, startup and health checks; replacement time varies.
+  - Stop the request loop with Ctrl+C after the service returns to two healthy tasks.
+
+  **Why:** the service maintains its desired count. When one task stops, ECS creates another; the ALB can continue serving requests through the remaining healthy task. See [ECS service replacement](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs_services.html).
+
+  **Check (mine):** the service returns to two running tasks and two healthy targets, and the request loop records no failed requests during this check.
+
+- [ ] **21. Roll out a new version.**
+
+  - Make one small visible change, such as adding a `count` field to the recommendations response.
+  - Update the affected unit tests and run `go test -tags unit ./...` from `golang/`.
+  - Run step 10's push script again and keep the new image tag.
+  - From `golang/`, run `./build.sh` again before applying.
+  - From `terraform/`, plan with `recommendations_platform=fargate` and the new `recommendations_image_tag`; confirm the task definition changes.
+  - In another terminal, read the URL again with step 19's output command from `terraform/`, then start step 20's request loop.
+  - Apply the reviewed change with the same platform and new image tag.
+  - Watch ECS start the new tasks, check their health, and drain and stop the old tasks.
+  - After the rollout completes, confirm both running tasks use the new task definition revision and stop the loop.
+
+  **Why:** a new image tag changes the task definition and triggers a rolling deployment. Responses can come from either version while both are running. See [ECS rolling deployments](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-type-ecs.html).
+
+  **Check (mine):** the new field appears, both running tasks use the new revision, ECR holds the previous and new image tags, and the request loop records no failed requests. Compare revision numbers before and after; the new revision need not be exactly `2`.
 
 ##### Part G — The apply button does it all
 
-- [ ] **22a. The switch on the apply button.** A second `workflow_dispatch` input, `recommendations_platform`, a choice of `none`, `fargate` and `ec2` (`ec2` only works from lesson 11), default `none`. The input's `description` says "change platform only from none", so the rule shows on the button itself. The plan and apply jobs pass it with `-var`, plus `-var recommendations_image_tag=${{ github.sha }}`. On a push there's no input, so the plan job plans `fargate`, the platform being built. The destroy job passes nothing: `terraform destroy` removes everything in the state, whatever the switch says.
-  **Why:** the button picks the platform as I pick it locally with `-var`. The plan never pulls the image, so the tag only has to look right.
-  *Check:* a push: the plan job is green and shows the Fargate pieces. *File:* the workflow. *New:* a `choice` input feeding Terraform.
+Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 0's permission update and Part C's registry setup before checking these changes. Keep the existing OIDC roles and manual **apply** and **destroy** actions on `main`.
 
-- [ ] **22b. The apply job pushes the image, when the switch is `fargate`.** After the Go build, steps with `if: inputs.recommendations_platform == 'fargate'`: log in to ECR (`aws-actions/amazon-ecr-login`), `docker build`, and `docker push` tagged with `github.sha`; then `terraform apply` with the same tag.
-  **Why:** the same order as step 19, by machine. The image must be on the shelf before Terraform points the service at it. *Recap:* the apply job already builds the Go binaries before `apply`, for the same reason.
-  *Check:* the apply button with `fargate` is green, and ECR has an image tagged with the commit; with `none`, the push steps are skipped. *File:* the workflow. *Seen in the interlude.*
+- [ ] **22a. Add the platform choice to the workflow.**
 
-- [ ] **23. End-to-end tests for the service.** In `golang/e2e/`: `/health` answers 200, and `/recommendations/prod_001` contains `prod_002`. The apply job passes `RECOMMENDATIONS_URL` from the Terraform output, as it already does for the API's address; when it's empty (the switch at `none`), the tests skip with `t.Skip`. They only talk to the `:80` door, so lesson 11 reuses them unchanged.
-  **Why:** proves the deployed chain works on every apply, not just the first time I tried it. *Recap:* lesson 5's end-to-end tests.
-  *Check:* the apply button is green with `fargate` (the tests run) and with `none` (they're skipped). *Files:* `e2e/recommendations_test.go`, the workflow. *Seen in lesson 5.*
+  - Add a `workflow_dispatch` choice input named `recommendations_platform`, with `none`, `fargate` and `ec2`; default to `none`.
+  - Explain in its description: switch through `none` before changing platforms; `ec2` is available after lesson 11.
+  - On a manual run, pass the selected platform to the plan and apply jobs with `-var`.
+  - On a matching push, have the plan job use `fargate` to check this lesson's configuration.
+  - Pass `github.sha` as `recommendations_image_tag` in both plan and apply.
+  - Keep the destroy job working from the main stack's state, without platform or image-tag arguments. The registry has separate state and stays outside this destroy.
 
-- [ ] **24. Notes and clean-up.** Lesson 10 in the README (what I built, what tripped me up), `docs/notes/10-1-containers.md`, then destroy. The ECR repository stays, on purpose (choice 1).
+  **Why:** the dropdown supplies the same platform choice as the local Terraform command. A plan can refer to the commit's image tag before it is pushed: it reads the repository metadata but does not start a task or download that image.
+
+  **Check:** a matching push runs tests and produces a green plan showing the Fargate configuration. A manual run passes its selected platform to the plan job. Apply and destroy still run only through their manual actions on `main`.
+
+  *File:* the workflow. *New:* a `choice` input feeding Terraform.
+
+- [ ] **22b. Prepare the image in the apply job.**
+
+  - Keep the Go build before `terraform apply`.
+  - After assuming the existing apply role, run the image steps only when `inputs.recommendations_platform == 'fargate'`.
+  - Check ECR for an image tagged with `github.sha`. Reuse it if present; build and push only when that tag is missing. Fail the job on other lookup errors.
+  - For a missing tag, log in with `aws-actions/amazon-ecr-login`, then build and push using Part B's Dockerfile, `golang/` context and `linux/amd64` platform.
+  - Apply with the selected platform and that same commit tag.
+  - Keep the existing product seed step after apply.
+
+  **Why:** the image must exist before ECS starts the service. Reusing a tag lets the same commit be deployed again without trying to overwrite Part C's immutable tag. See [ECR tag immutability](https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-tag-mutability.html) and the [ECR login action](https://github.com/aws-actions/amazon-ecr-login).
+
+  **Check:** applying with `fargate` succeeds and ECR contains the commit tag. Repeating the run for the same commit reuses that image. With `none`, the image steps are skipped.
+
+  *File:* the workflow. *Seen in the CI interlude.*
+
+- [ ] **23. Add end-to-end tests for recommendations.**
+
+  - Add `golang/e2e/recommendations_test.go` with the `//go:build e2e` tag.
+  - Check that `/health` returns 200 and `/recommendations/prod_001` contains `prod_002`.
+  - Reuse the existing HTTP test helpers.
+  - Set `wait_for_steady_state = true` on the Fargate ECS service, so apply waits for the deployment to settle before the tests run.
+  - Read `recommendations_url` from Terraform after apply and pass it as `RECOMMENDATIONS_URL`, alongside the existing `API_URL`.
+  - Require a non-empty recommendations URL when `fargate` is selected, so a missing output fails the job.
+  - When the URL is empty at `none`, skip only the recommendations tests with `t.Skip`; keep the product API tests running.
+  - Run the group from `golang/` with `go test -tags e2e ./... -v`, after the existing seed step.
+
+  **Why:** check the deployed service on every apply. Waiting for ECS avoids starting these checks while its tasks are still launching; see [the provider's service-wait setting](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/ecs_service.html.markdown). The tests use the ALB's HTTP address, so lesson 11 can reuse them for EC2.
+
+  **Check:** the apply workflow is green with `fargate`, and its log shows the recommendations tests running. With `none`, those tests are marked skipped while the API tests still run.
+
+  *Files:* `golang/e2e/recommendations_test.go`, `terraform/modules/recommendations-fargate/ecs.tf`, the workflow. *Seen in lesson 5.*
+
+- [ ] **24. Write notes and clean up.**
+
+  - Add lesson 10 to the README: what I built and what tripped me up.
+  - Write `docs/notes/10-1-containers.md`.
+  - Run the **destroy** workflow at the end of the session.
+  - Keep the ECR repository and retained images between sessions, as proposed in choice 1.
+
+  **Check (mine):** the destroy workflow completes, and the separately managed ECR repository remains available.
 
 Not built, and why (proposed 2026-10-10):
-- **Amazon EKS (Kubernetes):** the course only mentions it, for teams already on Kubernetes; it has more to run and look after.
-- **The EC2 launch type:** not having servers to look after is the whole point of Fargate. Phase 3's EC2 lesson covers EC2.
-- **Service auto scaling** (the desired count follows a metric): Dave's "in production" advice. A fixed 2 is enough to learn the service; it's in "After the course".
-- **HTTPS on the load balancer:** it needs a domain name and an ACM certificate; it's in "After the course".
-- **Container Insights:** it bills per metric; phase 6 is about monitoring.
-- **Fargate Spot:** cheaper, but AWS can take the task back with two minutes' warning. Not worth it for two tiny tasks.
-- **Calling the service through API Gateway:** it needs a VPC link. The course calls the load balancer directly; it's in "After the course".
-- **The cache for the service:** one more security group rule and nothing new to learn; the recommendations read two small items.
-- **The course's Flask app:** 06 is Go.
+
+- **Amazon EKS (Kubernetes):** the course mentions it for teams already using Kubernetes. Keep this lesson focused on ECS Fargate.
+- **ECS with EC2 capacity:** use Fargate here so AWS manages the servers. Lesson 11 runs the same Go program directly on EC2.
+- **Service auto scaling:** keep a fixed desired count of two while learning the service. Scaling that count from a metric is listed under "After the course".
+- **HTTPS on the ALB:** the domain name and ACM certificate are listed under "After the course".
+- **Container Insights:** leave the additional monitoring and its charges for phase 6.
+- **Fargate Spot:** use standard Fargate for these two small tasks. Spot capacity can be interrupted with [two minutes' warning](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-capacity-providers.html).
+- **Calling the service through API Gateway:** follow the course by calling the ALB directly. API Gateway integration is listed under "After the course"; a [private integration uses a VPC link](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-private.html).
+- **Caching recommendations:** read the small product dataset directly from DynamoDB; caching was covered in lesson 6.
+- **The course's Flask app:** implement the service in Go.
 
 ### Lesson 11 — Building APIs on Amazon EC2
 
-The course's *AWS Developer - Building APIs on Amazon EC2*: one module in four lessons. First, choosing EC2 or Lambda, instance types, and connecting with SSH or Session Manager. Second, setting up an instance (user data, IAM roles, environment variables). Third, running the API under a process manager (Gunicorn, systemd). Fourth, a load balancer and Auto Scaling. The course's code is in `aws-skill-builder/training/aws_developer/11-building_apis_on_amazon_ec2/`. Comes after lesson 10 and builds on it: same VPC, same load balancer, same Go program, and lesson 10's switch set to `ec2`.
+Run lesson 10's Go recommendations service on EC2, using the existing VPC, ALB configuration and platform switch.
 
-**Who writes it:** Claude, one step at a time, and I review.
+The course has one module with four lessons:
 
-**Scope agreed, 2026-10-11: the full build, CI included**, though the store doesn't need EC2; it's built to learn the platform. The other options were notes only, or one instance for one session. **One platform at a time** (agreed the same day): everything EC2 is its own module, built when lesson 10's switch `recommendations_platform` is `ec2`, so Fargate and EC2 are never up together. After this lesson I choose which one is the default. **The steps and the choices below are still proposed, to be agreed on the day lesson 11 starts.** Small steps, each with a **why**, as in lesson 10.
+- Choose EC2 or Lambda, understand instance types, and connect with SSH or Session Manager.
+- Set up an instance with user data, an IAM role and environment variables.
+- Run the API under a process manager, using Gunicorn and systemd in the course.
+- Add a load balancer and Auto Scaling.
 
-#### The lesson in plain words (read this first)
+Course reference: [Building APIs on Amazon EC2](../../aws-skill-builder/training/aws_developer/11-building_apis_on_amazon_ec2/).
 
-**EC2 is a whole computer I rent.** Lambda runs a function. Fargate runs a container, and AWS looks after the machine under it. EC2 gives me the machine itself: a Linux server where I choose the operating system, install what I need, and keep it running. It's the most control and the most to look after. Its reasons are the same three as lesson 10's (long jobs, my own runtime, staying up), plus "I need the operating system itself".
+**Agreed scope, 2026-10-11:**
 
-**The pieces, in the order they're used:**
+- Build the full EC2 version, including CI, to learn the platform and compare it with Fargate.
+- Reuse the recommendations program; keep the product API on Lambda.
+- Put EC2 resources in `terraform/modules/recommendations-ec2/`, selected by `recommendations_platform=ec2`.
+- Run one platform at a time. Switch through `none`, or destroy first, before changing between Fargate and EC2.
+- Choose the default platform after trying both.
 
-| # | Piece | In plain words |
+**The steps and remaining choices are proposed, not agreed yet. Agree them before starting this lesson's build.** Work in small steps, each with a **why**, as in lesson 10.
+
+#### The lesson in plain words
+
+**What EC2 gives me:**
+
+- Lambda runs a function; Fargate runs a container while AWS manages its host.
+- EC2 gives me a virtual machine where I choose the operating system and manage the program, configuration and updates.
+- Long-running work, runtime requirements and services that stay running can fit containers or EC2. Choose EC2 when the workload also needs control of the host operating system or machine setup.
+
+**The pieces:**
+
+| # | Piece | What it does here |
 |---|---|---|
-| 1 | **AMI** | The disk image a new instance starts from. Amazon Linux 2023 here. |
-| 2 | **Instance type** | The size of the computer. `t3.micro` is 2 small CPUs and 1 GB. *Burstable*: it saves up CPU credits while idle and spends them in bursts (Joe's video). |
-| 3 | **User data** | A script that runs **once**, as root, the first time the instance boots. It sets the machine up, so nobody has to log in and do it by hand. |
-| 4 | **systemd** | Linux's own process manager. It starts my program when the machine boots and restarts it if it crashes. The course's Gunicorn + systemd. |
-| 5 | **Instance profile** | How an EC2 instance gets a role. My Go code finds the credentials by itself, as in a Lambda or a container. Never keys in a file. |
-| 6 | **Session Manager** | A way in without SSH: no key file, no open port. The instance's agent calls *out* to AWS, and I get a shell through that (Dave's demo). |
-| 7 | **Launch template** | The recipe for an instance: AMI, size, role, security group, user data. EC2's version of lesson 10's task definition. |
-| 8 | **Auto Scaling group** | "Keep at least 2 instances running, at most 4." It replaces a broken one and adds more when it's busy. EC2's version of lesson 10's service. |
-| 9 | **Load balancer** | The same idea as lesson 10, and here the same ALB: the switch decides whether its `:80` door leads to Fargate or to EC2. |
+| 1 | **AMI** | The starting image for each instance, using Amazon Linux 2023. |
+| 2 | **Instance type** | The machine's capacity: `t3.micro` has 2 vCPUs and 1 GiB of memory. CPU credits allow bursts above its baseline performance. |
+| 3 | **User data** | The setup script, running as root on the first boot by default. It downloads the binary and configures the service. |
+| 4 | **systemd** | Starts the Go server at boot and restarts it after a crash. |
+| 5 | **Instance profile** | Holds the instance's IAM role. The Go SDK uses its temporary credentials automatically. |
+| 6 | **Session Manager** | Provides an IAM-controlled shell through the instance agent, without an SSH key or inbound SSH rule. |
+| 7 | **Launch template** | Defines the AMI, instance type, instance profile, security group and user data; similar to a task definition in lesson 10. |
+| 8 | **Auto Scaling group** | Maintains the desired instance count and replaces unhealthy instances. Later, a CPU scaling policy adjusts the count between two and four. |
+| 9 | **ALB** | Uses port 80 to forward requests to the selected platform's target group, using the shared ALB configuration from lesson 10. |
 
-**Two kinds of "fix it by itself":**
-- **The program crashes:** systemd restarts it, on the same machine, in 3 seconds.
-- **The program is stuck, or the machine is broken:** the load balancer's health check fails, so the Auto Scaling group throws the machine away and launches a new one from the launch template.
+**Two ways to recover:**
 
-**What Go changes.** The course installs Python, `pip`, a virtual environment and Gunicorn with 4 workers. A Go program is one file with no runtime to install, and Go's `net/http` already serves each request in its own goroutine on every CPU core. So the user data only has to download one binary and start it; there's no Gunicorn and no `-w 4`.
+- **Restart the program:** after a crash, systemd waits three seconds before attempting a restart on the same instance.
+- **Replace the instance:** configure the Auto Scaling group to use ALB health checks as well as EC2 checks. If an instance stays unhealthy, the group replaces it using the launch template. See [Auto Scaling health checks](https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-health-checks.html).
+
+**What Go changes:**
+
+- The course installs Python, `pip`, a virtual environment and Gunicorn with four workers.
+- Build a static Go binary with its runtime included, then download it from S3 and start it with systemd.
+- Use Go's `net/http` server for concurrent requests; no Gunicorn worker setup is needed.
 
 ```text
-a request:  curl ──► ALB :80 ──► instance (private subnet, port 8000) ──► systemd keeps the Go binary running ──► DynamoDB
-a deploy:   go build ──► upload the binary to S3 ──► terraform apply (a new launch template version)
-            ──► instance refresh: new instances boot, user data downloads the binary, /health passes ──► old instances are terminated
+Request: curl → ALB :80 → Go server on private EC2 instance :8000 → DynamoDB
+Startup: instance boots → user data downloads binary → systemd starts server
+Deploy:  build → upload to a new S3 path → new launch template version → rolling instance refresh
 ```
+
+The refresh replaces existing instances in batches while keeping part of the service healthy. Updating a launch template alone only changes future instances; configure the refresh to update the running ones too.
 
 #### What 06 builds
 
-**The same recommendations program from lesson 10, now on EC2:** 2 `t3.micro` instances in an Auto Scaling group, in the private subnets, behind lesson 10's load balancer on port 80. Same Go code and same answers, with no change to the Go: the program is started by systemd instead of ECS, and gets its credentials from an instance profile instead of a task role. All of it sits in `terraform/modules/recommendations-ec2/`, built when the switch is `ec2`; with the switch at `fargate` it's lesson 10's tasks instead. Lesson 10 and 11 are the same service on two platforms: what Fargate did for me, and what I do myself on EC2.
+**The service:**
 
-**To be honest about it**, as in lesson 10: the store doesn't need EC2, and a real project wouldn't build one service for two platforms. It's done to learn EC2 and compare it with Fargate, and the product API stays on Lambda.
+- Serve `GET /recommendations/{id}` with the same Go code and responses as lesson 10.
+- Start with one instance to inspect its setup, then run two `t3.micro` instances across the private subnets behind the ALB.
+- Use an Auto Scaling group with a minimum of two and maximum of four once scaling is added.
+- Start the server with systemd and provide AWS credentials through an instance profile.
+- Store the binaries in an artifacts bucket managed by `terraform/registry/`, kept between sessions.
+- Reuse lesson 10's end-to-end tests against the ALB URL. Read the current URL after recreating the ALB.
 
-**Cost:** lesson 10's front door (load balancer and NAT gateway, about $0.075/h) plus 2 `t3.micro` instances, about $0.025/h. Roughly $0.10/h, as Fargate, since the two are never up together. Destroy straight after each session.
+**Cost:** use roughly **$0.10/hour as an initial estimate** for the ALB, one NAT gateway and two small instances, before EBS disks, public IPv4 and traffic charges. Recheck current `eu-west-1` rates before deploying: [EC2 pricing](https://aws.amazon.com/ec2/pricing/on-demand/), [NAT and public IPv4 pricing](https://aws.amazon.com/vpc/pricing/), and [ALB pricing](https://aws.amazon.com/elasticloadbalancing/pricing/). Scaling to more instances increases the cost.
 
-**Choices to agree:**
-1. **What runs on EC2: lesson 10's recommendations program, picked by the switch** (agreed 2026-10-11). *The other ways:* move the product API to EC2, which means rewriting every Lambda handler as an HTTP server (a lot of code, nothing new to learn about EC2); or both platforms up at once on two doors (`:80` and `:8080`), which doubles the cost of a session and makes the plan say "both" everywhere.
-2. **How the program gets onto an instance. Recommended: the Go binary from an S3 bucket, started by systemd**, the course's way minus Python. *The other way:* Docker on the instance, running lesson 10's image. That works, but it's containers again, and the course's lesson is the process manager.
-3. **What `/health` checks. Recommended: still "the program is up", as in lesson 10, even though this course argues the other way.** Joe and Melissa's story: a check that never touched the database stayed green while customers got 500s, so they made `/health` run a small query. That's right for *their* failure, a connection pool used up on one instance: a deep check finds a problem local to one machine. But when the shared thing fails for *everyone* (DynamoDB has a bad minute), a deep check fails on every instance at once, and the Auto Scaling group throws them all away and launches new ones, which fail too. A short outage becomes a longer one. 06's Go program has no connection pool to use up (the SDK makes HTTPS calls to DynamoDB), so its local failures are the program hanging or dying, and the shallow check catches exactly those. *The other way:* the course's deep check. It's a real trade-off that people argue about, and their checklist (a lightweight check with no side effects, thresholds tuned to the traffic) applies either way.
-4. **No SSH at all: Session Manager only**, Dave's verdict: no key pair, no port 22, every session through IAM. The instances are in private subnets, and the NAT from lesson 10 gives the agent its way out to Systems Manager. *The other way:* a key pair and port 22 from my IP, which needs a public address or a bastion host.
+- Destroy the main stack at the end of each session.
+- Keep the separate registry setup; its ECR images and S3 binaries continue to incur storage charges between sessions.
 
-Where I go a different way from the course, on purpose:
-- **No `dnf update` at boot, and nothing to install.** The AMI is the latest Amazon Linux 2023, and Go needs no runtime. The course's own security note says not to install build tools on servers.
-- **The program runs as its own user, not `ec2-user`.** `ec2-user` can `sudo`. If someone breaks into the program, they should land as a user that can do nothing else.
-- **CPU credits in *standard* mode.** A `t3` launched by Terraform defaults to *unlimited*, which bills extra when the credits run out instead of slowing down. For a learning stack, slow is better than a surprise bill (Joe's credits, applied to the bill).
-- **Deploys through CI, never `git pull` or `rsync` on a server**, the course's own answer in its knowledge check.
+#### Choices
+
+Choice 1 is agreed. Choices 2–4 and the build steps remain proposed.
+
+1. **What runs on EC2 — agreed 2026-10-11: lesson 10's recommendations program.**
+
+   - Select it through `recommendations_platform=ec2` and keep the product API on Lambda.
+   - Run one recommendations platform at a time.
+   - Alternatives considered: move the product API to EC2, or run both platforms together on separate listener ports. The agreed scope reuses one service on one platform at a time.
+
+2. **How to install the program. Recommended: download the Go binary from S3 and start it with systemd.**
+
+   - Upload each release to a new S3 path before deploying.
+   - Let user data download the selected binary and configure its systemd unit.
+   - Alternative: install Docker on each instance and run lesson 10's image. Use the binary approach here to practise the course's process-manager setup.
+
+3. **What `/health` checks. Recommended: keep the server-response check from lesson 10.**
+
+   - Check that the HTTP server responds, without querying DynamoDB.
+   - Exercise the real database path through the recommendations end-to-end tests.
+   - Keep health checks lightweight, without side effects, and choose suitable thresholds.
+
+   The course adds a database query because one instance exhausted its connection pool while its shallow health check stayed green. A deeper check can reveal that local failure. If a shared database fails, however, database-dependent health checks can mark every instance unhealthy and trigger replacements that do not resolve the database problem.
+
+   Go's SDK also reuses [HTTP connections](https://docs.aws.amazon.com/sdk-for-go/v2/developer-guide/configure-http.html). Keeping `/health` shallow is a choice about when to replace an instance; database access still needs its own checks. Alternative: follow the course's database-query health check and accept that replacement behaviour.
+
+4. **How to connect. Recommended: Session Manager only.**
+
+   - Use IAM-controlled sessions with no SSH key pair and no inbound port-22 rule.
+   - Let the agent reach Systems Manager through lesson 10's NAT gateway from the private subnets.
+   - Alternative: SSH with a key pair, a port-22 rule and a network path to the instance, such as a public address or bastion.
+
+   See [Session Manager](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html).
+
+#### Choices for 06 compared with the course
+
+- **Build from a current Amazon Linux 2023 AMI.** Download the prebuilt binary and systemd unit, avoiding compiler and Python setup on the instance. Keep boot setup predictable by leaving out `dnf update`; maintain the AMI choice and refresh instances when updating it.
+- **Use a dedicated service user without sudo.** Give the program the OS permissions it needs, limiting its access compared with `ec2-user`.
+- **Set CPU credits explicitly to `standard`.** When credits run low, performance returns towards the baseline. Unlimited mode can incur surplus-credit charges. See [standard mode](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-performance-instances-standard-mode.html).
+- **Deploy through CI.** Publish a new binary and refresh instances, following the course's advice to avoid updating servers with `git pull` or `rsync`.
 
 ##### Before starting (I write and apply this myself)
 
-- [ ] **0. Permissions for the CI apply role: done in lesson 10's step 0.** It added `"autoscaling:*"`, the instance profile actions with `instance-profile/aws-hands-on-*`, and Auto Scaling's own role (`AWSServiceRoleForAutoScaling`). Nothing to change or apply.
-  *Recap:* the apply job will create the launch template, the Auto Scaling group and the instance profile, and the first Auto Scaling group in an account makes AWS create a role for itself.
-  *Check:* none; ticked with lesson 10's step 0. *Seen in lessons 6 and 10.*
+- [ ] **0. Confirm the CI permissions from lesson 10.**
+
+  - Confirm that lesson 10's step 0 has been applied manually before using the EC2 deployment workflow.
+  - Check that its policy update covers `autoscaling:*`, instance-profile actions scoped to `instance-profile/aws-hands-on-*`, and creation of `AWSServiceRoleForAutoScaling`.
+  - Complete any pending permission changes under lesson 10's step 0; that update covers both lessons.
+
+  **Why:** CI needs these permissions to manage the Auto Scaling group and instance profile, and let AWS create Auto Scaling's service-linked role when needed. The existing `ec2:*` permissions cover launch templates.
+
+  **Check (mine):** lesson 10's permission update is confirmed applied. Tick this prerequisite after confirming it; the same policy update serves both lessons.
+
+  *File:* [00-setup/github-oidc/terraform/iam-apply.tf](../../00-setup/github-oidc/terraform/iam-apply.tf). *Seen in lessons 6 and 10.*
 
 ##### Part A — The program as a plain Linux service, on my machine (free)
 
-- [ ] **1. Build the program as a plain binary.** `build.sh` also builds `cmd/recommendations` into `build/server/recommendations` (static, linux/amd64), apart from the Lambdas' `bootstrap` files.
-  **Why:** EC2 runs a normal Linux program, with no Lambda runtime and no Docker. Go's single static binary is everything an instance needs.
-  *Check:* `./build.sh`; `file build/server/recommendations` says "statically linked"; it runs on my machine and answers `/health`. *File:* `build.sh`.
+Keep these checks local. Build and run the binary, check the service unit, and parse the setup script. Test the actual instance setup after deploying in Part D.
 
-- [ ] **2. The systemd unit.** `terraform/modules/recommendations-ec2/templates/recommendations.service`: run `/opt/recommendations/recommendations` as the user `recommendations`, with `PRODUCTS_TABLE` and `PORT=8000`; `Restart=always`, `RestartSec=3`; start after the network is up; enabled for boot.
-  **Why:** the course's process manager. On boot it starts the program; on a crash it restarts it after 3 seconds. It stops the program with `SIGTERM`, so lesson 10's clean shutdown works here too.
-  *Check:* `systemd-analyze verify` on the file (my machine is Linux, so it can check the syntax). *File:* `templates/recommendations.service`. *New:* systemd.
+- [ ] **1. Build the program as a plain binary.**
 
-- [ ] **3. The user data script.** `terraform/modules/recommendations-ec2/templates/user-data.sh.tftpl`: create the `recommendations` user, download the binary from S3 with the AWS CLI (already on Amazon Linux), install the unit from step 2, then `systemctl enable --now`. Terraform fills in the bucket, the version and the table name.
-  **Why:** every new instance (the first two, a replacement, a scale-out) sets itself up the same way, with nobody logging in. It runs once, at first boot, as root; its output goes to `/var/log/cloud-init-output.log` on the instance.
-  *Check:* `bash -n` on the rendered script. *File:* `templates/user-data.sh.tftpl`. *New:* user data.
+  - Update `golang/build.sh` to build `cmd/recommendations` into `build/server/recommendations`.
+  - Use `CGO_ENABLED=0 GOOS=linux GOARCH=amd64`, matching the planned EC2 instances.
+  - Keep the existing Go-version selection and reproducible-build flags.
+  - Keep this program out of the Lambda build loop; the Lambda outputs remain `build/<function>/bootstrap`.
+
+  **Why:** the EC2 instance will run the Go executable directly. A static binary includes the Go runtime and needs no Go installation on the instance.
+
+  **Check:** from `golang/`, run `./build.sh`, then `file build/server/recommendations` and confirm it reports a statically linked x86-64 executable. Run `PRODUCTS_TABLE=none AWS_REGION=eu-west-1 ./build/server/recommendations`; in another terminal, `curl localhost:8000/health` returns `{"status":"ok"}`. Stop it with Ctrl+C.
+
+  *File:* `golang/build.sh`. *Seen in lesson 10:* the existing Go server.
+
+- [ ] **2. Write the systemd service unit.**
+
+  - Add `terraform/modules/recommendations-ec2/templates/recommendations.service`.
+  - Run `/opt/recommendations/recommendations` as the dedicated user `recommendations`.
+  - Set `PRODUCTS_TABLE`, `PORT=8000` and `AWS_REGION=eu-west-1`; fill the table name from Terraform when rendering the unit.
+  - Set `Restart=always` and `RestartSec=3`.
+  - Use `Wants=network-online.target` and `After=network-online.target` to order startup after the network.
+  - Add `WantedBy=multi-user.target` so the unit can be enabled for boot.
+
+  **Why:** systemd starts the server at boot and waits three seconds before attempting a restart after it exits. On stop, it sends `SIGTERM`, which the server already handles from lesson 10. Set the region explicitly because the [Go SDK has no default region](https://docs.aws.amazon.com/sdk-for-go/v2/developer-guide/configure-gosdk.html).
+
+  **Check:** prepare a temporary local copy with a sample table name and `ExecStart` pointing to the absolute path of step 1's built binary, then run `systemd-analyze verify` on that copy. It checks executable paths as well as unit settings; the production `/opt/...` path will be created on EC2. Keep the repository's unit configured for that production path. See [unit verification](https://www.freedesktop.org/software/systemd/man/latest/systemd-analyze.html).
+
+  *File:* `terraform/modules/recommendations-ec2/templates/recommendations.service`. *New:* systemd.
+
+- [ ] **3. Write the user data script.**
+
+  - Add `terraform/modules/recommendations-ec2/templates/user-data.sh.tftpl`.
+  - Create the `recommendations` system user without sudo access and create `/opt/recommendations`.
+  - Download the selected binary from `s3://<bucket>/recommendations/<version>/recommendations` with the AWS CLI, using `eu-west-1`.
+  - Save it as `/opt/recommendations/recommendations` and make it executable.
+  - Install step 2's rendered unit as `/etc/systemd/system/recommendations.service`.
+  - Run `systemctl daemon-reload`, then `systemctl enable --now recommendations` to start it now and on later boots.
+  - Use Terraform's `templatefile` to fill the bucket, binary version and unit settings, including the product table name.
+
+  **Why:** each new instance performs the same setup, including replacements and extra instances added by scaling. By default, user data runs as root on the first boot. Its output goes to `/var/log/cloud-init-output.log`; systemd handles subsequent server starts. See [EC2 user data](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/user-data.html).
+
+  **Check:** render the templates with sample values and save the script as `/tmp/recommendations-user-data.sh`. Run `bash -n /tmp/recommendations-user-data.sh` to check its shell syntax without executing the setup. Confirm the rendered unit has the intended table, region and binary path. The live startup check comes in Part D.
+
+  *File:* `terraform/modules/recommendations-ec2/templates/user-data.sh.tftpl`. *New:* user data.
 
 ##### Part B — A shelf for the binary
 
-- [ ] **4. An artifacts bucket in `terraform/registry/`.** `aws-hands-on-06-artifacts-<account-id>`, all public access blocked, next to lesson 10's ECR repository. No age rule to delete old binaries: Dave's point from lesson 10, that an age rule would delete the last good release after a quiet month, matters even more here, since a replacement instance downloads the binary *when it boots*.
-  **Why:** the same reason as ECR: it survives the destroy button, and CI uploads before `apply`. A 15 MB binary per deploy costs almost nothing.
-  *Check:* `terraform plan`, then I apply it. *Files:* `registry/s3.tf`, `registry/outputs.tf`. *Seen in lesson 6* (an S3 bucket).
+Use the existing `terraform/registry/` setup from lesson 10. Before local commands, run `export AWS_PROFILE=developer` and `aws login --profile developer`.
 
-- [ ] **5. Upload a binary by hand.** `scripts/push-recommendations-binary.sh`: build, upload to `recommendations/local-<date-time>/recommendations`, print the version.
-  **Why:** the binary must be on the shelf before an instance can download it. A new folder per version, so an instance never gets half of an old binary and half of a new one.
-  *Check:* `aws s3 ls` shows it. *File:* `scripts/push-recommendations-binary.sh`.
+- [ ] **4. Add the artifacts bucket.**
+
+  - Add `terraform/registry/s3.tf` alongside the ECR configuration, using the registry's existing state.
+  - Create `aws-hands-on-06-artifacts-<account-id>`, deriving the account ID in Terraform.
+  - Enable all four S3 Block Public Access settings.
+  - Output the bucket name in `terraform/registry/outputs.tf`.
+  - Keep release binaries between sessions, without an age-based lifecycle rule that could delete a release still in use.
+  - Run `terraform plan` from `terraform/registry/`, review it, then apply the change manually.
+
+  **Why:** the bucket must exist before uploading a binary. Separate registry state keeps it available after the main stack is destroyed, as with ECR in lesson 10. A replacement instance downloads its binary when it boots, so the selected release must remain available even after a long break.
+
+  Stored binaries continue to incur [S3 storage charges](https://aws.amazon.com/s3/pricing/), based on their size and how many releases are retained.
+
+  **Check (mine):** the plan adds the bucket and public-access block, keeping the existing ECR resources. After applying, the bucket-name output is present and all four public-access blocks are enabled.
+
+  *Files:* `terraform/registry/s3.tf`, `terraform/registry/outputs.tf`. *Seen in lesson 6:* an S3 bucket.
+
+- [ ] **5. Build and upload a binary manually.**
+
+  - Add `scripts/push-recommendations-binary.sh`.
+  - Derive the account ID with `aws sts get-caller-identity` and use it to form step 4's bucket name.
+  - Run `golang/build.sh` and use its `golang/build/server/recommendations` output.
+  - Choose a unique release version, `local-<date-time>`.
+  - Upload the binary with `aws s3 cp` to `s3://<bucket>/recommendations/<version>/recommendations`, using `eu-west-1`.
+  - Print the version and full S3 path after the upload succeeds. Use that version for `recommendations_binary_version` in the later deployment steps.
+
+  **Why:** the binary must be uploaded before an instance can start it. A separate object key for each release lets the launch template select the same version for the first instance and later replacements.
+
+  **Check:** from the tutorial root, run `./scripts/push-recommendations-binary.sh`. Use `aws s3 ls` on the printed S3 path and confirm the uploaded `recommendations` object is listed. A second run uses a new version path and keeps the previous release available.
+
+  *File:* `scripts/push-recommendations-binary.sh`. *Seen in lesson 10:* a manual release-upload script.
 
 ##### Part C — The module, the instance's identity and firewall
 
-Each step from here is checked with `terraform plan -var recommendations_platform=ec2` (step 8a onwards adds `-var recommendations_binary_version=test`). File names are inside `terraform/modules/recommendations-ec2/` unless they say otherwise.
+Run the checks from `terraform/`:
 
-- [ ] **6a. The module, empty.** The folder (steps 2 and 3 already put `templates/` in it) with a `variables.tf` for its inputs (the name prefix, the VPC and private subnet ids, the table's name and ARN, the artifacts bucket, the load balancer's ARN and security group) and an `outputs.tf`. In `recommendations.tf`, `module "recommendations_ec2"` with `count = var.recommendations_platform == "ec2" ? 1 : 0`.
-  **Why:** the agreed one-at-a-time design. *Recap:* lesson 10's step 13a, the same shape for the other platform; `terraform init` again so Terraform finds it.
-  *Check:* `terraform init`, then `terraform plan -var recommendations_platform=ec2` shows lesson 10's NAT and load balancer, and nothing from Fargate. *Files:* `variables.tf`, `outputs.tf`, and `terraform/recommendations.tf`. *Seen in lesson 10.*
+- **This part:** `terraform plan -var='recommendations_platform=ec2'`.
+- **Step 8a onwards:** `terraform plan -var='recommendations_platform=ec2' -var='recommendations_binary_version=test'`.
 
-- [ ] **6b. The instance role and its instance profile.** `aws-hands-on-06-dev-recommendations-ec2`: trusted by `ec2.amazonaws.com`; AWS's `AmazonSSMManagedInstanceCore` (for Session Manager); `s3:GetObject` on `recommendations/*` in the artifacts bucket; `dynamodb:GetItem` and `Query` as in lesson 10's task role. An instance profile holds the role.
-  **Why:** the course's "never store keys on the instance". An instance can't hold a role directly; the *instance profile* is the small wrapper EC2 needs to attach one.
-  *Check:* `terraform plan`. *File:* `iam.tf`. *New:* instance profiles.
+Use `test` only as a plan placeholder; deployment needs a version uploaded in Part B. Plans include earlier pending changes. Before deploying EC2, switch the running platform through `none` or destroy the previous stack, as agreed in lesson 10.
 
-- [ ] **7. The instances' security group.** In: port 8000 from the load balancer's group only. Out: anything. **No port 22.** And the load balancer's rule out: port 8000 to this group.
-  **Why:** Joe's checklist: traffic only through the load balancer, admin access only through Session Manager. *Recap:* lesson 10's step 13b.
-  *Check:* `terraform plan`. *File:* `security_groups.tf`. *Seen in lesson 10.*
+File names below are inside `terraform/modules/recommendations-ec2/` unless a full path is given.
+
+- [ ] **6a. Add the empty EC2 module.**
+
+  - Use the module folder whose `templates/` directory was added in Part A.
+  - Add `variables.tf` and an empty `outputs.tf`.
+  - Declare inputs for the name prefix, VPC ID, private subnet IDs, table name and ARN, artifacts bucket name and ARN, and ALB ARN and security group ID.
+  - Declare `binary_version` with an empty default; connect the main stack's version variable in step 8a.
+  - In `terraform/recommendations.tf`, add `module "recommendations_ec2"` with `source = "./modules/recommendations-ec2"` and `count = var.recommendations_platform == "ec2" ? 1 : 0`.
+  - In that same main-stack file, look up the existing artifacts bucket with an S3 bucket data source only when EC2 is selected. Derive its name as in Part B and pass its name and ARN to the module.
+  - Pass the other inputs from the existing main-stack resources.
+  - Make the module depend on the NAT route, so new instances have their outbound route ready before running user data.
+
+  **Why:** the switch selects the EC2 module as one group of resources. The bucket lookup reads information from AWS while the separate registry setup keeps ownership of the bucket. *Recap from lesson 10:* modules take inputs, and `count` selects which platform is built.
+
+  **Check:** run `terraform init`, then this part's plan command. The plan includes the shared NAT and ALB; the EC2 module adds no managed resources yet, and the Fargate module is unselected.
+
+  *Files:* `variables.tf`, `outputs.tf`, `terraform/recommendations.tf`. *Seen in lesson 10.*
+
+- [ ] **6b. Add the instance role and profile.**
+
+  - Create the role `aws-hands-on-06-dev-recommendations-ec2`, trusting `ec2.amazonaws.com`.
+  - Attach AWS's `AmazonSSMManagedInstanceCore` policy for the Systems Manager agent.
+  - Add the application's and startup script's permissions:
+
+    | Action | Resource | Used for |
+    |---|---|---|
+    | `s3:GetObject` | `<artifacts-bucket-arn>/recommendations/*` | Download the selected binary at boot. |
+    | `dynamodb:GetItem` | Products table ARN | Read the requested product. |
+    | `dynamodb:Query` | `<table-arn>/index/category-index` | Find products in the same category. |
+
+  - Create an instance profile containing this role, using the `aws-hands-on-` name prefix.
+
+  **Why:** EC2 receives its IAM role through an **instance profile**. The startup script, agent and Go SDK use temporary role credentials instead of stored AWS keys. See [instance profiles](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html) and [the Systems Manager policy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AmazonSSMManagedInstanceCore.html).
+
+  **Check:** the plan shows the role, its policies and the instance profile. Confirm the EC2 trust policy, the S3 prefix restriction, and DynamoDB reads scoped to the table and category index.
+
+  *File:* `iam.tf`. *New:* instance profiles.
+
+- [ ] **7. Add the instances' security group.**
+
+  - Allow incoming TCP traffic on port **8000** only from the ALB's security group.
+  - Allow outbound IPv4 traffic from the instances.
+  - Keep inbound port **22** closed; use Session Manager for administration.
+  - Add the ALB's outbound rule: TCP port **8000** to the instances' security group.
+
+  **Why:** requests reach the program through the ALB. The Systems Manager agent makes outbound HTTPS connections through the NAT gateway, so it needs no inbound administration port. *Recap from lesson 10:* reference security groups because instance addresses can change. See [ALB security-group rules](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-update-security-groups.html).
+
+  **Check:** the plan shows the instance group and its rules, plus the ALB's outbound port-8000 rule. Confirm that the only inbound rule allows port 8000 from the ALB group.
+
+  *File:* `security_groups.tf`. *Seen in lesson 10.*
 
 ##### Part D — One instance first, to look inside
 
-- [ ] **8a. The launch template.** The AMI from AWS's public parameter for the latest Amazon Linux 2023 (x86_64), `t3.micro`, the instance profile, the security group, and the user data with a new variable `recommendations_binary_version`. In the stack, it defaults to empty with a `validation` that refuses it empty when the switch is `ec2`, as lesson 10's image tag. No key pair.
-  **Why:** the recipe every instance is launched from. Every change makes a new version, like a task definition revision.
-  *Check:* `terraform plan -var recommendations_platform=ec2` without a version fails with the validation's message; with one, it shows the launch template. *Files:* `ec2.tf`, `variables.tf`, and `terraform/variables.tf`. *New:* launch templates, AMIs.
+Use Part C's plan command with `recommendations_binary_version=test` for steps 8a–9. Deploy in step 10 with a version uploaded in Part B. Inspect the server through Session Manager and `localhost`; connecting it to the ALB comes in Part E.
 
-- [ ] **8b. Standard CPU credits.** `credit_specification` set to `standard` in the launch template.
-  **Why:** Joe's burstable credits. In *unlimited* mode, a `t3` that runs out of credits keeps going and bills extra; in *standard* it slows down to its baseline.
-  *Check:* `terraform plan`. *File:* `ec2.tf`. *New:* CPU credits.
+File names below are inside `terraform/modules/recommendations-ec2/` unless a full path is given.
 
-- [ ] **9. An Auto Scaling group of exactly one.** Minimum, maximum and desired all 1, in the private subnets, no load balancer yet.
-  **Why:** one instance to look inside before there are two behind a load balancer. An Auto Scaling group from the start, rather than a single instance thrown away later.
-  *Check:* `terraform plan`. *File:* `ec2.tf`. *New:* Auto Scaling groups.
+- [ ] **8a. Add the launch template.**
 
-- [ ] **10. Inside the instance.** `terraform apply -var recommendations_platform=ec2 -var recommendations_binary_version=<step 5's version>`. Connect with Session Manager, first in the browser, then with `aws ssm start-session` (the CLI needs the Session Manager plugin, as in Dave's demo). Look at `systemctl status recommendations`, `curl localhost:8000/health`, `journalctl -u recommendations`, and `/var/log/cloud-init-output.log`.
-  **Why:** to see with my own eyes what user data and systemd did, on a machine with no SSH and no public address.
-  *Check:* mine. *New:* Session Manager.
+  - Add the main stack's `recommendations_binary_version` variable, defaulting to empty.
+  - Validate that it contains a non-empty version whenever `recommendations_platform` is `ec2`.
+  - Pass it into the module's `binary_version` input, declared in step 6a.
+  - Read the standard Amazon Linux 2023 x86-64 AMI ID from `/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64` with an SSM parameter data source.
+  - Define the launch template with these settings:
 
-- [ ] **11. Crash it on purpose.** `sudo kill -9` the program: systemd starts it again within 3 seconds, and `journalctl` shows it. Then `sudo systemctl stop recommendations`: it stays stopped, because a deliberate stop isn't a crash.
-  **Why:** the course's "automatic recovery", and the difference step 15 needs.
-  *Check:* mine.
+    | Setting | Value |
+    |---|---|
+    | AMI | The ID read from AWS's public parameter |
+    | Instance type | `t3.micro` |
+    | Instance profile | Step 6b's profile |
+    | Network access | Step 7's security group, with public IP assignment disabled |
+    | User data | Part A's rendered unit and setup script, with the selected bucket, binary version and table |
+    | SSH key pair | None |
+
+  - Base64-encode the rendered user data for the launch template.
+
+  **Why:** the launch template is the recipe for each new instance. Registering changes creates a new template version, similar to a task definition revision in lesson 10. Requiring a binary version catches a missing release choice before deployment. See [AL2023's AMI parameters](https://docs.aws.amazon.com/linux/al2023/ug/ec2.html).
+
+  **Check:** an EC2 plan without a binary version fails validation. With `recommendations_binary_version=test`, the plan shows the launch template with the expected AMI, profile, security group and user data. The default `none` requires no binary version.
+
+  *Files:* `ec2.tf`, `terraform/variables.tf`, `terraform/recommendations.tf`. *New:* launch templates, AMIs.
+
+- [ ] **8b. Set standard CPU credits.**
+
+  - Set `credit_specification` to `standard` in the launch template.
+
+  **Why:** a T3 instance spends CPU credits to burst above its baseline. In standard mode, performance gradually returns towards the baseline as credits run low. Unlimited mode can incur surplus-credit charges. See [standard mode](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-performance-instances-standard-mode.html).
+
+  **Check:** the plan shows `cpu_credits = "standard"` in the launch template.
+
+  *File:* `ec2.tf`. *New:* CPU credits.
+
+- [ ] **9. Add an Auto Scaling group of one.**
+
+  - Create the group with minimum, maximum and desired capacity all set to **1**.
+  - Use step 8a's launch template ID and current version number. Supply both private subnet IDs; the group chooses where to launch the single instance.
+  - Use EC2 health checks at this stage, leaving the group unattached to an ALB target group until Part E.
+  - Make the group wait for the instance role's policy attachments before launching.
+  - Output the instance security group ID from the module.
+  - In `terraform/recommendations.tf`, add an inbound HTTPS rule on lesson 7's SSM endpoint security group, allowing port **443** from the instance group. Create this rule only when `ec2` is selected.
+
+  **Why:** start with one instance to inspect the setup while already using the group that will manage later replacements. Lesson 7's private DNS sends SSM API calls to its interface endpoint, so that endpoint must allow the new EC2 group as well as the Lambdas. See [Systems Manager endpoint access](https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-create-vpc.html).
+
+  **Check:** the plan shows a group requesting exactly one private instance, using EC2 health checks, plus the endpoint rule allowing HTTPS from the instance group. Review the policy-attachment dependencies before applying.
+
+  *Files:* `ec2.tf`, `outputs.tf`, `terraform/recommendations.tf`. *New:* Auto Scaling groups. *Recap:* lesson 7's endpoint access rules.
+
+- [ ] **10. Deploy and inspect the instance.**
+
+  - Use `export AWS_PROFILE=developer` and `aws login --profile developer` locally.
+  - Choose a binary version uploaded by Part B's script. From `golang/`, run `./build.sh` before applying the main stack.
+  - From `terraform/`, run `terraform plan -var='recommendations_platform=ec2' -var='recommendations_binary_version=<uploaded-version>'`, replacing the placeholder with the selected version.
+  - Review the plan, then run `terraform apply` with the same two variable values.
+  - Run `../scripts/seed-products.sh` from `terraform/` to populate the new products table.
+  - Find the group's instance in the console and wait until it is available in Session Manager.
+  - Connect through the browser first. Then install the local [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) if needed and connect with `aws ssm start-session --target '<instance-id>' --region eu-west-1 --profile developer`.
+  - Inside the instance's session, run:
+
+    ```bash
+    sudo systemctl status recommendations --no-pager
+    curl -fsS localhost:8000/health
+    curl -fsS localhost:8000/recommendations/prod_001
+    sudo journalctl -u recommendations --no-pager -n 50
+    sudo tail -n 50 /var/log/cloud-init-output.log
+    ```
+
+  **Why:** inspect what user data installed and what systemd is running on the private instance. The health request checks the server; the recommendations request also checks the table, region and instance-role permissions.
+
+  **Check (mine):** one instance is running without a public IP, both browser and CLI sessions work, the service is active, `/health` returns `{"status":"ok"}`, and `prod_001` gets `prod_002`. The journal shows request logs and the cloud-init log shows successful setup.
+
+  *New:* Session Manager.
+
+- [ ] **11. Compare a crash with a deliberate stop.**
+
+  - Run these checks inside the instance's Session Manager shell.
+  - Record the running process ID with `systemctl show recommendations -p MainPID --value`.
+  - Kill the service's process with `sudo systemctl kill --signal=SIGKILL recommendations`.
+  - Follow `sudo journalctl -fu recommendations` and confirm systemd attempts a restart after its three-second delay. Leave the log view with Ctrl+C, then check that the process ID changes and `/health` works again.
+  - Run `sudo systemctl stop recommendations` and confirm the service stays inactive instead of restarting.
+  - Finish with `sudo systemctl start recommendations` and confirm `/health` returns 200 again.
+
+  **Why:** systemd restarts a crashed process, while an explicit stop leaves the service stopped even with `Restart=always`. These checks use the same instance; Part E tests replacement of an unhealthy instance.
+
+  **Check (mine):** a crash produces a new process ID on the same instance, a deliberate stop stays stopped, and starting the service again restores a healthy response.
 
 ##### Part E — Behind the load balancer, and healing by replacement
 
-- [ ] **12. A target group for instances.** Target type `instance` (lesson 10's was `ip`), port 8000, `/health` with the course's numbers (2 checks to become healthy, 3 to become unhealthy, every 30 seconds), and 30 seconds of draining.
-  *Check:* `terraform plan`. *File:* `alb.tf`. *Seen in lesson 10.*
+Use Part C's EC2 plan command with a binary version. File names below are inside `terraform/modules/recommendations-ec2/`. Deploy and run the recovery check in step 15.
 
-- [ ] **13. The `:80` listener, in this module.** A listener on port 80 forwarding to step 12's target group, as lesson 10's module has.
-  **Why:** the switch decides which module owns the `:80` door, so `recommendations_url` and lesson 10's end-to-end tests stay the same, whichever platform is on. *Recap:* the switch only changes from `none` (lesson 10, step 17b), so apply `none` or destroy before `ec2`.
-  *Check:* `terraform plan`. *File:* `alb.tf`. *Seen in lesson 10.*
+- [ ] **12. Add the instance target group.**
 
-- [ ] **14. Two instances, replaced when the program stops answering.** Minimum 2, desired 2, maximum 4, attached to the target group, `health_check_type = "ELB"`, and a grace period for the user data to finish.
-  **Why:** Joe's "availability floor": 2 instances in 2 zones. With ELB health checks, an instance is replaced when *the program* stops answering, not only when the machine dies; with EC2 checks only, a stopped program would sit there forever.
-  *Check:* `terraform plan`. *File:* `ec2.tf`. *New:* ELB health checks for an Auto Scaling group.
+  - Create an HTTP target group on port **8000** with target type **`instance`**.
+  - Use the course's health-check settings and the shorter draining period from lesson 10:
 
-- [ ] **15. See it heal, for real.** Apply, `curl` `recommendations_url`, then through Session Manager `sudo systemctl stop recommendations` on one instance. After 3 failed checks the load balancer stops sending it requests; the Auto Scaling group terminates it and launches a new one, which sets itself up and turns healthy. A `curl` loop keeps getting answers from the other instance.
-  **Why:** step 11's other half. A crash is fixed on the machine (systemd); a dead program gets a new machine (the Auto Scaling group).
-  *Check:* mine; the group's activity history shows the replacement.
+    | Setting | Value |
+    |---|---|
+    | Health-check path and expected status | `/health`, **200** |
+    | Check interval | **30 seconds** |
+    | Healthy threshold | **2** consecutive successes when recovering an unhealthy target |
+    | Unhealthy threshold | **3** consecutive failures |
+    | Deregistration delay | **30 seconds** |
+
+  **Why:** register EC2 instance IDs as targets; lesson 10 registered Fargate task IPs. The thresholds let the ALB detect repeated failures and recovery. Newly registered targets can become healthy after their first successful check. See [ALB health checks](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html).
+
+  **Check:** the plan shows an instance target group on port 8000 with the listed health-check and draining settings.
+
+  *File:* `alb.tf`. *Seen in lesson 10.*
+
+- [ ] **13. Add the EC2 module's listener.**
+
+  - Add an HTTP listener on port **80** using the shared ALB ARN passed into the module.
+  - Forward requests to step 12's target group.
+  - Reuse the main stack's `recommendations_url` output and lesson 10's end-to-end tests.
+
+  **Why:** each platform module supplies its own listener and target group behind the shared ALB configuration. Clients continue using the same output name and route paths.
+
+  *Recap from lesson 10:* when changing platforms, switch through `none` or destroy first. Recreating the ALB can change its DNS name, so read the current URL after deploying.
+
+  **Check:** the plan shows a port-80 listener forwarding to the EC2 target group, with the Fargate module unselected.
+
+  *File:* `alb.tf`. *Seen in lesson 10.*
+
+- [ ] **14. Run two instances and enable application health checks.**
+
+  - Set the group's minimum and desired capacity to **2**, and maximum to **4**.
+  - Keep both private subnets so the group can spread instances across the two zones.
+  - Attach step 12's target group through `target_group_arns`.
+  - Set `health_check_type = "ELB"` so the group also acts on ALB health-check failures.
+  - Set `health_check_grace_period` long enough for user data and server startup, using the startup logs inspected in step 10.
+  - Keep the existing policy-attachment dependencies and add the listener to the group's `depends_on` list.
+
+  **Why:** the group can now replace an instance whose HTTP server stays unhealthy, in addition to replacing instances that fail EC2 checks. The grace period gives a new instance time to finish setup before failed application checks trigger replacement. See [the health-check grace period](https://docs.aws.amazon.com/autoscaling/ec2/userguide/health-check-grace-period.html).
+
+  **Check:** the plan shows minimum 2, desired 2 and maximum 4, the target-group attachment, ELB health checks and the startup grace period. Review the listener dependency in the configuration.
+
+  *File:* `ec2.tf`. *New:* ELB health checks for an Auto Scaling group.
+
+- [ ] **15. Observe replacement of an unhealthy instance.**
+
+  - From `golang/`, run `./build.sh` before applying.
+  - From `terraform/`, plan and apply with `recommendations_platform=ec2` and the uploaded binary version used in Part D.
+  - Run `../scripts/seed-products.sh`, then set `RECOMMENDATIONS_URL=$(terraform output -raw recommendations_url)`.
+  - Check `/health` and `/recommendations/prod_001` through that URL; confirm `prod_001` gets `prod_002`.
+  - Wait until both targets are healthy, one instance is running in each zone, and their startup grace periods have elapsed.
+  - In the same local terminal, repeat requests and display their status:
+
+    ```bash
+    while true; do
+      curl -sS --max-time 5 -o /dev/null -w 'HTTP %{http_code}\n' "$RECOMMENDATIONS_URL/recommendations/prod_001"
+      sleep 1
+    done
+    ```
+
+  - Connect to one instance with Session Manager and run `sudo systemctl stop recommendations` inside its session.
+  - Watch that target become unhealthy and the Auto Scaling group's activity history show its replacement.
+  - Confirm the new instance runs its setup, starts the server and becomes a healthy target.
+  - Record any failed requests during detection and confirm responses return to 200 as the ALB uses the healthy target. Stop the loop with Ctrl+C after recovery.
+
+  **Why:** a deliberate service stop stays stopped, as checked in Part D. The ALB detects the failed server, and the Auto Scaling group replaces its instance. Requests can fail while the stopped target is still considered healthy; detection and replacement take time.
+
+  **Check (mine):** the activity history shows replacement of the stopped instance, a new instance ID becomes healthy, and the group returns to two running instances and two healthy targets. The request loop returns to steady 200 responses, with any failures during detection recorded.
 
 ##### Part F — Scaling and new versions
 
-- [ ] **16. A scaling policy.** Target tracking on average CPU at 70%, Joe's example. The maximum of 4 is the cost guard rail.
-  **Why:** the group adds instances when it's busy and removes them when it's quiet, never below 2 or above 4. AWS makes the CloudWatch alarms for the policy by itself.
-  *Check:* `terraform plan`; after apply, the two alarms the policy made. *Optional:* a short load test to watch a scale-out. *File:* `ec2.tf`. *New:* target tracking.
+Use Part C's EC2 plan command while configuring these steps. Manual applies need an uploaded binary version and rebuilt binaries, as in Part D. Terraform file names below are inside `terraform/modules/recommendations-ec2/`.
 
-- [ ] **17. Roll out a new version.** An `instance_refresh` on the group: when the launch template changes, the instances are replaced a few at a time, keeping at least half healthy. Then a small visible change, a new binary with step 5's script, and `apply` with the new version.
-  **Why:** lesson 10's rolling deploy, EC2 style. Without it, a new launch template version only applies to instances launched *later*; the running ones keep the old binary, and the deploy looks done but isn't (a cousin of `AGENTS.md`'s "No changes" trap).
-  *Check:* mine. The answer changes, and the `curl` loop sees no failed requests. *File:* `ec2.tf`. *New:* instance refresh.
+- [ ] **16. Add CPU target tracking.**
+
+  - Add a target-tracking scaling policy using `ASGAverageCPUUtilization` with a target of **70%**, following the course's example.
+  - Allow scale-out and scale-in within the group's minimum of **2** and maximum of **4**.
+  - Set `default_instance_warmup` using the startup time observed in Part D, so new instances have time to settle before contributing to the scaling metric.
+  - Add `lifecycle { ignore_changes = [desired_capacity] }` to the group, keeping `desired_capacity = 2` as its initial setting.
+  - Let Auto Scaling create and manage the policy's CloudWatch alarms.
+
+  **Why:** target tracking adjusts the desired count to move average CPU towards the target. Terraform sets the initial count, then leaves later count changes to the scaling policy. This prevents a later apply from resetting an autoscaled group to two. See [target tracking](https://docs.aws.amazon.com/autoscaling/ec2/userguide/as-scaling-target-tracking.html) and [Terraform's `ignore_changes`](https://developer.hashicorp.com/terraform/language/meta-arguments/lifecycle#ignore_changes).
+
+  **Check:** the plan adds the 70% target-tracking policy and the group's warmup setting. Review `ignore_changes` in the configuration. After applying, the policy's scale-out and scale-in alarms are visible in CloudWatch.
+
+  *Optional:* run a short, bounded load test and inspect CPU, `CPUCreditBalance` and the group's scaling activity. Standard-mode T3 instances need credits to sustain a burst, so a short test may not sustain the 70% target long enough to trigger scaling. See [CPU credits](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-credits-baseline-concepts.html).
+
+  *File:* `ec2.tf`. *New:* target tracking, sharing control of `desired_capacity`.
+
+- [ ] **17. Deploy a new binary with an instance refresh.**
+
+  - Add an `instance_refresh` block to the group with strategy **`Rolling`**.
+  - Set `min_healthy_percentage = 50` and `max_healthy_percentage = 100`; at a desired count of two, this allows one instance to be replaced at a time.
+  - Use the group's startup warmup from step 16.
+  - Keep the group referencing the launch template's current numeric version, as in step 9, so a version change triggers the refresh.
+  - Make one small visible response change in the recommendations handler and update its unit tests.
+  - Run `go test -tags unit ./...` from `golang/`.
+  - Run step 5's upload script, which rebuilds the binaries and uploads the server under a new version path. Keep the printed version.
+  - From `terraform/`, plan with `recommendations_platform=ec2` and that new `recommendations_binary_version`; confirm the launch template and the group's version reference change.
+  - In another local terminal, read `recommendations_url` from Terraform and start Part E's request loop.
+  - Apply with the reviewed platform and binary version, then watch the group's **Instance refresh** tab as old instances are replaced.
+  - Wait for the refresh to report **Successful** and the targets to be healthy, then confirm the response change and stop the loop with Ctrl+C.
+
+  **Why:** a new launch template version changes how future instances start. The refresh also replaces the existing instances so they run the selected binary. This is the EC2 version of lesson 10's rolling deployment. See [instance refresh](https://docs.aws.amazon.com/autoscaling/ec2/userguide/instance-refresh-overview.html).
+
+  Terraform starts the refresh but [does not wait for it to finish](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/autoscaling_group.html.markdown). Keep watching the refresh after apply completes.
+
+  **Check (mine):** the refresh succeeds, all running group instances use the new launch template version, the response change appears, and the request loop records no failed requests during the rollout. The group is healthy at its current desired count.
+
+  *Files:* `ec2.tf`, `golang/internal/api/recommendation_handler.go`, `golang/internal/api/recommendation_handler_test.go`. *New:* instance refresh.
 
 ##### Part G — The apply button does it all
 
-- [ ] **18a. The binary version in the plan and apply jobs.** Both pass `-var recommendations_binary_version=${{ github.sha }}` next to lesson 10's image tag. On a push, the plan job runs a second `terraform plan` with the switch at `ec2`, so both modules are checked on every push. Destroy needs nothing, as in lesson 10.
-  *Check:* a push: the plan job is green and its second plan shows the EC2 pieces. *File:* the workflow. *Seen in lesson 10.*
+Extend `.github/workflows/06-online_store_product_catalog_api.yaml` from lesson 10. Keep the existing test job, OIDC roles and manual apply/destroy actions on `main`.
 
-- [ ] **18b. The apply job uploads the binary, when the switch is `ec2`.** After `./build.sh`, a step with `if: inputs.recommendations_platform == 'ec2'` uploads `build/server/recommendations` to `recommendations/<sha>/` in the artifacts bucket; then `terraform apply` with the same version.
-  *Check:* the apply button with `ec2` is green. *File:* the workflow. *Seen in lesson 10.*
+- [ ] **18a. Pass the binary version through the workflow.**
 
-- [ ] **19. Lesson 10's end-to-end tests, on EC2.** No new tests: they talk to `recommendations_url`, which now leads to the instances.
-  *Check:* the apply button with `ec2` is green, and the tests ran (not skipped). *No files.* *Seen in lesson 5.*
+  - Pass `github.sha` as `recommendations_binary_version` in the plan and apply jobs, alongside `recommendations_image_tag`.
+  - On a matching push, run separate plans for `fargate` and `ec2`, with clear step names so both configurations are checked.
+  - On a manual apply, plan and apply only the selected platform.
+  - Make the destroy job pass `-var='recommendations_platform=none'` explicitly, without requiring a release version.
 
-- [ ] **20. Notes and clean-up.** Lesson 11 in the README (what I built, what tripped me up), `docs/notes/11-1-ec2.md` (with the Lambda / Fargate / EC2 comparison: what each did for me, what I did myself), then destroy. The artifacts bucket stays, like the ECR repository.
+  **Why:** both release values identify the same commit; the platform switch chooses which module uses its value. Explicitly selecting `none` for destroy keeps it independent of the default chosen in step 21. Destroy still removes the main stack's managed resources from state; the registry has its own state.
 
-- [ ] **21. Choose the default platform.** With both built and tried, set the switch's default to `fargate` or `ec2` (or keep `none`, and pick on the button each time), with the reason in the README. The other module stays in the code, one dropdown away.
-  *Check:* mine. *Files:* `terraform/variables.tf`, the workflow's input default, `README.md`.
+  **Check:** a matching push produces green Fargate and EC2 plans. A manual run plans the selected platform, and the destroy command explicitly selects `none`.
+
+  *File:* the workflow. *Seen in lesson 10.*
+
+- [ ] **18b. Upload the EC2 binary in the apply job.**
+
+  - Keep `./build.sh` before apply; it now builds the server binary as well as the Lambdas.
+  - After assuming the existing apply role, run the binary-upload steps only when `inputs.recommendations_platform == 'ec2'`.
+  - Use the artifacts bucket from Part B and the key `recommendations/<github.sha>/recommendations`.
+  - Check that key with `aws s3api head-object`. Reuse the release if it exists; upload only when it is missing, and fail on other lookup errors.
+  - From the tutorial root, upload `golang/build/server/recommendations` with `aws s3 cp`, using `eu-west-1`.
+  - Apply with `recommendations_platform=ec2` and the same commit SHA as `recommendations_binary_version`.
+  - Keep the existing seed step after apply.
+
+  **Why:** an instance must be able to download its selected binary when it boots. Keeping an existing commit's object also lets the same release be deployed again without changing what later replacements download. See [S3 object lookup](https://docs.aws.amazon.com/cli/latest/reference/s3api/head-object.html).
+
+  **Check:** an EC2 apply uploads or reuses the expected S3 object and uses that version in Terraform. Repeating the same commit reuses the object. Fargate and `none` skip the EC2 upload steps.
+
+  *File:* the workflow. *Seen in lesson 10:* preparing the release before apply.
+
+- [ ] **19. Wait for the EC2 rollout, then reuse the end-to-end tests.**
+
+  - Output the Auto Scaling group name, expected launch template version and target group ARN from the EC2 module, then expose them through the main stack for the workflow.
+  - For an EC2 deployment, wait for its instance refresh to succeed when a refresh was started. On a first deployment or unchanged release, check the running instances directly.
+  - Confirm the group's instances at its current desired capacity are in service, use the expected launch template version, and are healthy targets in the ALB.
+  - Give this workflow wait a **15-minute timeout** and fail the job if the deployment fails or does not become ready.
+  - Pass `RECOMMENDATIONS_URL` from Terraform alongside `API_URL`, requiring a non-empty recommendations URL for either `ec2` or `fargate`.
+  - After the deployment is ready and the products are seeded, run the existing tests from `golang/` with `go test -tags e2e ./... -v`.
+  - Reuse lesson 10's `/health` and recommendations tests unchanged. At `none`, skip only the recommendations tests, as before.
+
+  **Why:** apply can finish while an EC2 refresh is still running. Waiting for the expected version and healthy targets makes the tests check the deployed release. The same HTTP tests work for both platforms. Use the AWS CLI's [refresh status](https://docs.aws.amazon.com/cli/latest/reference/autoscaling/describe-instance-refreshes.html), [group instances](https://docs.aws.amazon.com/cli/latest/reference/autoscaling/describe-auto-scaling-groups.html) and [target health](https://docs.aws.amazon.com/cli/latest/reference/elbv2/describe-target-health.html) reads.
+
+  **Check:** a fresh EC2 apply and an updated release both wait for readiness, then run the recommendations tests successfully. Their log shows tests running rather than skipped. An unchanged release can be applied again, and `none` still runs the product API tests while skipping recommendations.
+
+  *Files:* `terraform/modules/recommendations-ec2/outputs.tf`, `terraform/outputs.tf`, the workflow. *Seen in lesson 5:* end-to-end tests. *Recap from Part F:* refresh completion.
+
+- [ ] **20. Write notes and clean up.**
+
+  - Add lesson 11 to the README: what I built and what tripped me up.
+  - Write `docs/notes/11-1-ec2.md`, comparing Lambda, Fargate and EC2: what AWS managed and what I configured for each.
+  - Run the **destroy** workflow at the end of the session.
+  - Keep the artifacts bucket, release binaries and ECR repository in the separate registry setup.
+
+  **Check (mine):** the destroy workflow completes and the registry's bucket, binaries and images remain available.
+
+- [ ] **21. Choose the default platform.**
+
+  - After trying both platforms, choose `fargate` or `ec2`, or keep `none` and select a platform for each deployment.
+  - Set the same default in `terraform/variables.tf` and the workflow's platform input.
+  - Record my choice and reason in the README.
+  - Keep both modules available through the switch, with release versions still required for the selected platform.
+  - Keep the destroy job's explicit `none` from step 18a.
+
+  **Why:** choose a convenient starting point after comparing both platforms, while keeping the other available for later learning.
+
+  **Check (mine):** both defaults match the chosen value, the README explains the choice, and destroy still explicitly selects `none`.
+
+  *Files:* `terraform/variables.tf`, the workflow, `README.md`.
 
 Not built, and why (proposed 2026-10-10):
-- **Both platforms up at once, on two doors (`:80` and `:8080`):** one at a time, picked by the switch (decided 2026-10-11). Comparing them is done across two sessions, and in the notes.
-- **SSH, key pairs and a bastion host:** Session Manager replaces them (choice 4).
-- **EC2 Instance Connect and the serial console:** the course only lists them.
-- **VS Code Remote-SSH, and `git pull` or `rsync` deploys:** deploys go through CI, the course's own answer for production.
-- **Python, Gunicorn, a virtualenv, "Development Tools":** 06 is one Go binary.
-- **A custom AMI** with the program already inside: the course's "for production, consider pre-built AMIs". With one small binary, the download at boot takes a second.
-- **Step and scheduled scaling:** the course explains all three; target tracking is the one that keeps a metric at a value, the course's 70% CPU example.
-- **Savings Plans and Reserved Instances:** for steady, long-running fleets, not a stack destroyed every session.
-- **The instances' logs in CloudWatch:** they stay in the journal, read through Session Manager, as in the course. Shipping them needs the CloudWatch agent; it's in "After the course".
-- **Session Manager session logging** (Dave's demo): an account-wide setting, in "After the course".
-- **HTTPS on the load balancer:** already in "After the course" (lesson 10).
+
+- **Both platforms running together on ports 80 and 8080:** use the agreed one-platform-at-a-time switch (2026-10-11). Compare them across separate sessions and in the notes.
+- **SSH, key pairs and a bastion host:** use Session Manager, following choice 4.
+- **EC2 Instance Connect and the serial console:** the course lists them; this build uses Session Manager.
+- **VS Code Remote-SSH and server-side `git pull` or `rsync` deployments:** publish releases and deploy through CI, following the course's production guidance.
+- **Python, Gunicorn, virtual environments and build tools on instances:** download the prebuilt Go binary.
+- **A custom AMI containing the program:** use the Amazon Linux 2023 AMI and download the selected binary at boot. The course mentions prebuilt application AMIs as a production option.
+- **Step and scheduled scaling:** practise target tracking with the course's 70% CPU example.
+- **Savings Plans and Reserved Instances:** leave longer-term compute commitments outside this session-based learning stack.
+- **Instance logs in CloudWatch:** read the journal through Session Manager here. Forwarding logs with the CloudWatch agent is listed under "After the course".
+- **Session Manager session logging:** leave this audit configuration under "After the course".
+- **HTTPS on the ALB:** already listed under "After the course" from lesson 10.
 
 ### Lesson 12 — Integration and advanced testing
 
-The course's *AWS Developer - Integration and Advanced Testing*: one module in two lessons. *Integration Testing* covers mocks (`unittest.mock`, moto, LocalStack, SAM Local), mocking outside APIs, time and environment variables, testing event-driven flows, and end-to-end workflow tests. *Advanced Testing* covers deployment testing, AI-assisted tests, and performance testing. The course's code is in `aws-skill-builder/training/aws_developer/12-integration_and_advanced_testing/`.
+Build on 06's existing tests, add checks to CI, then use a load test to investigate performance.
 
-**Who writes it:** Claude, one step at a time, and I review.
+The course has one module with two lessons:
+
+- **Integration Testing:** mocks and local services (`unittest.mock`, moto, LocalStack and SAM Local), external API calls, time, environment variables, event-driven flows and end-to-end workflows.
+- **Advanced Testing:** deployment checks, AI-assisted tests and performance testing.
+
+Course reference: [Integration and Advanced Testing](../../aws-skill-builder/training/aws_developer/12-integration_and_advanced_testing/).
 
 **Scope and steps proposed, 2026-10-11; not agreed yet.**
 
+Work one small step at a time. Reuse the testing already built and agree the three tool and workflow choices below before starting.
+
 #### Why this lesson is small
 
-Lesson 5 already built most of this course. Lesson 12 only adds what's new.
+Lessons 5 and 6 already cover much of the course:
 
-| The course says | 06 already has |
+| Course idea | Already in 06 |
 |---|---|
-| Integration tests against a stand-in AWS: moto, LocalStack, DynamoDB Local | DynamoDB Local and a Valkey container in CI (lessons 5 and 6). moto is Python-only; DynamoDB Local is the course's own "approach 1" |
-| Point the code at the stand-in from the test, not from production code | `DYNAMODB_ENDPOINT`, set only in the integration tests |
-| Use dummy credentials, so a broken mock fails instead of writing to the real account | The integration tests use placeholder credentials |
-| Assert the side effect, not only the status code | The integration tests read the item back from the table |
-| Async tests: poll until the result appears | `waitForImageKey` in the end-to-end tests |
-| Smoke tests after every deploy | The end-to-end tests after every apply |
-| moto never throttles, so fake the error and expect a 503 | `TestFailReturns503WhenUnavailable` (lesson 5) |
-| Tech talk: a slow search was a full-table Scan, fixed with an index | The category search already uses `category-index` |
+| Test against local services | DynamoDB Local and a Valkey container in CI. DynamoDB Local matches the course's first approach. |
+| Configure test endpoints separately | Integration tests read `DYNAMODB_ENDPOINT` and `VALKEY_ENDPOINT`. |
+| Use placeholder AWS credentials for local tests | The DynamoDB integration tests explicitly supply local credentials. |
+| Check the side effect as well as the response | Integration tests read the saved item back from the table. |
+| Poll for asynchronous results | The end-to-end tests use `waitForImageKey`. |
+| Check the deployed workflow | The apply job runs end-to-end tests after deployment and seeding. |
+| Test errors that local services may not reproduce | `TestFailReturns503WhenUnavailable` checks the 503 response. |
+| Replace a slow table scan with an index query | Category searches use `category-index`. |
 
-**What's new for 06:**
-1. **Checks on the Terraform before it's applied:** a linter and a security scanner. This is the Terraform version of the course's cfn-lint and cfn-nag.
-2. **A coverage floor:** the test job fails if coverage drops. This is the course's `--cov-fail-under`.
-3. **A load test, and finding the slowest part:** the course's performance testing and Melissa and Joe's tech talk.
-4. **X-Ray, next to CloudWatch metrics and Logs Insights:** the three tools from the tech talk, used on the same load test. Joe says X-Ray wasn't needed for their bottleneck, but it's worth knowing for requests that cross several services. 06's first X-Ray: tracing switched on in API Gateway and the Lambdas, with no code changes.
+#### What this lesson adds
 
-**Where each tool is used:**
+- **Part A — Terraform checks:** add a linter and security scanner to the plan job, mapping the course's cfn-lint and cfn-nag to Terraform tools.
+- **Part B — A coverage floor:** measure current unit-test coverage, choose a minimum, and fail CI when coverage falls below it. This matches the course's `--cov-fail-under` idea.
+- **Part C — A load test:** measure a baseline, increase the load within chosen limits, and investigate the slowest part.
+- **Tracing for Part C:** enable X-Ray on API Gateway and Lambda, then read the same test run through metrics, logs and traces, as in the course's performance discussion.
 
-| Tool | Terraform | Console (or CLI) |
+Start with AWS-managed API Gateway and Lambda trace information, without changing the Go code. Tracing individual DynamoDB and cache calls inside the program stays with phase 6's OpenTelemetry work. See [Lambda tracing](https://docs.aws.amazon.com/lambda/latest/dg/services-xray.html) and [API Gateway tracing](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-xray.html).
+
+**Where to configure and read each tool:**
+
+| Tool | Configuration for 06 | Where to read the results |
 |---|---|---|
-| **CloudWatch metrics** | nothing to create: Lambda and API Gateway send them by themselves | read the graphs and percentiles |
-| **Logs Insights** | nothing to create: it searches the log groups the Lambdas already write to | run the queries; every one I use goes in `docs/logs-insights.md` |
-| **X-Ray** | switch tracing on (steps 8a and 8b), so it survives the destroy button | one Lambda by hand first (step 7), then the trace map and the traces |
+| **Load-test tool (k6 proposed)** | A local script, added in Part C | Terminal summary: request latency and failures, grouped by route |
+| **CloudWatch metrics** | Use the standard Lambda and API Gateway metrics | Console graphs and percentiles |
+| **Logs Insights** | Use application logs; Part A also brings Lambda log groups and retention under Terraform | Console queries, recorded in [logs-insights.md](./logs-insights.md) |
+| **X-Ray** | Try one Lambda in the console in step 7, then configure tracing in Terraform in steps 8a–8b | The trace map and individual request timelines in CloudWatch |
 
-**Moved to lessons 8 and 9:** the course's event-driven tests (a broken message landing in the DLQ, a test of an EventBridge pattern, a broken record landing in `errors/`). They need the queues and streams those lessons build, so they're noted under the steps they test.
+**Event-driven checks stay with lessons 8 and 9:** a broken message reaching the DLQ, an EventBridge pattern test, and a broken Firehose record reaching `errors/`. Review and agree these follow-ups with the steps that build their queues and streams.
 
-**Cost:** Parts A and B are free; they only change CI. Part C needs the stack up for one session at its usual hourly cost. The load test itself is a few thousand requests, a few cents. X-Ray's first 100,000 traces a month are free.
+**Cost:** CI checks use the repository's [GitHub Actions allowance](https://docs.github.com/en/billing/concepts/product-billing/github-actions). Applying infrastructure fixes and running Part C uses AWS resources; stack runtime, requests, logs and traces can incur charges. Set the test duration and load limits before running it. AWS currently includes the first **100,000 recorded X-Ray traces per month** free; see [CloudWatch and X-Ray pricing](https://aws.amazon.com/cloudwatch/pricing/).
 
-**Choices to agree:**
-1. **The load-testing tool. Recommended: k6.** It's one program (written in Go), the test is a short JavaScript file, and *thresholds* turn a run into pass or fail. *The other ways:* Locust, the course's tool, is Python, so a virtualenv just for this; `vegeta` is Go and very simple, but sends one fixed request at a fixed rate, with no mix of shoppers.
-2. **The security scanner. Recommended: Checkov, installed with `pip` at a pinned version**, so CI runs no third-party action. *The other way:* Trivy, which does the same job. tflint runs either way; it's a linter, not a scanner.
-3. **Where the load test runs. Recommended: by hand, from my machine.** It's an investigation, run once with someone watching the numbers. *The other way:* a `load-test` choice on the Actions button. That's worth it once there's a baseline to compare every release against, not before.
+For the catalog API load test, select `recommendations_platform=none`. Enable a recommendations platform only for the optional comparison later in Part C. Destroy the main stack at the end of each session.
 
-##### Part A — Checks on the Terraform, in the plan job (free)
+#### Three choices to agree
 
-- [ ] **1a. tflint, report only.** A `.tflint.hcl` with the AWS ruleset and Terraform's recommended rules, both at pinned versions. In the plan job, before `init`: set up tflint, `tflint --init`, then `tflint`, which doesn't fail the job yet.
-  **Why:** `terraform validate` only checks that the files make sense to Terraform. tflint also catches what's legal but wrong: a variable or local nobody uses, deprecated syntax, an instance type that doesn't exist.
-  *Check:* a push. The plan job's log lists what tflint found. *Files:* `terraform/.tflint.hcl`, the workflow. *New:* tflint.
+1. **The load-test tool. Recommended: k6.**
 
-- [ ] **1b. Fix what it found, then let it fail the job.** If the fixes are one identical change across many files, it's one step. Otherwise it's split then.
-  *Check:* a push. tflint finds nothing, and the plan job is green.
+   - Use its JavaScript script to model the request mix and its thresholds to make a run pass or fail.
+   - Choose and pin the version before installing it locally.
+   - Alternatives: the course's Python-based Locust, or Vegeta for HTTP load testing in Go.
 
-- [ ] **2a. Checkov, report only.** In the plan job, `pip install` Checkov at a pinned version, then scan `terraform/` with `--soft-fail`.
-  **Why:** the course's cfn-nag. It flags security problems: IAM policies that allow too much, open security groups, missing encryption. It runs in seconds and needs no AWS access.
-  *Check:* a push. The plan job's log lists the findings. *File:* the workflow. *New:* Checkov.
+   See [k6 thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/), [Locust](https://docs.locust.io/en/stable/writing-a-locustfile.html) and [Vegeta](https://github.com/tsenart/vegeta).
 
-- [ ] **2b. Go through every finding, together.** Each one is either fixed (as its own small step, if it's real) or skipped in `terraform/.checkov.yaml` with a one-line reason. Many will probably point at later lessons, such as customer-managed KMS keys (phase 4), X-Ray tracing (step 8a of this lesson) and dead-letter queues (lesson 8), so the reason names the lesson.
-  **A gap already known (found 2026-10-11): the Lambdas' log groups aren't in Terraform.** Lambda creates `/aws/lambda/<name>` by itself the first time a function runs, so the logs never expire and the destroy button leaves them behind, piling up session after session. The fix is an `aws_cloudwatch_log_group` per function (with `for_each`) and a retention period, so Terraform owns them, keeps them a set number of days, and deletes them on destroy. The groups left from earlier sessions already exist, so the first apply would fail on them: delete them by hand first, or `import` them. Checkov may not flag this, since it only checks log groups that are in the code, so it's listed here either way.
-  **Why:** the course's "resilience trade-offs should be explicit", applied to security. A skipped check with a reason is a decision; an ignored warning is not.
-  *Check:* mine. Every finding is fixed or has a written reason. *File:* `terraform/.checkov.yaml`.
+2. **The security scanner. Recommended: Checkov.**
 
-- [ ] **2c. Let it fail the job, and see it go red.** Take out `--soft-fail`. Then, on a branch, add a security group rule that opens port 22 to the world: the plan job goes red. Delete the branch.
-  *Check:* red with the open port, green without it. *Seen in the interlude* (a red check on purpose).
+   - Install its CLI with `pip` at a pinned version and run it in the plan job.
+   - Review its findings and record reasons for any skipped checks.
+   - Alternative: Trivy's Terraform misconfiguration checks.
+   - Use tflint alongside either scanner for Terraform linting.
 
-##### Part B — A coverage floor (free)
+   See [Checkov](https://www.checkov.io/2.Basics/CLI%20Command%20Reference.html), [Trivy](https://github.com/aquasecurity/trivy) and [tflint](https://github.com/terraform-linters/tflint).
 
-- [ ] **3. Measure first.** `go test -tags unit ./... -coverprofile=coverage.out`, then `go tool cover -func=coverage.out` for the numbers and `go tool cover -html=coverage.out` to see the untested lines in red. Compare with lesson 5's table.
-  **Why:** Dave's demo: "measure before deciding". Go measures statements, not branches (the demo's `--cov-branch`), but the HTML view shows an untested `if` branch as red lines anyway.
-  *Check:* mine. Lesson 5's table gets today's numbers. *New:* coverage profiles.
+3. **Where to run the load test. Recommended: manually, from my machine.**
 
-- [ ] **4. The floor in the test job.** After the unit tests, a small step reads the total from `go tool cover -func` and fails the job below a number just under today's. `coverage.out` goes in `.gitignore`.
-  **Why:** the demo's CodeBuild gate. It isn't a target ("No fixed target" at the top of this plan still stands); it's a floor, so coverage can only stay or go up. I raise it when it goes up.
-  *Check:* a push is green. On a branch, a floor of 100 turns it red. *Files:* the workflow, `.gitignore`. *New.*
+   - Watch the measurements during the run and record the baseline and stress results.
+   - Alternative: add a `load-test` workflow action once a baseline and useful comparison limits are established.
 
-##### Part C — The load test, read with metrics, Logs Insights and X-Ray (the stack up)
+##### Part A — Checks on the Terraform, in the plan job
 
-- [ ] **5. Know the limits first.** `aws lambda get-account-settings` shows how many Lambdas may run at once in the account. `aws apigateway get-account` shows the API's request rate limit. Each Lambda's timeout is 10 seconds.
-  **Why:** the tech talk's "secondary effects: DynamoDB capacity, Lambda concurrency, connection limits". Load past the concurrency limit only measures throttling, so step 6's numbers come from these.
-  *Check:* the numbers are written here. *New.*
+Run the tool commands from `terraform/`, covering the main stack, local modules and registry configuration. Start by reporting findings, then enable failing checks after reviewing and fixing them.
 
-- [ ] **6. The k6 script.** `scripts/load-test.js`, the course's shopper in 06's version, with three requests in a 3 : 2 : 1 mix: one product, one category, all products. It sends only `GET`s, so the catalog is unchanged and there's nothing to clean up. Each request is tagged with its route, so the results come per route, and it sends lesson 9's `X-Traffic-Source` header so its views don't count as shoppers. It has two scenarios, chosen with an environment variable: **baseline** (a few users, steady) and **stress** (users added step by step). Thresholds: under 1% errors, and a p95 set from the baseline. I install k6 myself, at a pinned version.
-  **Why:** the course's Locust user, written in the tool from choice 1. The mix matters: a real shopper looks at products far more often than at the whole list.
-  *Check:* a run with 1 user and 1 iteration against the deployed API passes (in step 9's session). *File:* `scripts/load-test.js`. *New:* k6.
+- [ ] **1a. Add TFLint in report-only mode.**
 
-- [ ] **7. X-Ray by hand first, on one Lambda (console).** Apply as usual. In the Lambda console, `get_product` → Configuration → Monitoring and operations tools → turn on **Active tracing**. Call `GET /products/prod_001` a few times, then in CloudWatch open **Trace Map** (the service map) and **Traces** (open one to see its timeline: the Lambda's start-up on a cold start, then the call). Turn tracing off again and destroy.
-  **Why:** to see where the switch lives and what a trace looks like before Terraform does it for every Lambda. *Watch out:* when the role lacks the permission, the console adds a policy to the role by itself. That role belongs to Terraform, so look at the role in IAM afterwards. If a new policy is attached, detach and delete it before destroying, or the destroy can fail on a role with a policy Terraform doesn't know.
-  *Check:* mine. A trace of `get_product` in the console, and the role back as Terraform made it. *New:* X-Ray.
+  - Add `terraform/.tflint.hcl` with the AWS plugin and the bundled Terraform ruleset's `recommended` preset.
+  - Pin the TFLint release and AWS plugin version; the bundled Terraform ruleset comes with the pinned TFLint release.
+  - In the plan job, keep Terraform initialization before linting so module references are initialized.
+  - Run `tflint --init` to install the configured plugin.
+  - Run `tflint --recursive --config="$(pwd)/.tflint.hcl" --force` to report findings across the Terraform directories without failing on findings yet.
 
-- [ ] **8a. Tracing on every Lambda (Terraform).** `tracing_config { mode = "Active" }` in the one `aws_lambda_function` block (it covers every function), and AWS's `AWSXRayDaemonWriteAccess` policy attached to each Lambda role with `for_each`, as lesson 6 attached the VPC policy.
-  **Why:** step 7 for real. Terraform switches it on every session, after every destroy, and nothing changes behind its back. The permission lets a Lambda send its traces to X-Ray.
-  *Check:* `terraform plan` shows every function changing in place, plus one attachment per role. *Files:* `lambda.tf`, `iam.tf`. *Seen in lesson 6* (`for_each` attachments).
+  **Why:** `terraform validate` checks configuration validity. TFLint adds checks for issues such as unused declarations, deprecated syntax and invalid AWS instance types. The absolute configuration path lets recursive runs share the same rules. See [TFLint configuration](https://github.com/terraform-linters/tflint/blob/master/docs/user-guide/config.md).
 
-- [ ] **8b. Tracing on API Gateway.** `xray_tracing_enabled = true` on the stage.
-  **Why:** with it, a trace starts at API Gateway, not at the Lambda, so the timeline shows the whole request, API Gateway's own time included.
-  *Check:* `terraform plan` shows the stage changing in place; after the apply, the trace map shows API Gateway → Lambda. *File:* `api_gateway.tf`.
+  **Check:** a matching push runs TFLint, and the plan job's log shows the scanned directories and any findings.
 
-- [ ] **9. The baseline: what normal looks like.** Apply, seed, run **baseline**. Read the same run through all three tools:
-  - **k6's summary:** p50, p95 and p99 per route.
-  - **CloudWatch metrics:** the tech talk's three numbers (Lambda duration p99, Lambda errors, API Gateway latency p99), plus throttles.
-  - **Logs Insights:** duration percentiles per Lambda, and how many cold starts. "Queries to try" in `docs/logs-insights.md` already has the REPORT-line queries; they move up with `pct(@duration, 99)` added.
-  - **X-Ray:** the trace map's average time per service, and the slowest traces' timelines. Not every request gets a trace: by default X-Ray *samples* the first request each second and 5% of the rest.
+  *Files:* `terraform/.tflint.hcl`, the workflow. *New:* TFLint.
 
-  All four are read in the console (menu names can move a little between console versions):
-  - **Metrics:** CloudWatch → Metrics → All metrics → Lambda → By Function Name → `Duration`, with the statistic set to p99; the same for API Gateway's `Latency`. A function's own **Monitor** tab in the Lambda console shows the same graphs, quicker.
-  - **Logs Insights:** CloudWatch → Logs → Logs Insights. Pick the log groups, paste the query, set the time range to the run.
-  - **X-Ray:** CloudWatch → X-Ray traces → Trace Map, and Traces (sort by response time and open the slowest).
+- [ ] **1b. Fix lint findings and enable enforcement.**
 
-  **Why:** Melissa: "you can't know what's slow if you don't know what normal is". The same run in each tool also shows what each one is good at.
-  *Check:* mine. The numbers go in a table in the notes. *Seen in lesson 6* (Logs Insights).
+  - Review the findings and fix them in small steps.
+  - Keep one identical edit across many files together; split unrelated fixes before implementing them.
+  - Remove `--force` once the findings are resolved, so later lint findings fail the job.
 
-- [ ] **10. Push until something gives.** Run **stress**, up to step 5's limit, and watch where it bends: errors, throttles, or p99. Then find the slowest part:
-  - **X-Ray** shows where a slow request spent its time: API Gateway, a cold start, or the function itself.
-  - **Logs Insights** goes inside the function: lesson 6's cache log lines already say hit or miss, and in how many milliseconds.
+  **Why:** establish a clean baseline before making linting a required check.
 
-  *Optional:* point the same script at `recommendations_url` in two sessions, once with the switch at `fargate` and once at `ec2`, and on EC2 watch target tracking add an instance (lesson 11's step 16).
-  **Why:** the tech talk's next two steps: find the worst operation, then find why.
-  *Check:* mine. The slowest operation is named, with the trace or the query that shows it.
+  **Check:** a matching push reports no TFLint findings and the plan job is green.
 
-- [ ] **11. Fix it, and test again.** Only if step 10 finds something worth fixing. The fix is agreed then, as its own steps. Then the same run again: the tech talk's "you haven't validated it under load". If nothing needs fixing, that's the answer, written down with the numbers.
-  *Check:* mine. Before and after numbers.
+- [ ] **2a. Add Checkov in report-only mode.**
 
-- [ ] **12. Notes and clean-up.** Lesson 12 in the README (what I built, what tripped me up), and `docs/notes/12-1-testing.md` with:
-  - the demo's rules: assert the side effect, not only the status; would this test still fail if the integration broke? pin versions; review every AI-written test;
-  - when I'd reach for metrics, Logs Insights or X-Ray.
+  - Install Checkov with `pip` at a pinned version in the plan job.
+  - Run `checkov --directory . --framework terraform --soft-fail` before the platform plans.
+  - Confirm the scan covers the main stack, both recommendations modules and the registry.
 
-  Then destroy.
+  **Why:** this maps the course's cfn-nag checks to Terraform. Checkov examines configuration for issues such as broad IAM permissions, public access and missing security settings. Scanning these files needs no AWS credentials. See [Checkov's CLI options](https://www.checkov.io/2.Basics/CLI%20Command%20Reference.html).
 
-Not built, and why (proposed 2026-10-11):
-- **moto, LocalStack and SAM Local:** 06 already uses DynamoDB Local and a Valkey container. moto is Python-only, and Dave's demo shows LocalStack's current releases now need an account and an auth token.
-- **Mocking HTTP calls, time and environment variables:** 06 calls no outside API. In Go these are `httptest`, a time passed in as a value (lesson 7's step 2 already does this) and `t.Setenv`.
-- **The payment, shipping and checkout tests:** 06 has no orders.
-- **The event-driven tests:** moved to lessons 8 and 9, as above.
-- **Step Functions' execution history:** 06 has no Step Functions.
-- **Reviewing the saved plan before apply** (the course's change set review): the apply job makes a fresh plan and applies it. Applying the exact plan someone reviewed, with an approval, belongs to phase 5's dev and prod environments.
-- **Canary deploys with CodeDeploy, and rollback on alarms:** the course calls it "a deeper topic". It needs alarms (phase 6) and fits phase 5's blue-green deployments.
-- **Kiro, and a CodeBuild gate:** Claude is already the AI assistant here, and GitHub Actions is the gate (step 4). The course's warning still applies: review every generated assertion.
-- **Spike tests, and 24-hour endurance tests:** the stack is destroyed every session, and 24 hours of it costs 24 hours of the stack.
-- **X-Ray inside the function** (the DynamoDB call and the cache call as their own bars on the timeline): that needs the Go code to report them, and AWS now points new code to OpenTelemetry for it, not the X-Ray SDK. That's phase 6's "X-Ray and OpenTelemetry tracing". Steps 8a and 8b only need Terraform.
-- **The load test in CI:** choice 3.
+  **Check:** a matching push lists Checkov findings while `--soft-fail` keeps those findings from failing the job.
+
+  *File:* the workflow. *New:* Checkov.
+
+- [ ] **2b. Review findings and the known log-group gap.**
+
+  - Review each finding together and decide whether to fix it or document an exception.
+  - Implement each agreed fix as its own small follow-up, splitting it first if it exceeds the plan's file or new-idea limits.
+  - Use a short resource-level suppression for an exception affecting one resource. Put scan-wide settings and justified wider deferrals in `terraform/.checkov.yaml`, with a one-line reason for each.
+  - Pass that configuration explicitly to the scan with `--config-file .checkov.yaml`.
+  - Name the lesson for deferred work, such as phase 4's customer-managed KMS keys. Remove temporary tracing exceptions after step 8a. Check features from earlier lessons before treating them as future work.
+
+  **Known gap, found 2026-10-11:** 06's Lambda log groups are not managed by Terraform. Lambda creates the default groups on invocation, with no retention limit by default, and this stack's destroy leaves them behind.
+
+  - Plan the log-group fix in `terraform/logs.tf` and `terraform/lambda.tf`: one `aws_cloudwatch_log_group` per function using `for_each`, with the existing `/aws/lambda/<function-name>` names and an explicit retention period.
+  - Make the functions depend on the log groups, keeping the existing VPC-policy dependency, so the groups exist before invocation.
+  - List 06's existing Lambda log groups before the first apply. Import existing groups into the new resources; plan creation for names that do not exist yet.
+  - Keep any results needed for the notes before applying retention or destroying the managed groups. Address this gap even if the scanner reports no finding for it.
+
+  **Why:** exceptions need a reason and a clear scope. Managing the log groups also gives their retention and deletion a place in Terraform. See [Checkov suppressions](https://www.checkov.io/2.Basics/Suppressing%20and%20Skipping%20Policies.html) and [Lambda log groups](https://docs.aws.amazon.com/lambda/latest/dg/monitoring-cloudwatchlogs-loggroups.html).
+
+  **Check (mine):** every finding has an agreed outcome and each fix passes its check. Existing log groups are reconciled with state, and the Terraform plan shows the intended group creation or retention changes. Verify logging and retention after deployment in Part C.
+
+  *Files:* `terraform/.checkov.yaml`; the log-group follow-up uses `terraform/logs.tf` and `terraform/lambda.tf`. Other findings get their own small changes.
+
+- [ ] **2c. Make security findings fail CI and test the check.**
+
+  - Remove `--soft-fail`, keeping the reviewed Checkov configuration.
+  - On a test branch I create, add a temporary, valid Terraform security-group rule allowing port **22** from `0.0.0.0/0`.
+  - Push the branch myself and confirm Checkov fails the plan job for that SSH rule.
+  - Remove the temporary rule and push again; confirm the job returns to green.
+  - Remove the test branch myself after the check.
+
+  **Why:** prove the security check blocks a known issue. Keep the existing manual, `main`-only deployment rules while testing it.
+
+  **Check (mine):** the log identifies the open-SSH finding in the red run, and the next run is green after the temporary rule is removed.
+
+  *Seen in the CI interlude:* making a check fail on purpose.
+
+##### Part B — A coverage floor
+
+- [ ] **3. Measure current unit-test coverage.**
+
+  - From `golang/`, run `go test -tags unit -race -coverprofile=cover.out -coverpkg=./... ./...`.
+  - Run `go tool cover -func=cover.out` for coverage by function and the overall total.
+  - Run `go tool cover -html=cover.out -o cover.html`, then open `cover.html` to inspect the untested statements in red.
+  - Record today's package percentages and overall total alongside lesson 5's table; keep its original starting figures for comparison.
+  - Reuse `cover.out` and `cover.html` from lesson 5. Both are already in `.gitignore`.
+
+  **Why:** measure before choosing a minimum. Go reports statement coverage; the HTML view helps find gaps, but does not prove every branch or condition was tested. `-coverpkg=./...` also counts code exercised across packages. See [Go's coverage guide](https://go.dev/blog/cover).
+
+  **Check (mine):** review the report and record the current figures. Identify uncovered behavior that needs a useful test, or explain why another test tier covers it.
+
+  *File:* `docs/plan.md`, when recording the results. *Seen in lesson 5:* coverage profiles and the HTML report.
+
+- [ ] **4. Add a minimum coverage check to CI.**
+
+  - Choose a minimum just below the measured total and write the value in the workflow.
+  - Add `-coverprofile=cover.out -coverpkg=./...` to the existing unit-test command, keeping `-tags unit`, `-race` and `-v`. Use this run's profile for the check.
+  - Add a step after the unit tests that reads the `total` percentage from `go tool cover -func=cover.out` and prints it alongside the minimum.
+  - Fail the job if coverage is below the minimum, or if the profile or total cannot be read.
+  - On a test branch I create and push, temporarily set the minimum above the measured total to prove the job fails. Restore the agreed minimum and push again to confirm it passes.
+  - Raise the minimum deliberately as useful tests improve coverage.
+
+  **Why:** this maps the course's CodeBuild coverage gate to GitHub Actions. A fixed floor blocks coverage below the chosen minimum; drops above it can still pass. Keep testing useful behavior rather than adding tests only to increase the percentage.
+
+  **Check (mine):** the normal minimum passes, the temporary higher minimum fails with a clear message, and restoring the normal value returns the test job to green.
+
+  *File:* `.github/workflows/06-online_store_product_catalog_api.yaml`. *New:* enforcing a minimum coverage percentage in CI.
+
+##### Part C — Load testing with metrics, Logs Insights and X-Ray
+
+Use `recommendations_platform=none` for the catalog tests. Deploy through the apply workflow, or run `./build.sh` from `golang/` before applying manually. Destroy the main stack at the end of each session.
+
+- [ ] **5. Record the limits and choose the test size.**
+
+  - Use the `developer` profile and the deployment Region for the AWS commands.
+  - Run `aws lambda get-account-settings` to read the account's regional concurrency quota. Check any reserved concurrency on the target functions too.
+  - Run `aws apigateway get-account` to read the account's regional rate and burst limits. Check the stage and method settings for lower limits on this API.
+  - Check the deployed timeouts for the catalog handlers. Do not assume every function uses ten seconds: lesson 9 proposes sixty seconds for its transform Lambda.
+  - Review DynamoDB capacity settings and the cache's limits, since the requests also use these services.
+  - Record the limits, starting user count, maximum user count, run duration and conditions for stopping in `docs/notes/12-1-testing.md`. Start small and leave room for other account activity.
+
+  **Why:** find application limits without immediately exhausting shared AWS quotas. Virtual users are concurrent shoppers, not requests per second; measure the actual request rate during each run. See the CLI references for [Lambda account settings](https://docs.aws.amazon.com/cli/latest/reference/lambda/get-account-settings.html) and [API Gateway account settings](https://docs.aws.amazon.com/cli/latest/reference/apigateway/get-account.html).
+
+  **Check (mine):** the notes contain the observed limits and the chosen test size. *New:* planning a bounded load test.
+
+- [ ] **6. Add the k6 shopper script.**
+
+  - Install the agreed, pinned k6 version locally.
+  - Add `scripts/load-test.js`, reading the API URL, product ID and category from environment variables.
+  - Use six sequential requests per shopper iteration: three to `GET /products/{id}`, two to `GET /products?category=...`, and one to `GET /products`. Include a short pause between iterations.
+  - Check for successful responses and expected product data. Send `X-Traffic-Source: e2e`, matching lesson 9's filter exactly.
+  - Tag requests by route and expose their separate results in the summary. Include median (p50), p95 and p99; k6 does not show p99 by default.
+  - Select **baseline** for a small, steady user count or **stress** for users added in stages. Keep both within step 5's duration and user limits, and support a one-user, one-iteration smoke run.
+  - Set the error threshold below 1%. Choose per-route p95 thresholds after measuring the first baseline in step 9, then keep them fixed for comparisons.
+
+  **Why:** model the course's shopper mix in k6 and compare routes separately. GETs leave product records unchanged, but still produce cache activity, logs and analytics events. Lesson 9's transform drops marked views after they enter Firehose. See [k6 tags](https://grafana.com/docs/k6/latest/using-k6/tags-and-groups/), [thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/) and [summary statistics](https://grafana.com/docs/k6/latest/using-k6/k6-options/reference/#summary-trend-stats).
+
+  **Check (mine):** in step 9's deployment session, the smoke run exercises all three routes successfully and reports each route separately.
+
+  *File:* `scripts/load-test.js`. *New:* k6 scenarios and route measurements.
+
+- [ ] **7. Try X-Ray on one Lambda in the console.**
+
+  - Deploy and seed as usual. Confirm Part A's managed Lambda log groups receive logs and have the intended retention period.
+  - Note `get_product`'s current tracing setting and its execution role's policies.
+  - Open the function in Lambda → Configuration → Monitoring and operations tools, then enable active X-Ray tracing for Lambda service traces.
+  - Call `GET /products/prod_001` several times, sending `X-Traffic-Source: e2e`, until a sampled trace appears.
+  - In CloudWatch's X-Ray traces area, open the trace map and a trace timeline. Look for initialization on a cold start if one was captured; repeated calls may be warm.
+  - Restore the tracing setting and remove only policy additions made by the console for this exercise. Preserve policies that were already present; do not delete AWS-managed policies.
+  - Save the trace and log-retention results needed for the notes, then destroy the main stack.
+
+  **Why:** see the switch and trace information before managing them in Terraform. The Lambda console can add execution-role permissions when tracing is enabled, so restore those changes before destroying the Terraform-owned role. See [Lambda tracing and permissions](https://docs.aws.amazon.com/lambda/latest/dg/services-xray.html).
+
+  **Check (mine):** inspect a `get_product` trace, confirm log delivery and retention, and restore the function and role before destroy. *New:* X-Ray.
+
+- [ ] **8a. Manage Lambda tracing in Terraform.**
+
+  - Add `tracing_config { mode = "Active" }` to the shared Lambda resource and any separately defined Lambda resources.
+  - Attach AWS's `AWSXRayDaemonWriteAccess` policy once per distinct Lambda execution role with `for_each`. Include roles added by earlier lessons; functions sharing a role share its attachment.
+  - Ensure the tracing permission is attached before the functions are invoked, preserving existing dependencies.
+  - Run the Terraform plan myself and review the tracing settings and policy attachments.
+
+  **Why:** recreate tracing and its permissions on every deployment. This provides Lambda's service trace information; individual DynamoDB and cache spans still wait for Go instrumentation in phase 6.
+
+  **Check (mine):** the plan enables tracing on every function and creates one attachment per distinct execution role. A destroyed stack shows creation; an existing stack should show configuration updates without replacing functions.
+
+  *Files:* `terraform/lambda.tf`, `terraform/iam.tf`. *Seen in lesson 6:* policy attachments with `for_each`.
+
+- [ ] **8b. Manage API Gateway tracing in Terraform.**
+
+  - Add `xray_tracing_enabled = true` to the REST API stage in `terraform/api_gateway.tf`.
+  - Check whether `AWSServiceRoleForAPIGateway` already exists. If it does not, include narrowly scoped permission to create it in the deployment role as a separate setup change.
+  - Run the Terraform plan myself and review the stage's tracing setting.
+
+  **Why:** include API Gateway and Lambda in the same sampled request trace. API Gateway creates its service-linked role when active tracing is enabled if the role is absent. See [API Gateway tracing](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-enabling-xray.html).
+
+  **Check (mine):** the plan enables stage tracing. After deployment in step 9, a sampled trace shows API Gateway → Lambda.
+
+  *File:* `terraform/api_gateway.tf`. If needed, the separate deployment-role change belongs in `00-setup/github-oidc/terraform/iam-apply.tf`.
+
+- [ ] **9. Measure the baseline and read the same run in each tool.**
+
+  - Deploy and seed, then use the current `api_url` output. Complete step 6's smoke check before running **baseline**.
+  - Record the run's start and end times, user count, request rate and route mix. Use the same time window when viewing AWS results.
+  - Read k6's terminal summary: p50, p95, p99 and failures per route. Choose and record useful p95 thresholds from this first run, then repeat the baseline to check them.
+  - In CloudWatch → Metrics, read Lambda `Duration` p99, `Errors`, `Throttles` and concurrent executions, plus API Gateway `Latency` p99 and HTTP error counts. Use sums for error and throttle counts. A handled HTTP 503 may leave Lambda's `Errors` at zero, so compare it with k6 and API Gateway results. See [Lambda metric meanings](https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html).
+  - In CloudWatch → Logs Insights, select the target Lambda log groups. Use `docs/logs-insights.md`'s REPORT-line queries to read duration percentiles and cold starts; add `pct(@duration, 99)` to the duration query. Move each query to "Queries I've used" only after running it successfully, recording this step and any corrections.
+  - In CloudWatch's X-Ray traces area, read the trace map's service timings and open slow sampled traces. The default API Gateway sampling rule records one request per second and 5% of additional requests; it does not capture every request.
+  - Save a results table in `docs/notes/12-1-testing.md`, including the p95 thresholds and references to the queries and traces used.
+
+  **Why:** establish normal behavior before increasing load. k6 shows the caller's experience; metrics, logs and sampled traces help explain it. Their measurements cover different parts of the request, so the numbers need not match exactly.
+
+  **Check (mine):** record the baseline, confirm the chosen thresholds on a repeat run, and inspect API Gateway → Lambda in a trace. Account for cold starts and cache hits or misses when comparing runs.
+
+  *Files:* `scripts/load-test.js`, `docs/logs-insights.md`, `docs/notes/12-1-testing.md`. *Seen in lesson 6:* investigating logs and cache behavior.
+
+- [ ] **10. Increase load and investigate the first limit.**
+
+  - Run **stress** with the same routes and thresholds, increasing users only to the ceiling chosen in step 5.
+  - Watch errors, throttles, request rate and latency. Stop at the agreed limits or when there is enough evidence to investigate a problem.
+  - Compare slow sampled traces with the matching metrics and logs. Distinguish API Gateway time, Lambda initialization and handler time where visible.
+  - Use the cache's `result` and `ms` log fields to compare hits and misses. Record any query used in `docs/logs-insights.md`.
+  - Name the slowest operation and the evidence for it. If the chosen load reveals no clear limit, record that result without increasing load indefinitely.
+
+  **Optional comparison:** agree a small script extension for `GET /recommendations/{id}` first; changing only the base URL would leave the catalog paths wrong. Test Fargate and EC2 in separate sessions with the same request pattern, switching through `none`. For EC2, observe target tracking as in lesson 11's step 16; scale-out depends on sustained CPU load and is not guaranteed during a short run. Use ALB and platform metrics for this comparison; steps 8a–8b only trace API Gateway and Lambda.
+
+  **Why:** find the operation that slows down first, then use measurements to explain why.
+
+  **Check (mine):** record the tested ceiling and either the observed limit with its evidence, or that no limit was reached within the test. *Files:* the notes and any queries used; plan the optional script change separately.
+
+- [ ] **11. Agree a useful fix and repeat the test.**
+
+  - If step 10 identifies a worthwhile fix, agree it and split it into small implementation steps before changing code or infrastructure.
+  - Repeat the same load pattern with the same thresholds, recording any differences in cache warmth or cold starts.
+  - Compare before and after results. If no fix is justified, write down that conclusion with the measurements.
+
+  **Why:** confirm an improvement under the load that exposed the problem.
+
+  **Check (mine):** the notes contain comparable before and after results, or a reason for making no change.
+
+- [ ] **12. Write the lesson notes and clean up.**
+
+  - Add a short lesson 12 entry to the README: what I built and what tripped me up.
+  - Finish `docs/notes/12-1-testing.md` with the limits, results and when I would use metrics, Logs Insights or X-Ray.
+  - Include the course's testing rules: check the side effect as well as the response, ask whether a test would fail if the integration broke, pin tool versions, and review every generated assertion.
+  - Save the needed evidence before destroying, because the managed Lambda log groups are now part of the stack.
+  - Destroy the main stack using the normal destroy workflow. Keep lesson 10's separate registry resources as agreed there.
+
+  **Why:** retain the learning and results after the session's infrastructure is gone.
+
+  **Check (mine):** the README and notes are complete, used queries are recorded, and the main stack is destroyed.
+
+  *Files:* `README.md`, `docs/notes/12-1-testing.md`.
+
+#### Not built, and why
+
+Proposed, 2026-10-11:
+
+- **moto, LocalStack and SAM Local:** reuse DynamoDB Local and the Valkey container. Moto also supports Go through its [standalone server mode](https://docs.getmoto.org/en/latest/docs/server_mode.html); it is not Python-only. LocalStack's current container requires an [auth token](https://docs.localstack.cloud/aws/getting-started/auth-token/). Neither adds a needed test environment here.
+- **A separate exercise for mocking HTTP, time and environment variables:** no external business HTTP API is planned here. Use Go's `httptest` when one is added, explicit time values for clock-dependent behavior as in lesson 7, and `t.Setenv` for environment configuration.
+- **Payment, shipping and checkout tests:** 06 has no orders.
+- **Event-driven tests:** keep these proposed follow-ups with lessons 8 and 9, where the queues and streams are introduced.
+- **Step Functions execution history:** 06 has no Step Functions workflow.
+- **Applying the exact saved plan someone reviewed:** the current apply job makes a fresh plan and applies it. Reviewed-plan promotion and approvals belong to phase 5's dev and prod workflow.
+- **Canary deployment with CodeDeploy and rollback on alarms:** defer to phase 5's deployment work and phase 6's alarms.
+- **Kiro and a CodeBuild gate:** keep GitHub Actions for the checks and add no editor-specific workflow. Apply the course's advice to review every generated assertion regardless of the tool used.
+- **Spike tests and 24-hour endurance tests:** start with the bounded baseline and staged stress runs. Longer tests need a separate duration and cost decision.
+- **Individual DynamoDB and cache spans inside Go:** defer instrumentation to phase 6's OpenTelemetry work. AWS recommends [OpenTelemetry for new instrumentation](https://docs.aws.amazon.com/xray/latest/devguide/xray-daemon.html); the X-Ray SDK and daemon are in maintenance mode. Steps 8a–8b configure the managed service tracing.
+- **Load testing in CI:** keep it manual under choice 3 until there is a useful baseline and agreed limits.
 
 ## Phase 4 — Security
 
-Cognito, IAM roles for access control, Secrets Manager, KMS encryption, and audit logging.
+Outline only. Add small steps and checks after reviewing the relevant course lessons.
+
+- Add sign-in and API access control with Cognito.
+- Review IAM roles and scope their permissions to the resources each component needs.
+- Use Secrets Manager for secrets and KMS where customer-managed encryption keys are needed.
+- Add audit logging, including the deferred Session Manager logging decision.
 
 ## Phase 5 — Infrastructure & deployment
 
-The course uses AWS CDK and CodePipeline. I do the same ideas with Terraform and GitHub Actions, and the course's CDK code stays in the lesson notes to read:
+Outline only. Map the course's AWS CDK and CodePipeline examples to Terraform and GitHub Actions. Keep the course code in `aws-skill-builder/` as reference material.
 
 - Build on the pipeline from the interlude after lesson 4.
-- Dev and prod as separate environments, and promoting from one to the other.
-- Blue-green deployments.
+- Separate dev and prod, then promote tested releases between them.
+- Add review and approval of the exact Terraform plan used for a deployment.
+- Plan blue-green deployments and their checks in small steps.
 
 ## Phase 6 — Operations
 
-CloudWatch dashboards and alarms, X-Ray and OpenTelemetry tracing, and cost optimisation.
+Outline only. Extend lesson 12's measurements into ongoing monitoring.
+
+- Add CloudWatch dashboards and alarms for the API and its dependencies.
+- Instrument Go code with OpenTelemetry so X-Ray can show individual dependency calls.
+- Revisit deferred monitoring, including cache behavior, Firehose delivery and EC2 application logs.
+- Review resource usage and costs, then measure the effect of any changes.
 
 ---
 
 ## After the course — A showcase frontend (an idea, 2026-10-11)
 
-A small web page that shows off what the backend does, so the store can be seen and clicked, not only `curl`ed. Not a real shop: no cart, no checkout, no design work. Built **after the whole course** (decided 2026-10-11), so it shows the finished backend, Cognito's login (phase 4) included from the start, and nothing has to be reworked as later lessons change the API.
+Build a small browser interface to demonstrate the finished backend: products, photos, uploads and recommendations. Keep it focused on those features, without a cart or checkout.
 
-**Who writes it:** Claude, and I review.
+**Timing agreed, 2026-10-11:** build it after the whole course, including phase 4's Cognito login from the start. Agree the detailed steps before implementing it, then work through them one small step at a time.
 
-**Stack (my choice):** Vue 3, TypeScript and Vite, tested with Vitest (and Vue Test Utils for components), in `06-online_store_product_catalog_api/frontend/`. `vue-tsc` checks the types.
+**Chosen stack:** Vue 3, TypeScript and Vite, with Vitest and Vue Test Utils for tests and `vue-tsc` for type checks. Put the source in `06-online_store_product_catalog_api/frontend/`.
 
-**What it would show, one page or panel per backend piece:**
-- **Lessons 3–4:** the product list, filtered by category (the GSI), a product page, create and update, with the error shape's messages on a bad form (400) and a conflict when two edits race (409, optimistic locking).
-- **Lesson 6:** the product's photo through a presigned URL, and an upload form: a presigned PUT straight from the browser to S3, then waiting until the S3 trigger has saved `image_key`.
-- **Lessons 10–11:** "you might also like" from the recommendations service, whichever platform the switch has on.
-- **Lesson 9:** opening a product page sends a real `product_view` (no `X-Traffic-Source: e2e`), so my clicks land in Firehose.
+**Features to demonstrate:**
 
-**What it would need on the AWS side, to agree when it's planned:**
-- **Hosting:** a private S3 bucket behind CloudFront (origin access control), in Terraform. CloudFront's free tier covers it.
-- **CORS, for real at last:** the Lambdas already send CORS headers, but no browser has used them yet. The image bucket needs its own CORS rule for the browser's upload (lesson 6 skipped it: "`curl` and the Go tests don't need it").
-- **The recommendations service over HTTPS:** the load balancer is HTTP only, and a page served over HTTPS may not call an HTTP address (the browser blocks *mixed content*). CloudFront can pass `/recommendations/*` on to the load balancer, so the browser only ever talks HTTPS to CloudFront.
-- **The API's address at build time:** Vite bakes `VITE_API_URL` into the files, so the apply job would build the page *after* `terraform apply` (it needs the output), then `aws s3 sync` and a CloudFront invalidation.
-- **CI:** a job for `npm ci`, `vue-tsc`, Vitest and the build, on every push.
-- **Login:** Cognito's sign-in from phase 4, and the token sent with every request.
+- **Lessons 3–4:** list products, filter by category using the GSI, open one product, create and update. Show validation messages for 400 responses and explain a 409 conflict when two edits use the same version.
+- **Lessons 6 and 8:** display a photo through a presigned download URL. Upload directly to S3 with a presigned PUT, then wait for the queued photo handler to save `image_key`.
+- **Lesson 9:** let normal product-page requests produce `product_view` events. Keep `X-Traffic-Source: e2e` for automated test traffic.
+- **Lessons 10–11:** show recommendations from whichever platform is selected. Handle `recommendations_platform=none` without calling an absent service.
+
+**Infrastructure and delivery choices to agree when planning it:**
+
+- **Hosting:** define a private S3 bucket and CloudFront distribution in Terraform. Use a regular S3 bucket origin with [origin access control](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html). Check current pricing and account allowances before choosing the setup.
+- **Browser access:** review the API's existing CORS headers for the frontend origin, methods and authorization header. Add the image bucket's CORS rules for direct browser uploads; the earlier `curl` and Go checks did not need these.
+- **HTTPS for recommendations:** consider routing `/recommendations/*` through CloudFront to the selected ALB. Serve HTTPS to the browser, forward the required authorization headers and disable caching for these dynamic responses. Agree the CloudFront-to-ALB protocol too; viewer HTTPS alone does not encrypt an HTTP origin connection. Update the origin when recreating or switching the platform changes its address. See [CloudFront origin behavior](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/RequestAndResponseBehaviorCustomOrigin.html).
+- **Build and publish:** after the manual apply supplies the current API URL, build with `VITE_API_URL`, upload the generated files to S3 and invalidate the required CloudFront paths. Keep deployment manual on `main`. Vite exposes these values in the browser bundle, so use them for public configuration only; see [Vite environment variables](https://vite.dev/guide/env-and-mode).
+- **CI:** add `npm ci`, type checks, Vitest and a build to the matching push checks. Agree the deployment steps separately from those checks.
+- **Login:** use phase 4's Cognito flow and send tokens to protected API routes. Confirm backend authorization for the recommendations route as well as the catalog; browser sign-in alone does not protect either backend.
 
 ## After the course — things it mentions but never builds
 
-When a lesson names something and doesn't build it, it goes here. If no later lesson builds it either, I do it myself at the end.
+Keep course ideas here when they are outside the current build. Before implementing one, check whether a later lesson covers it, agree its scope and add small steps with checks. A row records a follow-up, not completed work or an agreed implementation.
 
-| What | Where it came up | Why it waits |
+| Follow-up | Where it came up | When to revisit it |
 |---|---|---|
-| **API keys** (basic API security) | the course's description of phase 1 | no phase 1 lesson taught them |
-| **A DLQ for the S3 trigger** | lesson 5 taught DLQs; lesson 6 adds 06's first async Lambda | keeps lesson 6 small; now planned in lesson 8, module 1 (S3 → SQS → Lambda with a DLQ) |
-| **Upload size limits** | lesson 6's security list | needs a presigned POST instead of a PUT |
-| **Virus scanning of uploads** | lesson 6's security list | the course only says "consider" it |
-| **IAM authentication on the cache** | lesson 6, Dave's demo: "in production, enable IAM authentication and disable the default user" | the demo leaves it off; the security group does the work |
-| **Alarms on the cache's hit rate and memory** | lesson 6's monitoring section | phase 6 is about alarms |
-| **A change history of every product** (rule → Lambda → `AnalyticsEvents` table) | lesson 8, module 2: the course's `analytics_processor`, a light version of event sourcing | agreed to wait; the `AnalyticsEvents` table may come with phase 2's analytics lessons (Kinesis). Lesson 9 shows a no-code way: a second rule on lesson 8's bus, sending to a Firehose stream into S3 |
-| **An alarm on the view stream's delivery** (fires when delivery to S3 fails or falls behind) | lesson 9, module 2's monitoring section; step 3's terminal check is a one-off, not run in CI (decided 2026-10-04) | phase 6 is about alarms |
-| **Querying the view log with Athena** | lesson 9, Dave's demo: Athena reads the gzipped JSON lines as they are | the course mentions it and never queries anything |
-| **Service auto scaling** for the recommendations service | lesson 10, Dave's demo: "add service auto scaling, so the desired count follows a metric" | a fixed 2 tasks is enough to learn the service |
-| **HTTPS on the load balancer** | lesson 10, Dave's demo: "terminate TLS on the load balancer with an ACM certificate" | it needs a domain name and a certificate |
-| **The recommendations through API Gateway** | lesson 10: the course gives the containers their own load balancer, next to API Gateway, so the store has two addresses | one address for both needs API Gateway to call the load balancer through a VPC link; the course doesn't do it either |
-| **The EC2 instances' logs in CloudWatch** (the CloudWatch agent) | lesson 11: the course reads them with `journalctl` on the instance | phase 6 is about monitoring |
-| **Session Manager session logging** to CloudWatch | lesson 11, Dave's demo: every session and command recorded | an account-wide setting; phase 4 is about audit logging |
+| **API keys and usage plans** | Phase 1's course description; no implementation lesson | Review after the course for client identification and usage limits. Keep authentication and authorization in Cognito or another authorizer; [API keys do not replace them](https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-api-usage-plans.html). |
+| **A DLQ for photo processing** | Lesson 5's DLQ discussion and lesson 6's S3 trigger | Already proposed in lesson 8, module 1: S3 → SQS → Lambda, with an SQS DLQ. Track implementation there. |
+| **Upload size limits** | Lesson 6's security discussion | Agree limits and an upload approach. A presigned POST can enforce a size range through its [POST policy](https://docs.aws.amazon.com/AmazonS3/latest/developerguide/sigv4-HTTPPOSTConstructPolicy.html); lesson 6 currently uses PUT. |
+| **Virus scanning of uploads** | Lesson 6 mentions it as a consideration | Agree whether the showcase needs it and plan the processing flow separately. |
+| **IAM authentication on the cache** | Lesson 6's production guidance | Revisit with security work. The current security group restricts network access; it does not provide IAM authentication. |
+| **Cache hit-rate and memory alarms** | Lesson 6's monitoring discussion | Phase 6. |
+| **Product-change history**: EventBridge rule → Lambda → `AnalyticsEvents` | Lesson 8's `analytics_processor` example | Deferred beyond lesson 9, which records product views. Agree the history listener and table separately, or assess EventBridge → Firehose → S3 as an alternative. |
+| **View-stream delivery alarm** | Lesson 9's monitoring discussion | Phase 6: detect failed or delayed S3 delivery. The manual delivery check remains a one-off, outside CI, as decided on 2026-10-04. |
+| **Athena queries over the view log** | Lesson 9 mentions querying the compressed JSON lines | After the course, unless a later lesson builds it. |
+| **ECS service auto scaling** | Lesson 10's optional production guidance | Keep two Fargate tasks for that lesson. Revisit ECS scaling separately from lesson 11's planned EC2 target tracking. |
+| **HTTPS on the ALB** | Lesson 10's ACM certificate example | Agree the domain and certificate when planning HTTPS. CloudFront's frontend routing is a separate viewer connection. |
+| **Recommendations through API Gateway** | Lesson 10 gives recommendations their own ALB address | Assess a VPC link and integration if one API entry point is needed. Keep this separate from the proposed CloudFront routing. |
+| **EC2 application logs in CloudWatch** | Lesson 11 reads logs with `journalctl` | Phase 6: plan CloudWatch agent configuration and log retention. |
+| **Session Manager shell logs in CloudWatch** | Lesson 11's audit-logging discussion | Phase 4: agree session preferences, log permissions and retention. See [Session Manager logging](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-logging.html) for what is captured and its limitations. |
