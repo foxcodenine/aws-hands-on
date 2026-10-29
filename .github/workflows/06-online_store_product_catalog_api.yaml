@@ -70,7 +70,7 @@ jobs:
       - name: Wait for DynamoDB Local
         run: |
           for i in $(seq 1 15); do
-            curl -s http://localhost:8000 >/dev/null && exit 0
+            curl -s --max-time 4 http://localhost:8000 >/dev/null && exit 0
             sleep 1
           done
           echo "DynamoDB Local never came up" >&2

@@ -74,8 +74,8 @@ resource "aws_iam_role" "github_actions" {
           # The token must come from this repository (github_owner and
           # github_repo in variables.tf).
           #
-          # The :* means any branch, tag or pull request - on purpose, because
-          # this role can only read. The role that can change things
+          # The :* allows any branch, tag or pull request to read resources
+          # and manage state locks. The role that changes infrastructure
           # (iam-apply.tf) accepts main only.
           "StringLike" : {
             "token.actions.githubusercontent.com:sub" : "repo:${var.github_owner}/${var.github_repo}:*"
@@ -126,16 +126,22 @@ resource "aws_iam_role_policy" "state_access" {
         "Resource" : local.state_bucket_arn
       },
       {
-        # Allow Terraform to read the state file and create or delete the
-        # temporary lock file.
-        "Sid" : "ReadWriteStateAndLock",
+        # Allow reading each tutorial's state file.
+        "Sid" : "ReadState",
+        "Effect" : "Allow",
+        "Action" : ["s3:GetObject"],
+        "Resource" : "${local.state_bucket_arn}/*.tfstate"
+      },
+      {
+        # Allow creating, reading and deleting temporary lock files.
+        "Sid" : "ManageStateLocks",
         "Effect" : "Allow",
         "Action" : [
           "s3:GetObject",
           "s3:PutObject",
           "s3:DeleteObject"
         ],
-        "Resource" : "${local.state_bucket_arn}/*"
+        "Resource" : "${local.state_bucket_arn}/*.tflock"
       }
     ]
   })

@@ -65,16 +65,16 @@ both roles below share it.
 
 | role | file | permissions | who may use it |
 | ---- | ---- | ----------- | -------------- |
-| `aws-hands-on-github-actions` | `main.tf` | read-only | any branch |
+| `aws-hands-on-github-actions` | `main.tf` | read resources and state; manage state locks | any branch |
 | `aws-hands-on-github-actions-apply` | `iam-apply.tf` | write | `main` only |
 
 The role decides everything that matters: which repository may connect, and what
 it is allowed to do once it has.
 
-Splitting them keeps the loose trust and the dangerous permissions apart. The
-read-only role can be used from any branch, because reading is harmless. The one
-that can change infrastructure is reachable only from `main`. The full reasoning
-is commented in `iam-apply.tf`.
+The plan role can read AWS resources and Terraform state from any branch. Its
+state policy allows writes and deletes only on temporary `.tflock` files. State
+file writes and infrastructure changes use the apply role, reachable only from
+`main`. The full reasoning is commented in `iam-apply.tf`.
 
 ## The two checks that do the real work
 
