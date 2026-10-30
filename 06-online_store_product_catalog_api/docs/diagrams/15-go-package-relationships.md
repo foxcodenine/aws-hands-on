@@ -21,7 +21,6 @@ flowchart LR
         models["models<br/>Product data<br/>and input validation"]
         storage["storage<br/>S3 links<br/>and photo keys"]
         cache["cache<br/>Get, set and delete<br/>cached strings"]
-        settings["settings<br/>Cache on/off<br/>and copy lifetime"]
         db["db<br/>Create the<br/>DynamoDB client"]
         logging["logging<br/>Set up JSON logs"]
     end
@@ -37,7 +36,6 @@ flowchart LR
 
     repository --> models
     repository --> cache
-    repository --> settings
     repository --> db
 
     classDef entry fill:#fff1df,stroke:#b56516,color:#1f2937;
@@ -47,7 +45,7 @@ flowchart LR
 
     class cmd entry;
     class api,repository application;
-    class storage,cache,settings,db,logging helper;
+    class storage,cache,db,logging helper;
     class models data;
     style internal_packages fill:#fafafa,stroke:#6b7280,color:#1f2937;
 ```
@@ -67,19 +65,18 @@ an API request. Standard-library, third-party and test-only imports are left out
   It uses `db` to create the DynamoDB client. The product queries and writes stay in
   `repository`, not `db`.
 - `repository` decides what to cache and converts products to JSON. `cache` only reads,
-  saves and deletes strings; it does not import `models`. `settings` supplies whether reads
-  use the cache and how long individual product copies last.
+  saves and deletes strings; it does not import `models`. The repository uses fixed cache
+  lifetimes: one hour for products and thirty minutes for lists.
 - `models` is shared by the handlers and repository. It does not depend on the other
   application packages.
 - `logging.Setup` configures Go's default logger. Other packages use the standard
   `log/slog` package, so they do not need to import `logging` themselves.
 
-`settings` currently supplies defaults. Parameter Store reads exist in Go, but Terraform
-does not yet provide `CONFIG_PATH`, the parameters or the required SSM access.
+The settings package and its app wiring were removed for a fresh lesson 7 rebuild. Parameter Store access remains planned work.
 
 ## Source files
 
 - Startup: [cmd/](../../golang/cmd/).
 - Handlers and data: [api](../../golang/internal/api/README.md), [models](../../golang/internal/models/README.md).
-- Products and caching: [NewStore](../../golang/internal/repository/new_store.go), [repository](../../golang/internal/repository/README.md), [db](../../golang/internal/db/README.md), [cache](../../golang/internal/cache/README.md), [settings](../../golang/internal/settings/README.md).
+- Products and caching: [NewStore](../../golang/internal/repository/new_store.go), [repository](../../golang/internal/repository/README.md), [db](../../golang/internal/db/README.md), [cache](../../golang/internal/cache/README.md).
 - Photos and logs: [storage](../../golang/internal/storage/README.md), [logging](../../golang/internal/logging/README.md).

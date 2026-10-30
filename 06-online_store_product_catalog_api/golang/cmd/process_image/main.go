@@ -43,12 +43,8 @@ func run() error {
 	// Empty means DynamoDB only.
 	cacheEndpoint := os.Getenv("CACHE_ENDPOINT")
 
-	// Optional: cache settings path, passed to the shared repository setup.
-	// Photo updates do not read these settings.
-	configPath := os.Getenv("CONFIG_PATH")
-
 	// Step 3: create the product repository, with a cache if available.
-	repo, err := repository.NewStore(context.Background(), tableName, cacheEndpoint, configPath)
+	repo, err := repository.NewStore(context.Background(), tableName, cacheEndpoint)
 
 	if err != nil {
 		return err

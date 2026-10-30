@@ -60,7 +60,7 @@ where needed rather than repeating those details in every diagram.
 ## Shared Go code and behavior
 
 15. **Go package relationships — component diagram.** How `cmd`, `api`, `models`, `repository`,
-    `cache`, `settings`, `storage`, `db` and `logging` fit together.
+    `cache`, `storage`, `db` and `logging` fit together. Settings will be added again during lesson 7's rebuild.
 
 16. **[Lambda startup and reuse](./16-lambda-startup-and-reuse.md) — lifecycle diagram.** Environment variables → clients →
     repository/signer → handler → request loop. Separate startup work from work repeated per
@@ -120,14 +120,12 @@ where needed rather than repeating those details in every diagram.
     and fakes, integration tests with DynamoDB Local and Valkey, and e2e tests against the deployed
     API.
 
-## Present in Go, awaiting Terraform wiring
+## Pending a fresh rebuild
 
 32. **[Cache-settings refresh](./32-cache-settings-refresh.md) — flowchart and timeline.** First read, five-minute reuse, refresh,
     one-second read limit, defaults and keeping previous settings after failure.
 
-    This exists in Go, but Terraform does not yet supply `CONFIG_PATH`, create the parameters or
-    provide the required SSM access. It must be labelled accordingly—not shown as completed
-    infrastructure.
+    The previous settings package, tests and app wiring were removed for a fresh lesson 7 rebuild. Recreate this diagram after agreeing and building the replacement. Parameter Store infrastructure is also pending.
 
 ## Where I want to start
 

@@ -1,6 +1,6 @@
 # Lambda startup and reuse
 
-The Lambda prepares its handler, repository and settings when its execution environment starts. Requests handled in that environment reuse those objects.
+The Lambda prepares its handler, repository and clients when its execution environment starts. Requests handled in that environment reuse those objects.
 
 This example follows `get_product` with Valkey available.
 
@@ -16,7 +16,7 @@ config:
 ---
 flowchart LR
     main["main.go: run()<br/>Set up logging<br/>Read environment variables"]
-    setup["repository.NewStore<br/>Create the repository,<br/>cache and settings object"]
+    setup["repository.NewStore<br/>Create the repository<br/>and connect the cache"]
     handler["NewProductHandler(repo)<br/>Give the prepared<br/>repository to the handler"]
     ready["lambda.Start(handler.Get)<br/>Start handling requests"]
 
@@ -30,18 +30,13 @@ flowchart LR
     class ready runtime;
 ```
 
-`main.go` reads `CONFIG_PATH` and passes it to `NewStore`. When preparing the cached repository, `NewStore` creates the settings object and stores it alongside the DynamoDB repository and Valkey connection:
+`main.go` passes the table name and cache address to `NewStore`. That function prepares the DynamoDB repository and Valkey connection, then puts them together:
 
 ```go
-return NewCachedProductRepository(store, valkey, cachedSettings), nil
+return NewCachedProductRepository(store, valkey), nil
 ```
 
-| Configuration | Settings object created |
-|---|---|
-| `CONFIG_PATH` empty | `NewFixedSettings(Defaults)` — use fixed defaults |
-| `CONFIG_PATH` provided | `NewCachedSettings(...)` — prepare to load settings from Parameter Store on the first read |
-
-If Valkey is unavailable or no cache endpoint is configured, `NewStore` returns the DynamoDB repository directly and skips the settings setup.
+If Valkey is unavailable or no cache endpoint is configured, `NewStore` returns the DynamoDB repository directly.
 
 ## 2. Each request — use the prepared objects
 
@@ -51,40 +46,28 @@ For a product request with a valid ID:
 sequenceDiagram
     participant H as Product handler
     participant R as CachedProductRepository
-    participant S as CachedSettings
 
     loop Each product request in this environment
         H->>R: GetProduct(ctx, id)
-        R->>S: Get(ctx, time.Now())
-        S-->>R: Settings: CacheOn and ProductTTL
-        Note over R: Use CacheOn to choose cache or DynamoDB.<br/>Use ProductTTL when caching a product.
+        Note over R: Check Valkey first.<br/>On a miss or cache error, read DynamoDB.
         R-->>H: Product result or error
     end
 ```
 
-The repository asks for settings with this line:
+The cache uses fixed lifetimes: one hour for products and thirty minutes for lists. The settings package was removed ahead of its rebuild; [Cache-settings refresh](./32-cache-settings-refresh.md) is now planned work.
 
-```go
-currentSettings := r.settings.Get(ctx, time.Now())
-```
-
-`Get` returns fixed settings or the saved settings. When a refresh is due, it calls `ParameterStore.Load` before returning. The repository uses the resulting Go values.
-
-With a loader configured, the first read loads settings and the next read after five minutes tries a refresh. There is no background timer. See [Cache-settings refresh](./32-cache-settings-refresh.md) for the refresh flow and failure timeline.
-
-The next request can reuse the same handler, repository, connections and settings object. If AWS starts a new execution environment, startup runs again and creates a separate set of objects there.
+The next request can reuse the same handler, repository and connections. If AWS starts a new execution environment, startup runs again and creates a separate set of objects there.
 
 ## Current configuration and other Lambdas
 
-- Terraform currently leaves `CONFIG_PATH` unset, so the cached repository uses fixed defaults. Parameter Store loading exists in Go; its AWS resources, permissions and endpoint remain pending in lesson 7.
+- There are no Parameter Store calls or runtime cache settings in the current app.
 - `upload_url` and `image_url` also prepare an S3 client and presigner at startup, then give the repository and signer to their image handler.
-- Write handlers use the prepared repository too. Their write methods invalidate cached copies without loading settings.
-- `options` only prepares logging and starts its handler; it needs no repository or settings.
+- Write handlers use the prepared repository too. Their write methods invalidate affected cached copies.
+- `options` only prepares logging and starts its handler; it needs no repository.
 
 ## Source files
 
 - [get_product entrypoint](../../golang/cmd/get_product/main.go) — logging, environment variables and handler startup.
-- [NewStore](../../golang/internal/repository/new_store.go) — create the repository and settings.
-- [CachedProductRepository](../../golang/internal/repository/cached_product_repo.go) — use settings during product reads.
-- [Settings package](../../golang/internal/settings/README.md) — fixed settings and refresh behavior.
+- [NewStore](../../golang/internal/repository/new_store.go) — create the repository and cache connection.
+- [CachedProductRepository](../../golang/internal/repository/cached_product_repo.go) — cache product reads and invalidate copies after writes.
 - [Diagram index](./diagrams.md) · [Go package relationships](./15-go-package-relationships.md).

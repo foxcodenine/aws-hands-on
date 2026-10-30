@@ -5,7 +5,6 @@ package repository
 import (
 	"06-online_store_product_catalog_api/internal/cache"
 	"06-online_store_product_catalog_api/internal/models"
-	"06-online_store_product_catalog_api/internal/settings"
 	"context"
 	"errors"
 	"slices"
@@ -18,14 +17,13 @@ import (
 // ---------------------------------------------------------------------
 
 // newCachedRepo puts the cached repository in front of the in-memory catalog
-// and an in-memory cache, with the default settings: the cache on, as in
-// lesson 6. It also returns the catalog and the cache themselves, so a test
+// and an in-memory cache. It also returns the catalog and cache, so a test
 // can look behind the wrapper's back.
 func newCachedRepo() (*CachedProductRepository, *MemoryProductRepository, *cache.MemoryCache) {
 	store := NewMemoryProductRepository()
 	c := cache.NewMemoryCache()
 
-	return NewCachedProductRepository(store, c, settings.NewFixedSettings(settings.Defaults)), store, c
+	return NewCachedProductRepository(store, c), store, c
 }
 
 // ---------------------------------------------------------------------
@@ -137,7 +135,7 @@ func TestCachedGetProductDoesNotKeepAMissingProduct(t *testing.T) {
 // answers, straight from the real repository. The cache must never become the
 // one thing that takes the API down.
 func TestCachedGetProductStillAnswersWhenTheCacheIsDown(t *testing.T) {
-	repo := NewCachedProductRepository(NewMemoryProductRepository(), brokenCache{Err: errors.New("connection refused")}, settings.NewFixedSettings(settings.Defaults))
+	repo := NewCachedProductRepository(NewMemoryProductRepository(), brokenCache{Err: errors.New("connection refused")})
 
 	product, found, err := repo.GetProduct(context.Background(), "prod_001")
 
@@ -226,7 +224,7 @@ func TestCachedGetProductsByCategoryServesASecondReadFromTheCache(t *testing.T) 
 
 // Checks that the lists still answer when the cache is down.
 func TestCachedListsStillAnswerWhenTheCacheIsDown(t *testing.T) {
-	repo := NewCachedProductRepository(NewMemoryProductRepository(), brokenCache{Err: errors.New("connection refused")}, settings.NewFixedSettings(settings.Defaults))
+	repo := NewCachedProductRepository(NewMemoryProductRepository(), brokenCache{Err: errors.New("connection refused")})
 	ctx := context.Background()
 
 	all, err := repo.GetAllProducts(ctx)
@@ -438,40 +436,11 @@ func TestCachedSetImageForgetsTheOldCopyAndLists(t *testing.T) {
 
 // ---------------------------------------------------------------------
 
-// Checks that with the cache switched off, a read gets the product from the
-// catalog and keeps no copy in the cache.
-func TestCachedGetProductWithTheCacheOff(t *testing.T) {
-	// Arrange: the settings say the cache is off.
-	store := NewMemoryProductRepository()
-	c := cache.NewMemoryCache()
-	off := settings.NewFixedSettings(settings.Settings{CacheOn: false})
-	repo := NewCachedProductRepository(store, c, off)
-	ctx := context.Background()
-
-	// Act
-	product, found, err := repo.GetProduct(ctx, "prod_001")
-
-	// Assert: the product, and nothing in the cache.
-	if err != nil || !found || product.ID != "prod_001" {
-		t.Fatalf("GetProduct: found = %v, id %q, err = %v; want prod_001", found, product.ID, err)
-	}
-
-	_, cached, _ := c.Get(ctx, "product:prod_001")
-
-	if cached {
-		t.Error("prod_001 is in the cache, want no copy kept with the cache off")
-	}
-}
-
-// ---------------------------------------------------------------------
-
-// Checks that a product's copy is kept for as long as the settings say, not a
-// fixed hour.
-func TestCachedGetProductKeepsTheCopyForTheSettingsTTL(t *testing.T) {
-	// Arrange: the settings say 2 minutes, and the cache writes down the TTL.
+// Checks that product copies use the fixed one-hour TTL.
+func TestCachedGetProductKeepsTheCopyForOneHour(t *testing.T) {
+	// Arrange: the cache records the TTL passed when saving a copy.
 	c := &ttlCache{}
-	twoMinutes := settings.NewFixedSettings(settings.Settings{CacheOn: true, ProductTTL: 2 * time.Minute})
-	repo := NewCachedProductRepository(NewMemoryProductRepository(), c, twoMinutes)
+	repo := NewCachedProductRepository(NewMemoryProductRepository(), c)
 
 	// Act: a miss, so the wrapper saves a copy.
 	_, _, err := repo.GetProduct(context.Background(), "prod_001")
@@ -481,49 +450,7 @@ func TestCachedGetProductKeepsTheCopyForTheSettingsTTL(t *testing.T) {
 		t.Fatalf("GetProduct: %v", err)
 	}
 
-	if c.TTL != 2*time.Minute {
-		t.Errorf("TTL = %v, want 2m0s from the settings", c.TTL)
-	}
-}
-
-// ---------------------------------------------------------------------
-
-// Checks that a write still deletes the old copy while the cache is off.
-// Otherwise, switching the cache back on would show the old version.
-func TestCachedUpdateProductWithTheCacheOffStillDeletesTheOldCopy(t *testing.T) {
-	// Arrange: an old copy of prod_001 in the cache, saved while the cache was
-	// on, and the settings now say off.
-	store := NewMemoryProductRepository()
-	c := cache.NewMemoryCache()
-	off := settings.NewFixedSettings(settings.Settings{CacheOn: false})
-	repo := NewCachedProductRepository(store, c, off)
-	ctx := context.Background()
-
-	err := c.Set(ctx, "product:prod_001", "an old copy", time.Hour)
-
-	if err != nil {
-		t.Fatalf("save the old copy: %v", err)
-	}
-
-	product, _, err := store.GetProduct(ctx, "prod_001")
-
-	if err != nil {
-		t.Fatalf("read prod_001: %v", err)
-	}
-
-	// Act: change the product through the wrapper.
-	product.Title = "Changed while the cache was off"
-
-	_, err = repo.UpdateProduct(ctx, product)
-
-	if err != nil {
-		t.Fatalf("UpdateProduct: %v", err)
-	}
-
-	// Assert: the old copy is gone.
-	_, cached, _ := c.Get(ctx, "product:prod_001")
-
-	if cached {
-		t.Error("the old copy of prod_001 is still in the cache, want it deleted")
+	if c.TTL != time.Hour {
+		t.Errorf("TTL = %v, want 1h0m0s", c.TTL)
 	}
 }

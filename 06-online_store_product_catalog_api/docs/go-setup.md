@@ -44,3 +44,8 @@ go mod tidy
 # built against the core SDK already here (v1.43.0), as with S3.
 go get github.com/aws/aws-sdk-go-v2/service/ssm@v1.73.0
 go mod tidy
+
+# 2026-10-30: remove the unused SSM SDK after deleting the settings package
+# and its repository/entrypoint wiring ahead of the lesson 7 rebuild.
+# Run from golang/; the earlier installation above is kept as command history.
+go mod tidy

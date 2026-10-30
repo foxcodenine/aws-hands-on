@@ -11,7 +11,7 @@ The summaries cover lessons 3–6, the CI/CD interlude, and the current progress
 | [Interlude — The CI/CD pipeline](./ci-pipeline.md) | Automated checks, manual deployment and cleanup | Complete; extended by later lessons |
 | [Lesson 5 — Testing and errors](./05-testing-and-errors.md) | Three test tiers, consistent error responses and useful logs | Complete |
 | [Lesson 6 — Photos and caching](./06-photos-and-caching.md) | S3 photos, a Valkey cache and private networking | Complete |
-| [Lesson 7 — Runtime settings](./07-runtime-settings.md) | Code for changing cache settings through Parameter Store | Partly complete; step 3b's checks are next |
+| [Lesson 7 — Runtime settings](./07-runtime-settings.md) | Planned cache settings through Parameter Store | Rebuild pending; reproducible builds complete |
 
 Each summary describes the implementation at that stage. Lesson 4 replaced lesson 3's in-memory catalog and placeholder writes in the deployed API. The in-memory repository remains available for tests.
 
@@ -24,10 +24,10 @@ Each summary describes the implementation at that stage. Lesson 4 replaced lesso
 - **DynamoDB** stores the products. **S3** stores the photo files.
 - **GitHub Actions** checks the code and provides manual deployment and cleanup.
 
-Lesson 7's settings code is present. Its Parameter Store resources, permissions and private network endpoint remain planned work, along with lessons 8–12.
+Lesson 7's settings code and app wiring were removed for a fresh rebuild. The cache uses fixed lifetimes: one hour for products and thirty minutes for lists. Parameter Store and lessons 8–12 remain planned work.
 
 ## Next implementation step
 
-Lesson 7, module 1, **step 3b — Pass settings into the Lambdas**. The wiring is already in the code; its build and unit checks remain unchecked in [plan.md](../plan.md).
+Restart lesson 7, module 1, **step 1 — Read the settings**, beginning with the two settings values and defaults. Agree each small implementation step before adding AWS loading or refresh behavior. Progress is recorded in [plan.md](../plan.md).
 
 Completion status reflects the checks recorded in the plan. The dev stack is recreated for deployment sessions and destroyed afterward.

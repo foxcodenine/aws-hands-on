@@ -7,7 +7,7 @@ I use this package to read and save catalog products. The Lambda handlers call i
 - [product_repo.go](./product_repo.go) — `ProductRepository`: reads and writes products in DynamoDB.
 - [memory_product_repo.go](./memory_product_repo.go) — `MemoryProductRepository`: starts with three sample products in memory for unit tests, without AWS.
 - [cached_product_repo.go](./cached_product_repo.go) — defines the `Store` interface and `CachedProductRepository`, which adds caching around another repository.
-- [new_store.go](./new_store.go) — `NewStore`: prepares the repository, optional Valkey cache and cache settings for a Lambda.
+- [new_store.go](./new_store.go) — `NewStore`: prepares the repository and optional Valkey cache for a Lambda.
 
 ## How it works
 
@@ -15,12 +15,11 @@ I use this package to read and save catalog products. The Lambda handlers call i
 
 When a cache is available:
 
-- Reads check it when `CacheOn` is enabled. A missing or unreadable copy falls back to DynamoDB, then the repository tries to cache the result as JSON.
+- Reads check it first. A missing or unreadable copy falls back to DynamoDB, then the repository tries to cache the result as JSON.
 - Successful inserts try to delete cached lists. Updates and photo changes also try to delete the individual product copy.
-- Successful writes still try to clear old copies while `CacheOn` is off, to avoid reusing them when caching is enabled again.
 - Cache errors are logged, not returned as failures of an otherwise successful product operation. Failed deletes can leave old copies until their TTL expires.
 
-Individual product copies use `ProductTTL` from the [settings package](../settings/README.md). Lists use a fixed 30-minute TTL.
+Individual product copies use a fixed one-hour TTL. Lists use a fixed 30-minute TTL. Runtime cache settings have been removed ahead of a fresh lesson 7 rebuild.
 
 ## Product rules
 

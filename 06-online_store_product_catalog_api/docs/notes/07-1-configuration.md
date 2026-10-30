@@ -1,38 +1,27 @@
 # Settings in Parameter Store
 
-## How the settings reach the cache
+**Rebuild pending, 2026-10-30.** I saved the old implementation in checkpoint commit `6fa708c`, then removed the settings package and its app wiring to start again in smaller steps.
 
-I keep the two values in `Settings`: `CacheOn` and `ProductTTL`. `CachedSettings` holds a copy of these values in each Lambda execution environment.
+## What the rebuild is for
 
-```text
-Product repository
-  → CachedSettings.Get(ctx, now)       return the saved settings
-    → ParameterStore.Load(ctx, path)  only when a refresh is needed
-      → AWS GetParameters             fetch both text values in one call
-```
-
-`ParameterStore.Load` converts the returned text directly into `Settings`. The refresh code receives Go values such as `CacheOn: true` and `ProductTTL: time.Hour`.
+Parameter Store will hold two text values. The Go code will convert them into a cache on/off switch and a product cache lifetime. These are configuration values, separate from the product data stored in Valkey.
 
 | Parameter | Example text | Go value |
 |---|---|---|
 | `/aws-hands-on/06/dev/cache/enabled` | `"true"` | `CacheOn: true` |
 | `/aws-hands-on/06/dev/cache/product-ttl-seconds` | `"3600"` | `ProductTTL: time.Hour` |
 
-## Refreshing and failures
+## Intended behavior
 
-- Settings load on the first product read, then the next read after five minutes tries a refresh.
-- Each load has a one-second limit. If it fails, the previous settings are kept, or defaults on the first failure.
-- `lastReadAttempt` records successful and failed attempts, so a failure does not trigger another AWS call on every product request.
-- Missing or invalid values use defaults. Numeric TTLs outside one minute to 24 hours use the nearest limit.
+- Load both parameters in one AWS request.
+- Reuse settings for five minutes between load attempts, including failed attempts. Refresh during a product read, without a background timer.
+- Limit each load to one second. Keep the previous settings on failure, or defaults if no load has succeeded.
+- Use defaults for missing or invalid values: cache enabled and product TTL of one hour. Numeric TTLs outside one minute to 24 hours use the nearest limit.
 
 The planned Parameter Store setup lets me change cache settings without deploying Lambda again. Each Lambda environment picks up changes on its own refresh schedule.
 
-## Fixed settings
-
-`NewFixedSettings(values)` keeps the supplied values permanently. Its loader is empty, so `Get` returns those values without reading AWS. I use this for tests and when `CONFIG_PATH` is unset.
-
-The `Loader` interface returns `Settings` and an error. Refresh tests can use a plain struct with these fields and simulate time passing, without AWS or parameter-name maps.
-
 ## Current progress
 
-The Go code is in place. Creating the AWS parameters, granting access, adding the private SSM endpoint and checking changes against the deployed API remain pending in [lesson 7's plan](../plan.md).
+The app currently uses lesson 6's fixed cache lifetimes: one hour for products and thirty minutes for lists. It has no settings package or Parameter Store calls.
+
+The next step is the settings values and defaults, followed by one-time loading, validation and refreshing. Types, function names and wiring will be agreed during the rebuild. AWS parameters, permissions, the private SSM endpoint and deployment checks also remain pending in [lesson 7's plan](../plan.md).

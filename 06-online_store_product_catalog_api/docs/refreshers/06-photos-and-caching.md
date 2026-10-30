@@ -57,7 +57,7 @@ flowchart LR
 - A successful write deletes the cached copies it makes outdated. The next read can load fresh data.
 - A cache failure logs a warning and falls back to DynamoDB. Failed cache deletion can leave an old copy until its TTL expires.
 
-**TTL** means time to live: how long a cached copy may remain. Product copies default to one hour; lists use thirty minutes. Lesson 7 adds runtime control of the product TTL and cache on/off switch.
+**TTL** means time to live: how long a cached copy may remain. Product copies use one hour; lists use thirty minutes. Lesson 7 plans runtime control of the product TTL and cache on/off switch.
 
 ## Private networking
 

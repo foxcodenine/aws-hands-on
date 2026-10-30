@@ -9,7 +9,6 @@ package repository
 import (
 	"06-online_store_product_catalog_api/internal/cache"
 	"06-online_store_product_catalog_api/internal/models"
-	"06-online_store_product_catalog_api/internal/settings"
 	"os"
 	"testing"
 )
@@ -51,7 +50,7 @@ func TestCachedRepositoryOnRealValkeyAndDynamoDB(t *testing.T) {
 		t.Fatalf("clear the cache: %v", err)
 	}
 
-	repo := NewCachedProductRepository(store, valkey, settings.NewFixedSettings(settings.Defaults))
+	repo := NewCachedProductRepository(store, valkey)
 
 	// 1. A miss: the first read comes from DynamoDB, and leaves a copy in Valkey.
 	first, found, err := repo.GetProduct(ctx, product.ID)
