@@ -29,7 +29,16 @@ Individual product copies use `ProductTTL` from the settings. Lists use a fixed 
 - A plain `settings.Settings` value returns its values. Unit tests can pass their own cache switch and TTL without AWS.
 - A `*settings.Refresher` can return remembered values or load Parameter Store when a refresh is due.
 
-`NewStore` currently passes `settings.Defaults()`: cache enabled and product TTL of one hour. Passing a refresher through Lambda startup is step 3b, still pending in [the plan](../../../docs/plan.md).
+The seven Lambda entrypoints that use a repository read `CONFIG_PATH` and pass it to `NewStore(ctx, tableName, cacheEndpoint, configPath)`. When Valkey is available, shared startup chooses the settings:
+
+| `CONFIG_PATH` | What `NewStore` passes to the cached repository |
+|---|---|
+| Empty | `settings.Defaults()`: cache enabled and a one-hour product TTL |
+| Set | A `*settings.Refresher`, prepared with an AWS client and that path |
+
+Startup prepares the refresher without loading parameter values. The first product read loads them, and later reads reuse them for five minutes. Insert, update and photo-processing operations only write and invalidate copies; they do not fetch settings.
+
+The code is wired. AWS parameters, permissions, the private SSM endpoint and deployment checks remain pending in [the plan](../../../docs/plan.md).
 
 ## Product rules
 

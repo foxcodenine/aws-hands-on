@@ -10,7 +10,8 @@ import (
 
 // NewStore creates the product repository used by a Lambda.
 // Without a cache endpoint, or if the cache connection fails, it uses DynamoDB only.
-func NewStore(ctx context.Context, tableName, cacheEndpoint string) (Store, error) {
+// A parameter path enables settings refresh during product reads.
+func NewStore(ctx context.Context, tableName, cacheEndpoint, configPath string) (Store, error) {
 	// Step 1: create the DynamoDB client and product repository.
 	client, err := db.NewClient(ctx)
 
@@ -35,6 +36,20 @@ func NewStore(ctx context.Context, tableName, cacheEndpoint string) (Store, erro
 		return store, nil
 	}
 
-	// Step 4: add caching with default settings.
-	return NewCachedProductRepository(store, valkey, settings.Defaults()), nil
+	// Step 4: use defaults, or prepare a refresher when a parameter path is set.
+	var cacheSettings CacheSettings = settings.Defaults()
+
+	if configPath != "" {
+		ssmClient, err := settings.NewClient(ctx)
+
+		if err != nil {
+			return nil, err
+		}
+
+		// Parameter values are loaded only when a product read asks for settings.
+		cacheSettings = settings.NewRefresher(ssmClient, configPath)
+	}
+
+	// Step 5: add caching with the selected settings, then return the repository.
+	return NewCachedProductRepository(store, valkey, cacheSettings), nil
 }

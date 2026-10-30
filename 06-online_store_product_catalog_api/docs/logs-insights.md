@@ -98,7 +98,7 @@ Two `filter` lines one after the other mean "and"; I use that to keep each line 
 | `result`, `ms` | `cache read`: `hit` or `miss`, and milliseconds to the answer while caching is enabled (11a; settings check in lesson 7, step 3a) |
 | `keys` | `cache delete failed`: the keys that couldn't be deleted |
 | `endpoint` | `cache unreachable at startup`: the cache address it tried |
-| `path` | `settings refresh failed`: the shared Parameter Store path (lesson 7, module 1, step 2; Parameter Store startup wiring pending) |
+| `path` | `settings refresh failed`: the shared Parameter Store path (lesson 7, module 1, step 2; requires `CONFIG_PATH` and AWS setup) |
 | `size` | `photo saved`: the photo's size in bytes |
 
 When caching is off, reads go straight to DynamoDB and do not emit `cache read`. The hit/miss queries below count reads that used the cache path.
@@ -138,7 +138,7 @@ Each one has been run on 06, with what it's for and when I first used it.
 
 Not run yet. When I use one, I check it works and move it up into "Queries I've used".
 
-**Settings that could not refresh** (lesson 7, module 1, step 2; available after app wiring and deployment). The code keeps the previous values, or defaults if no read has succeeded, and waits five minutes before another attempt:
+**Settings that could not refresh** (lesson 7, module 1, step 2; available after AWS setup and deployment with `CONFIG_PATH`). The code keeps the previous values, or defaults if no read has succeeded, and waits five minutes before another attempt:
 
 ```
 | fields @timestamp, @log, path, err

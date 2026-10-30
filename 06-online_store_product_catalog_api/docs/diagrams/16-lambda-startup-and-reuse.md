@@ -2,7 +2,7 @@
 
 The Lambda prepares its handler, repository and clients when its execution environment starts. Requests handled in that environment reuse those objects.
 
-This example follows `get_product` with Valkey available.
+This example follows `get_product` with Valkey available and `CONFIG_PATH` set. The startup code is implemented; AWS configuration and deployment checks are still pending.
 
 ## 1. Startup — prepare the objects once
 
@@ -16,7 +16,7 @@ config:
 ---
 flowchart LR
     main["main.go: run()<br/>Set up logging<br/>Read environment variables"]
-    setup["repository.NewStore<br/>Create the repository<br/>and connect the cache"]
+    setup["repository.NewStore<br/>Prepare DynamoDB and Valkey<br/>Select defaults or refresher"]
     handler["NewProductHandler(repo)<br/>Give the prepared<br/>repository to the handler"]
     ready["lambda.Start(handler.Get)<br/>Start handling requests"]
 
@@ -30,13 +30,22 @@ flowchart LR
     class ready runtime;
 ```
 
-`main.go` passes the table name and cache address to `NewStore`. That function prepares the DynamoDB repository and Valkey connection, then puts them together:
+`main.go` reads `PRODUCTS_TABLE`, `CACHE_ENDPOINT` and `CONFIG_PATH`, then passes their values to `NewStore`. That function prepares the DynamoDB repository and Valkey connection, selects the settings and puts them together:
 
 ```go
-return NewCachedProductRepository(store, valkey, settings.Defaults()), nil
+return NewCachedProductRepository(store, valkey, cacheSettings), nil
 ```
 
 If Valkey is unavailable or no cache endpoint is configured, `NewStore` returns the DynamoDB repository directly.
+
+When Valkey is connected:
+
+| `CONFIG_PATH` | Settings object | What `Current` does |
+|---|---|---|
+| Empty | Plain `settings.Settings` from `Defaults()` | Returns the defaults |
+| Set | `*settings.Refresher`, prepared with a client and path | Reuses values or loads Parameter Store when due |
+
+Preparing the client and refresher does not fetch parameter values.
 
 ## 2. Each request — use the prepared objects
 
@@ -46,26 +55,31 @@ For a product request with a valid ID:
 sequenceDiagram
     participant H as Product handler
     participant R as CachedProductRepository
-    participant S as settings.Settings
+    participant S as settings.Refresher
+    participant P as Parameter Store
 
     loop Each product request in this environment
         H->>R: GetProduct(ctx, id)
         R->>S: Current(ctx, now)
-        S-->>R: Cache enabled, product TTL one hour
-        Note over R: Check Valkey first.<br/>On a miss or cache error, read DynamoDB.
+        opt First read or five minutes since the last attempt
+            S->>P: GetParameters, with a one-second timeout
+            P-->>S: Values or a read error
+        end
+        S-->>R: Current settings
+        Note over R: Cache off: read DynamoDB.<br/>Cache on: check Valkey first, then DynamoDB on a miss.
         R-->>H: Product result or error
     end
 ```
 
-The repository follows the settings it receives. Startup currently supplies `settings.Defaults()`, so product copies last one hour; lists last thirty minutes. `Settings.Current` returns those values directly. The [Parameter Store refresher](./32-cache-settings-refresh.md) will be passed through startup in step 3b.
+The repository follows `CacheEnabled` and `ProductTTL`; lists keep thirty minutes. A failed settings read keeps previous values or defaults, and another attempt waits five minutes. [Cache-settings refresh](./32-cache-settings-refresh.md) shows that behavior in detail.
 
 The next request can reuse the same handler, repository and connections. If AWS starts a new execution environment, startup runs again and creates a separate set of objects there.
 
 ## Current configuration and other Lambdas
 
-- The app uses default settings and makes no Parameter Store calls yet.
+- The code supports Parameter Store, but Terraform does not set `CONFIG_PATH` or create its AWS resources yet. With an empty path, the app uses defaults without reading Parameter Store.
 - `upload_url` and `image_url` also prepare an S3 client and presigner at startup, then give the repository and signer to their image handler.
-- Write handlers use the prepared repository too. Their write methods invalidate affected cached copies, even when caching is off.
+- `insert_product`, `update_product` and `process_image` use the same startup setup. Their write methods invalidate copies without fetching settings, including when caching is off.
 - `options` only prepares logging and starts its handler; it needs no repository.
 
 ## Source files

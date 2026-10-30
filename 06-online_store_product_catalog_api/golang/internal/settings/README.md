@@ -1,6 +1,6 @@
 # settings
 
-Defines two cache settings, with Parameter Store loading and five-minute reuse. The repository accepts settings now; Lambda startup still supplies defaults. Parameter Store startup wiring is pending.
+Defines two cache settings, with Parameter Store loading and five-minute reuse. Shared Lambda startup passes defaults or a refresher to the repository according to `CONFIG_PATH`. AWS configuration and deployment checks remain pending.
 
 ## Values
 
@@ -40,7 +40,7 @@ Each `Load` call makes an AWS request. Use the refresher below to keep the value
 
 ## Keeping settings between requests
 
-[refresh.go](./refresh.go) adds `Refresher`. Create one at Lambda startup, then use it from the handler, one call at a time:
+[refresh.go](./refresh.go) adds `Refresher`. `NewStore` creates one at Lambda startup when a parameter path is set. The repository calls `Current` during reads, one call at a time:
 
 ```go
 refresher := NewRefresher(client, path)
@@ -62,7 +62,12 @@ These settings stay in the Lambda environment's memory. Valkey separately holds 
 
 `CachedProductRepository` asks for `Current` at the start of each read. It skips the cache when `CacheEnabled` is false and uses `ProductTTL` when saving a product copy. Lists keep a 30-minute lifetime, and writes invalidate old copies even when caching is off.
 
-The repository's `CacheSettings` interface accepts a plain `Settings` value or a `*Refresher`. `NewStore` currently passes `Defaults()`. Preparing and passing a refresher from Lambda startup remains step 3b in the plan.
+The repository's `CacheSettings` interface accepts a plain `Settings` value or a `*Refresher`. When Valkey is connected, `NewStore` selects one at startup:
+
+- Empty `CONFIG_PATH`: pass `Defaults()`, without creating a Parameter Store client.
+- Set `CONFIG_PATH`: prepare the client and refresher, then pass the refresher to the repository.
+
+The entrypoints pass the path through shared setup. Startup and write operations do not fetch parameter values; product reads trigger loading. Terraform still needs to supply the path, parameters, permissions and private endpoint before deployment checks.
 
 ## Tests
 

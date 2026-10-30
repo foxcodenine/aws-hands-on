@@ -11,7 +11,7 @@ The summaries cover lessons 3–6, the CI/CD interlude, and the current progress
 | [Interlude — The CI/CD pipeline](./ci-pipeline.md) | Automated checks, manual deployment and cleanup | Complete; extended by later lessons |
 | [Lesson 5 — Testing and errors](./05-testing-and-errors.md) | Three test tiers, consistent error responses and useful logs | Complete |
 | [Lesson 6 — Photos and caching](./06-photos-and-caching.md) | S3 photos, a Valkey cache and private networking | Complete |
-| [Lesson 7 — Runtime settings](./07-runtime-settings.md) | Settings loading, five-minute reuse and repository integration | Built through step 3a; Parameter Store startup wiring pending |
+| [Lesson 7 — Runtime settings](./07-runtime-settings.md) | Settings loading, reuse, repository integration and startup wiring | Code through step 3b; local build script check and AWS setup pending |
 
 Each summary describes the implementation at that stage. Lesson 4 replaced lesson 3's in-memory catalog and placeholder writes in the deployed API. The in-memory repository remains available for tests.
 
@@ -24,10 +24,10 @@ Each summary describes the implementation at that stage. Lesson 4 replaced lesso
 - **DynamoDB** stores the products. **S3** stores the photo files.
 - **GitHub Actions** checks the code and provides manual deployment and cleanup.
 
-Lesson 7 now has settings loading, five-minute reuse and repository integration. The repository follows the cache switch and product TTL it receives. Startup currently supplies defaults: cache enabled, one hour for products and thirty minutes for lists. Parameter Store startup wiring, AWS configuration and lessons 8–12 remain planned work.
+Lesson 7's code now connects settings loading and five-minute reuse through Lambda startup to the repository. An empty `CONFIG_PATH` uses defaults; a set path prepares a refresher for product reads. The local build script check and AWS configuration remain pending. Terraform does not set the path yet, so its current deployment configuration uses defaults. Lessons 8–12 remain planned work.
 
 ## Next implementation step
 
-Review lesson 7's repository changes, then continue with **step 3b — Pass settings into the Lambdas**. Progress is recorded in [plan.md](../plan.md).
+Review the startup wiring and run `./build.sh` from `golang/` to finish step 3b's check. Then review **step 4a — The parameters and permissions**. Progress is recorded in [plan.md](../plan.md).
 
 Completion status reflects the checks recorded in the plan. The dev stack is recreated for deployment sessions and destroyed afterward.

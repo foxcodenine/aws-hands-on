@@ -1,6 +1,6 @@
 # Cache-settings refresh
 
-**Status: refresh code and repository support built; Parameter Store startup wiring pending.** This diagram shows [refresh.go](../../golang/internal/settings/refresh.go). The repository can accept a refresher, but `NewStore` currently passes the plain default settings.
+**Status: settings code and startup wiring implemented; AWS configuration pending.** This diagram shows [refresh.go](../../golang/internal/settings/refresh.go). With Valkey connected, `NewStore` passes a refresher when `CONFIG_PATH` is set, or plain default settings when it is empty. The local build script check is still pending.
 
 `NewRefresher` starts with defaults and remembers the AWS client and parameter path. Each call to `Refresher.Current(ctx, now)` follows this flow:
 
@@ -33,11 +33,11 @@ Times below are measured from the first call. The five-minute interval starts at
 
 There is no background timer. A call triggers a read only when one is due. Each read has a one-second timeout or the caller's earlier deadline.
 
-These settings live in the Lambda environment's memory. Valkey separately holds cached product data. Until Parameter Store startup wiring is complete, the app uses defaults: cache enabled, one hour for products and thirty minutes for lists.
+These settings live in the Lambda environment's memory. Valkey separately holds cached product data. Terraform does not set `CONFIG_PATH` or create the Parameter Store resources yet, so its current deployment configuration uses defaults: cache enabled, one hour for products and thirty minutes for lists.
 
 ## References
 
 - [Lesson 7 plan](../plan.md) and [current lesson 7 summary](../refreshers/07-runtime-settings.md).
 - [Settings package overview](../../golang/internal/settings/README.md).
-- [Lambda startup and reuse](./16-lambda-startup-and-reuse.md) — the current app using default settings.
+- [Lambda startup and reuse](./16-lambda-startup-and-reuse.md) — selection of defaults or a refresher, followed by request handling.
 - [Diagram index](./diagrams.md).

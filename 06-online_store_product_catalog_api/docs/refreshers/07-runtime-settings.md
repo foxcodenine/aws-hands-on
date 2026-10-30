@@ -1,6 +1,6 @@
 # Lesson 7 — Runtime settings and implementation status
 
-**Status: settings code and repository integration built.** The settings package loads the two parameters, reuses them for five minutes and limits each load attempt to one second. The repository follows the supplied settings. Lambda startup still passes defaults; Parameter Store startup wiring and AWS configuration remain pending.
+**Status: settings code and Lambda startup wiring implemented.** The settings package loads the two parameters, reuses them for five minutes and limits each load attempt to one second. Startup selects defaults or a refresher using `CONFIG_PATH`. The local `./build.sh` check, AWS configuration and deployed checks remain pending.
 
 ## Reading the settings
 
@@ -26,9 +26,11 @@ There is no background timer. Each Lambda environment will have its own `Refresh
 - With `CacheEnabled` false, reads go straight to DynamoDB. With it true, reads check Valkey first.
 - Product copies use `ProductTTL`; lists use thirty minutes.
 - Successful writes invalidate affected cached copies, including when caching is off.
-- `NewStore` accepts the context, table name and cache address. It prepares DynamoDB and optional Valkey caching.
-- `NewStore` passes `settings.Defaults()` to the cached repository: cache enabled and a one-hour product TTL. A plain `Settings.Current` returns these values directly.
-- Lambda entrypoints do not read `CONFIG_PATH` yet. The app does not load settings from Parameter Store.
+- Seven Lambda entrypoints read `CONFIG_PATH` and pass it to `NewStore` with the context, table name and cache address. `options` needs no repository.
+- With Valkey connected and an empty path, `NewStore` passes `settings.Defaults()`: cache enabled and a one-hour product TTL.
+- With Valkey connected and a set path, `NewStore` prepares a client and `Refresher`. The first read loads settings; startup does not fetch values.
+- Insert, update and photo-processing operations write and invalidate copies without fetching settings.
+- Terraform does not supply `CONFIG_PATH`, the parameters or SSM access yet. Those are the next AWS steps.
 
 ## Objective
 
@@ -49,7 +51,7 @@ The settings code handles defaults for missing or invalid values and product TTL
 | Module 1, step 1: read settings once | Rebuilt and unit tested |
 | Module 1, step 2: five-minute reuse | Built and unit tested |
 | Module 1, step 3a: repository uses settings | Built and unit tested |
-| Module 1, step 3b: Parameter Store startup wiring | Pending |
+| Module 1, step 3b: Parameter Store startup wiring | Code implemented; local `./build.sh` check pending |
 | Module 1: AWS configuration and deployed checks | Pending |
 | Module 2: retries and deadlines | Planned; not implemented |
 
@@ -57,7 +59,7 @@ A private SSM VPC endpoint is planned because the private subnets currently have
 
 ## Next implementation step
 
-Review the settings input and read methods in [cached_product_repo.go](../../golang/internal/repository/cached_product_repo.go), then agree **step 3b — Pass settings into the Lambdas**. That step will prepare a refresher when a parameter path is configured and pass it through shared startup setup.
+Review the selection in [new_store.go](../../golang/internal/repository/new_store.go) and the `CONFIG_PATH` block in a Lambda entrypoint. Run `./build.sh` from `golang/` to finish step 3b's check; expect eight `built` lines. Then review **step 4a — The parameters and permissions** before the Terraform changes.
 
 ## References
 

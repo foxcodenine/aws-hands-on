@@ -1597,7 +1597,7 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check:** unit tests cover caching off with no copies stored, caching on as in lesson 6, and a write deleting copies while caching is off. *Files:* `repository/cached_product_repo.go` and its tests, `settings/settings.go`, plus the constructor call in `repository/new_store.go`. *New:* controlling the cache with settings.
 
-  **Built, 2026-10-30:** the repository's `CacheSettings` interface accepts `Current(ctx, now)`. A plain `Settings` value returns its values; `Refresher` can supply refreshed ones. Reads follow `CacheEnabled` and `ProductTTL`, while lists keep thirty minutes and writes still invalidate cached copies. Unit tests pass with race detection. The integration fixture uses the new constructor and compiles; its service tests still need CI. `NewStore` passes `settings.Defaults()` until step 3b adds Parameter Store startup wiring.
+  **Built, 2026-10-30:** the repository's `CacheSettings` interface accepts `Current(ctx, now)`. A plain `Settings` value returns its values; `Refresher` can supply refreshed ones. Reads follow `CacheEnabled` and `ProductTTL`, while lists keep thirty minutes and writes still invalidate cached copies. Unit tests pass with race detection. The integration fixture uses the new constructor and compiles; its service tests still need CI. Startup selection is tracked in step 3b below.
 
 - [ ] **3b. Pass settings into the Lambdas.**
 
@@ -1609,6 +1609,10 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
   *Recap from lesson 6's steps 7a–7b:* shared setup keeps the entrypoints simple. An empty `CONFIG_PATH` uses defaults, just as an empty `CACHE_ENDPOINT` disables caching.
 
   **Check:** from `golang/`, `go build ./...`, `go test -tags unit ./...` and `./build.sh` pass. *Files:* `repository/new_store.go`, `cmd/*/main.go` (the same change in each).
+
+  **Implemented, 2026-10-30:** seven entrypoints read `CONFIG_PATH` and pass it to `NewStore`. With Valkey connected, an empty path supplies `settings.Defaults()`; a set path prepares `settings.NewClient` and `settings.NewRefresher`. Values load only during reads. `go build ./...` and the full unit suite with race detection pass.
+
+  **Pending check:** I run `./build.sh` from `golang/` and confirm eight `built build/<name>/bootstrap <hash>` lines. The checkbox stays open until I confirm this build, following the command ownership at the top of this plan. AWS configuration and deployment checks remain in Part B.
 
 ##### Part B — Terraform, deploy, and try it
 

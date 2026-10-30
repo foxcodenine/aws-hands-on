@@ -1,6 +1,6 @@
 # Settings in Parameter Store
 
-**Built through repository integration, 2026-10-30.** I saved the old implementation in checkpoint commit `6fa708c`, removed it, then rebuilt values, loading, five-minute reuse and the repository's settings input in small steps. Parameter Store startup wiring and AWS configuration are still pending.
+**Startup wiring rebuilt, 2026-10-30.** I saved the old implementation in checkpoint commit `6fa708c`, removed it, then rebuilt values, loading, five-minute reuse, the repository's settings input and Lambda startup wiring in small steps. My local build script check and AWS configuration are still pending.
 
 ## What the rebuild is for
 
@@ -34,6 +34,6 @@ I pass `time.Now()` during normal use and later times in tests, so checking a re
 
 The repository now checks the supplied settings on every read. With caching off, it skips cache reads and saves. With caching on, product copies use `ProductTTL`; lists keep thirty minutes. Writes still delete old copies while caching is off, so enabling caching again cannot bring those copies back.
 
-`NewStore` currently passes `settings.Defaults()`, so the running app's values are still cache enabled and a one-hour product lifetime. A refresher has not been passed through startup yet.
+The seven entrypoints that use a repository read `CONFIG_PATH` and pass it to `NewStore`. When Valkey is connected, an empty path supplies `settings.Defaults()`; a set path prepares a client and refresher. The first product read loads settings, rather than startup. The write handlers only write and invalidate copies, so they do not fetch parameters.
 
-Next, review the repository changes before agreeing step 3b. Parameter Store startup wiring, AWS parameters, permissions, the private SSM endpoint and deployment checks remain pending in [lesson 7's plan](../plan.md).
+Terraform does not set the path yet, so the current deployment configuration still uses defaults. I need to run `./build.sh` from `golang/` to finish step 3b's check. AWS parameters, permissions, `CONFIG_PATH` in Terraform, the private SSM endpoint and deployment checks remain pending in [lesson 7's plan](../plan.md).

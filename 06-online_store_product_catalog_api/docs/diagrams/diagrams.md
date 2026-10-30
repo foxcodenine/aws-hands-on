@@ -125,7 +125,7 @@ where needed rather than repeating those details in every diagram.
 32. **[Cache-settings refresh](./32-cache-settings-refresh.md) — flowchart and timeline.** First read, five-minute reuse, refresh,
     one-second read limit, defaults and keeping previous settings after failure.
 
-    Loading, refresh and repository support are built and unit tested. The diagram shows the refresher itself; Parameter Store startup wiring and AWS infrastructure remain pending.
+    Loading, refresh, repository support and startup wiring are implemented. The diagram shows the refresher itself; the local build script check and AWS infrastructure remain pending.
 
 ## Where I want to start
 

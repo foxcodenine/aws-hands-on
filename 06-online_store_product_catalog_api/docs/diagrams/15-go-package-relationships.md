@@ -74,7 +74,7 @@ an API request. Standard-library, third-party and test-only imports are left out
 - `logging.Setup` configures Go's default logger. Other packages use the standard
   `log/slog` package, so they do not need to import `logging` themselves.
 
-`NewStore` currently passes `settings.Defaults()`. The repository calls `Current` on those plain values. The [settings package](../../golang/internal/settings/README.md) also provides `Refresher` for Parameter Store loading and five-minute reuse; passing it through Lambda startup and adding AWS configuration remain pending.
+The entrypoints read `CONFIG_PATH` and pass it to `NewStore`. When Valkey is connected, an empty path supplies `settings.Defaults()`; a set path prepares a `Refresher` for Parameter Store loading and five-minute reuse. The repository calls `Current` during reads. Startup and write operations do not fetch parameter values. The local build script check and AWS configuration remain pending.
 
 ## Source files
 

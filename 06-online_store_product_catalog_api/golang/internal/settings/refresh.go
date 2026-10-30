@@ -16,7 +16,7 @@ const (
 // ---------------------------------------------------------------------
 
 // Refresher keeps settings in memory between Parameter Store reads.
-// Create one at Lambda startup, then call Current from the handler.
+// Create one at Lambda startup, then pass it to the cached repository.
 // Calls to Current must be made one at a time.
 type Refresher struct {
 	client      *ssm.Client
