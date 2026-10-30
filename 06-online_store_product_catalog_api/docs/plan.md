@@ -2,6 +2,8 @@
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
+For a new session, read the [session handover](./handover.md) for the current code, decisions and unconfirmed checks. The checkboxes below remain the record of progress.
+
 ## How I work on it
 
 - I build one small step at a time and check it works before moving on.
@@ -1533,7 +1535,7 @@ Build and review one step at a time. If I want to write a step myself for practi
 
 **Scope agreed 2026-10-03; steps agreed 2026-10-13.**
 
-**Rebuild reset, 2026-10-30:** the previous settings package, its tests and app wiring were removed after checkpoint commit `6fa708c`. The app uses lesson 6's fixed cache lifetimes again. Steps 1–3b were reopened; the checks below track the rebuild. Review the implementation one small part at a time. The behavior below remains the target, while types, function names and wiring can change.
+**Rebuild reset, 2026-10-30:** the previous settings package, its tests and app wiring were removed after checkpoint commit `6fa708c`. At that point the app returned to lesson 6's fixed cache lifetimes. The replacement is now implemented through step 3b's startup wiring; its local build script check remains open. Steps 1–3b were reopened, and the checks below track the rebuild. Review the implementation one small part at a time. The behavior below remains the target, while types, function names and wiring can change.
 
 Use Go packages for shared code and Parameter Store for two cache settings.
 
@@ -1570,7 +1572,7 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check:** unit tests use valid values and handle missing, empty or out-of-range values with the default or nearest limit. *New:* Parameter Store.
 
-  **Rebuilt, 2026-10-30:** `Settings` holds `CacheEnabled` and `ProductTTL`; `Defaults()` returns the default values. `NewClient` prepares the SDK client and `Load` reads both parameters once. The settings unit tests pass. App wiring remains pending.
+  **Rebuilt, 2026-10-30:** `Settings` holds `CacheEnabled` and `ProductTTL`; `Defaults()` returns the default values. `NewClient` prepares the SDK client and `Load` reads both parameters once. The settings unit tests pass. Repository and startup wiring are tracked in steps 3a–3b below.
 
 - [x] **2. Keep the settings for five minutes.**
 
@@ -1586,7 +1588,7 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check:** unit tests confirm that settings stay unchanged within five minutes, refresh after six, and retain their old values after a failed read without retrying before another five minutes. *Files:* `internal/settings`, `docs/logs-insights.md` (the settings WARN). *New:* refreshing cached settings.
 
-  **Built, 2026-10-30:** `NewRefresher(client, path)` starts with defaults; `Current(ctx, now)` reuses values or calls `Load` when a refresh is due. Tests also cover the exact five-minute boundary, first-load failure, recovery, warnings, the one-second timeout and an earlier caller deadline. The full unit suite passes with race detection. Lambda integration remains pending.
+  **Built, 2026-10-30:** `NewRefresher(client, path)` starts with defaults; `Current(ctx, now)` reuses values or calls `Load` when a refresh is due. Tests also cover the exact five-minute boundary, first-load failure, recovery, warnings, the one-second timeout and an earlier caller deadline. The full unit suite passes with race detection. Startup wiring and its remaining user build check are tracked in step 3b below.
 
 - [x] **3a. Use the settings in the cache.**
 

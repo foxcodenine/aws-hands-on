@@ -1,29 +1,17 @@
-I'm continuing work from another machine. Before doing anything, get up to speed:
+I'm continuing this AWS learning project in a new session. Read the current context before making changes:
 
-1. Read AGENTS.md in full, especially "Working with me", the 06 section with
-   "How a new lesson goes", and "Where I left off" at the end.
-2. Read aws-skill-builder/AGENTS.md and aws-skill-builder/README.md.
-3. In 06-online_store_product_catalog_api, read:
-   - README.md
-   - docs/plan.md, especially the Interlude and all of
-     "Lesson 5 — Testing and error handling" (steps 1–23)
-   - docs/notes/05-1-testing.md and docs/notes/05-2-error-handling.md
-   - .github/workflows/06-online_store_product_catalog_api.yaml
-4. Skim the course's code in
-   aws-skill-builder/training/aws_developer/05-testing_and_error_handling/sample_code/
-   (read-only samples, don't run them).
-5. Read the Go code in 06's golang/ folder, especially internal/api/
-   (product_handler.go, response.go) and every *_test.go file, so you know
-   what is already tested.
-6. Run git status and git log --oneline -10. The only command you may run
-   beyond that is go test -tags unit -cover ./... in 06's golang/ folder, to confirm the
-   baseline (about 14.9% overall, internal/api 22.5%).
+1. Read AGENTS.md in full, especially the 06 rules, "Working with me" and "Where I left off".
+2. Read 06-online_store_product_catalog_api/docs/handover.md for the stopping point, current API, completed checks, remaining checks and next step.
+3. In 06-online_store_product_catalog_api/, read README.md and docs/refreshers/07-runtime-settings.md. In docs/plan.md, focus on lesson 7, module 1; use the handover to identify the current step.
+4. Review the settings and repository package READMEs, internal/repository/new_store.go and cmd/get_product/main.go under 06's golang/ directory. Follow the code links in the handover for any details that need checking.
+5. Run git status and git log --oneline -10. Compare the current checkout with the application commit recorded in the handover. Preserve any uncommitted work.
 
-Don't edit anything and don't run any Terraform or AWS commands yet.
-When you're done, tell me in a few short points:
-- where 06 and the testing course stand
-- what the next step is, and the one thing still to decide before it
-- the rules you'll follow when working with me (git, Terraform, who writes
-  code, one step at a time)
+This initial request is for orientation. Don't edit implementation files or run Terraform, AWS commands or ./build.sh yet. Reading files and checking Git are enough; use the recorded validation results rather than rerunning every test during orientation.
 
-Then we'll start the unit tests, lesson 5 step 1.
+Tell me in a few short points:
+
+- Where the implementation stands, including what is written, tested and still awaiting my confirmation.
+- The next small step and any check I need to complete first.
+- The rules you'll follow for code style, explanations, Git and Terraform.
+
+Then wait for my instruction. Keep the explanation short and easy to follow. The current facts belong in docs/handover.md and plan.md; don't resume an older lesson just because it appears in earlier Git history.

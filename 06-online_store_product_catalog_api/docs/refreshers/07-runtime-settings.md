@@ -63,6 +63,7 @@ Review the selection in [new_store.go](../../golang/internal/repository/new_stor
 
 ## References
 
+- [Session handover](../handover.md) — current code, rebuild history, validation and remaining checks for the next agent.
 - [Shared store setup](../../golang/internal/repository/new_store.go) and [get_product entrypoint](../../golang/cmd/get_product/main.go).
 - [Settings package overview](../../golang/internal/settings/README.md).
 - [Configuration notes](../notes/07-1-configuration.md), [build script](../../golang/build.sh), and [full build plan](../plan.md).

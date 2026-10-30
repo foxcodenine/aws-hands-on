@@ -37,6 +37,8 @@ S3: aws-hands-on-06-dev-product-images-<account-id> (private, versioned)
 
 See the [lesson summaries](./docs/refreshers/index.md) for the architecture, implementation and validation covered in each lesson.
 
+For continuing in a new session, the [session handover](./docs/handover.md) records the stopping point, decisions, checks and next step.
+
 ## Project structure
 
 - `golang/cmd/` — one small entrypoint per Lambda

@@ -30,4 +30,6 @@ Lesson 7's code now connects settings loading and five-minute reuse through Lamb
 
 Review the startup wiring and run `./build.sh` from `golang/` to finish step 3b's check. Then review **step 4a — The parameters and permissions**. Progress is recorded in [plan.md](../plan.md).
 
+For a new session, read the [session handover](../handover.md) for the implementation history, current APIs and checks still awaiting confirmation.
+
 Completion status reflects the checks recorded in the plan. The dev stack is recreated for deployment sessions and destroyed afterward.
