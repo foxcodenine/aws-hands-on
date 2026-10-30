@@ -51,7 +51,7 @@ func TestCachedRepositoryOnRealValkeyAndDynamoDB(t *testing.T) {
 		t.Fatalf("clear the cache: %v", err)
 	}
 
-	repo := NewCachedProductRepository(store, valkey, settings.Always(settings.Defaults))
+	repo := NewCachedProductRepository(store, valkey, settings.NewFixedSettings(settings.Defaults))
 
 	// 1. A miss: the first read comes from DynamoDB, and leaves a copy in Valkey.
 	first, found, err := repo.GetProduct(ctx, product.ID)

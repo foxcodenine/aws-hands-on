@@ -1,5 +1,3 @@
-// cached_settings.go holds CachedSettings, which remembers settings for 5 minutes.
-
 package settings
 
 import (
@@ -8,54 +6,57 @@ import (
 	"time"
 )
 
-// Reuse settings for five minutes before trying to read them again.
-// The next request after this time asks Parameter Store for updated values.
+// Wait five minutes between attempts to load settings.
 const refreshAfter = 5 * time.Minute
 
-// Allow up to one second for a Parameter Store read.
-// If it fails or times out, keep the current settings.
+// Allow up to one second per load attempt.
 const readTimeout = time.Second
 
 // ---------------------------------------------------------------------
 
-// CachedSettings keeps settings in memory to avoid reading Parameter Store
-// on every request.
+// Loader returns usable settings. ParameterStore loads them from AWS;
+// tests supply a struct containing Settings and an error.
+type Loader interface {
+	Load(ctx context.Context, path string) (Settings, error)
+}
+
+// ---------------------------------------------------------------------
+
+// CachedSettings remembers settings between requests in one Lambda environment.
 type CachedSettings struct {
-	reader          Reader    // reads parameter values; nil when created by Always
-	path            string    // prefix for parameter names, from CONFIG_PATH
-	current         Settings  // settings currently in use
-	lastReadAttempt time.Time // time of the last read attempt; zero before the first attempt
+	loader          Loader    // loads settings from Parameter Store; nil means fixed settings
+	path            string    // parameter path from CONFIG_PATH
+	current         Settings  // values returned to the repository
+	lastReadAttempt time.Time // last load attempt, successful or not
 }
 
 // ---------------------------------------------------------------------
 
-// NewCachedSettings starts with Defaults and stores the reader and parameter path.
-// It reads the settings on the first Get call, not during creation.
-func NewCachedSettings(reader Reader, path string) *CachedSettings {
-	return &CachedSettings{reader: reader, path: path, current: Defaults}
+// NewCachedSettings starts with defaults and loads settings on the first Get call.
+func NewCachedSettings(loader Loader, path string) *CachedSettings {
+	return &CachedSettings{
+		loader:  loader,
+		path:    path,
+		current: Defaults,
+	}
 }
 
 // ---------------------------------------------------------------------
 
-// Always creates fixed settings: Get returns fixedSettings without reading
-// Parameter Store.
-// Unit tests use it to choose settings. NewStore uses it for defaults when
-// CONFIG_PATH is not set.
-func Always(fixedSettings Settings) *CachedSettings {
+// NewFixedSettings returns settings that never refresh or contact AWS.
+// Used in tests and when CONFIG_PATH is empty.
+func NewFixedSettings(fixedSettings Settings) *CachedSettings {
 	return &CachedSettings{current: fixedSettings}
 }
 
 // ---------------------------------------------------------------------
 
-// Get returns the saved settings, refreshing them when needed.
-// It reads on first use and after refreshAfter, unless created by Always.
-// If reading fails, it keeps the saved settings.
-//
-// Passing now lets unit tests check refresh timing without waiting.
-// The repository passes time.Now().
+// Get returns the current settings, loading fresh ones when five minutes have passed.
+// A failed load keeps the previous settings. Fixed settings never load from AWS.
+// The repository passes time.Now(); tests pass a chosen time to avoid waiting.
 func (c *CachedSettings) Get(ctx context.Context, now time.Time) Settings {
-	// Step 1: return fixed settings when created by Always.
-	if c.reader == nil {
+	// Step 1: fixed settings have no loader.
+	if c.loader == nil {
 		return c.current
 	}
 
@@ -64,17 +65,14 @@ func (c *CachedSettings) Get(ctx context.Context, now time.Time) Settings {
 		return c.current
 	}
 
-	// Step 3: record this attempt before reading.
-	// A failed read also waits five minutes before retrying, so it does not
-	// delay every request with another attempt.
+	// Step 3: even a failed attempt waits five minutes before trying again.
 	c.lastReadAttempt = now
 
-	// Step 4: limit the read to readTimeout (one second).
+	// Step 4: load fresh settings with a one-second limit.
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 
-	// Step 5: read updated settings. On failure, log it and keep the saved ones.
-	fresh, err := Read(ctx, c.reader, c.path)
+	fresh, err := c.loader.Load(ctx, c.path)
 
 	if err != nil {
 		slog.Warn("settings unreadable, keeping the last ones", "path", c.path, "err", err)
@@ -82,7 +80,7 @@ func (c *CachedSettings) Get(ctx context.Context, now time.Time) Settings {
 		return c.current
 	}
 
-	// Step 6: save and return the updated settings.
+	// Step 5: save and return the updated settings.
 	c.current = fresh
 
 	return c.current

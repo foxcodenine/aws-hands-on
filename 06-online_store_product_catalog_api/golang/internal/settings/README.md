@@ -1,6 +1,6 @@
 # settings
 
-I use this package to read cache settings from AWS Parameter Store and keep a local copy in each Lambda.
+This package loads cache settings from AWS Parameter Store and keeps a local copy in each Lambda execution environment.
 
 ## Settings
 
@@ -13,21 +13,35 @@ Parameter Store holds text. This package converts it into Go values. Missing or 
 
 ## Files
 
-- [settings.go](./settings.go) — defines the settings and defaults, reads both values, and checks them. The TTL is read as seconds.
-- [parameter_store.go](./parameter_store.go) — creates the AWS client and retrieves parameter values.
-- [cached_settings.go](./cached_settings.go) — remembers settings and decides when to refresh them.
+- [settings.go](./settings.go) — the two values, their defaults and text-conversion helpers.
+- [parameter_store.go](./parameter_store.go) — `ParameterStore.Load` fetches both parameters in one AWS call and converts them into `Settings`.
+- [cached_settings.go](./cached_settings.go) — `CachedSettings.Get` returns the saved settings, loading fresh ones when needed.
 
 ## Where it fits
 
-`repository.NewStore` creates `CachedSettings`. The cached repository calls its `Get` method when reading products.
+`Settings` holds the two values. `CachedSettings` holds a `Settings` value and decides when to refresh it.
 
-The first call reads Parameter Store. Settings are then reused for five minutes; the next call after that tries to refresh them. Each read has a one-second limit. If it fails, the previous settings are kept (defaults on the first failure), and another attempt waits five minutes.
+`repository.NewStore` prepares the settings. Product reads call `CachedSettings.Get`:
 
-`Always` provides fixed settings without AWS calls, for tests or when `CONFIG_PATH` is unset.
+1. Return the saved values while they are fresh, or when using fixed settings.
+2. On first use and after five minutes, call `ParameterStore.Load` with a one-second limit.
+3. Save the new values if loading succeeds. Otherwise, keep the previous settings, or defaults on the first failure.
+
+A failed load also waits five minutes before another attempt. This refresh happens during a product request; there is no background timer.
+
+The `Loader` interface requires one method: `Load(ctx, path) (Settings, error)`. Production uses `ParameterStore`; refresh tests supply a plain struct containing settings and an error.
+
+`NewFixedSettings(values)` creates settings that never refresh. It leaves the loader empty, so `Get` always returns the supplied values. `NewStore` uses this when `CONFIG_PATH` is empty, and repository tests use it to choose settings without AWS.
+
+The Go loading code is present. The AWS parameters, permissions and private SSM endpoint remain pending in lesson 7.
 
 ## Tests
 
-[settings_test.go](./settings_test.go) checks values and defaults. [cached_settings_test.go](./cached_settings_test.go) checks reuse, refresh, failures and fixed settings. Both use fake readers, not AWS.
+- [settings_test.go](./settings_test.go) checks text conversion, defaults and TTL limits.
+- [parameter_store_test.go](./parameter_store_test.go) gives the SDK fixed HTTP replies to check requested names, returned values, missing parameters and AWS errors.
+- [cached_settings_test.go](./cached_settings_test.go) uses a plain settings loader to check reuse, refresh timing, failures and fixed settings.
+
+These are unit tests and make no AWS calls.
 
 From 06's `golang/` directory:
 

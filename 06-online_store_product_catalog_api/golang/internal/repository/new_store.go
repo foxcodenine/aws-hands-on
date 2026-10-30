@@ -38,7 +38,7 @@ func NewStore(ctx context.Context, tableName, cacheEndpoint, configPath string) 
 
 	// Step 4: start with default cache settings.
 	// With a parameter path, load CacheOn and ProductTTL on the first settings request.
-	cachedSettings := settings.Always(settings.Defaults)
+	cachedSettings := settings.NewFixedSettings(settings.Defaults)
 
 	if configPath != "" {
 		ssmClient, err := settings.NewClient(ctx)

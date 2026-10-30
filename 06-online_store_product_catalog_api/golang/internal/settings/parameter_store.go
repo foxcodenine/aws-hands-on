@@ -1,5 +1,3 @@
-// This file reads cache settings from AWS Parameter Store.
-
 package settings
 
 import (
@@ -11,22 +9,17 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 )
 
-// ---------------------------------------------------------------------
-
-// ParameterStore reads parameter values from AWS.
+// ParameterStore loads the cache settings from AWS.
 type ParameterStore struct {
-	Client *ssm.Client // AWS client used to make the requests
+	Client *ssm.Client
 }
 
-// Check at build time that ParameterStore has the Get method required by Reader.
-// The build fails if the method is missing or its signature does not match.
-var _ Reader = ParameterStore{}
+var _ Loader = ParameterStore{}
 
 // ---------------------------------------------------------------------
 
-// NewClient creates a Parameter Store client using the AWS Region and credentials.
-// AWS gives Lambda temporary credentials, so no AWS keys go in the code.
-// Parameter Store is part of AWS Systems Manager, which the SDK calls ssm.
+// NewClient uses the AWS Region and credentials to create a Parameter Store client.
+// The SDK calls this service ssm, short for Systems Manager.
 func NewClient(ctx context.Context) (*ssm.Client, error) {
 
 	// Step 1: load the AWS Region and credentials.
@@ -42,28 +35,36 @@ func NewClient(ctx context.Context) (*ssm.Client, error) {
 
 // ---------------------------------------------------------------------
 
-// Get reads the named parameters from AWS in one call.
-// It returns a map of parameter names to their text values.
-// Missing parameters are left out. A failed AWS call returns an error.
-func (p ParameterStore) Get(ctx context.Context, names []string) (map[string]string, error) {
+// Load reads both parameters and converts their text into Settings.
+// Missing or invalid values use defaults. A failed call returns defaults and an error.
+func (p ParameterStore) Load(ctx context.Context, path string) (Settings, error) {
 
-	// Step 1: prepare the parameter names to request.
-	input := &ssm.GetParametersInput{Names: names}
+	// Step 1: use CONFIG_PATH to build the two parameter names.
+	enabledName := path + "/cache/enabled"
+	ttlName := path + "/cache/product-ttl-seconds"
+	input := &ssm.GetParametersInput{Names: []string{enabledName, ttlName}}
 
 	// Step 2: ask AWS for the values and check for failure.
 	response, err := p.Client.GetParameters(ctx, input)
 
 	if err != nil {
-		return nil, fmt.Errorf("get parameters: %w", err)
+		return Defaults, fmt.Errorf("get parameters: %w", err)
 	}
 
-	// Step 3: copy the returned names and values into a map.
-	// aws.ToString converts the SDK's string pointers into strings.
-	values := make(map[string]string, len(response.Parameters))
+	// Step 3: start with defaults, then apply each returned value by name.
+	result := Defaults
 
 	for _, parameter := range response.Parameters {
-		values[aws.ToString(parameter.Name)] = aws.ToString(parameter.Value)
+		name := aws.ToString(parameter.Name)
+		value := aws.ToString(parameter.Value)
+
+		switch name {
+		case enabledName:
+			result.CacheOn = parseCacheOn(value)
+		case ttlName:
+			result.ProductTTL = parseProductTTL(value)
+		}
 	}
 
-	return values, nil
+	return result, nil
 }

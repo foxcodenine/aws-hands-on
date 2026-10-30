@@ -62,7 +62,7 @@ where needed rather than repeating those details in every diagram.
 15. **Go package relationships — component diagram.** How `cmd`, `api`, `models`, `repository`,
     `cache`, `settings`, `storage`, `db` and `logging` fit together.
 
-16. **Lambda startup and reuse — lifecycle diagram.** Environment variables → clients →
+16. **[Lambda startup and reuse](./16-lambda-startup-and-reuse.md) — lifecycle diagram.** Environment variables → clients →
     repository/signer → handler → request loop. Separate startup work from work repeated per
     invocation.
 
@@ -122,7 +122,7 @@ where needed rather than repeating those details in every diagram.
 
 ## Present in Go, awaiting Terraform wiring
 
-32. **Cache-settings refresh — flowchart and timeline.** First read, five-minute reuse, refresh,
+32. **[Cache-settings refresh](./32-cache-settings-refresh.md) — flowchart and timeline.** First read, five-minute reuse, refresh,
     one-second read limit, defaults and keeping previous settings after failure.
 
     This exists in Go, but Terraform does not yet supply `CONFIG_PATH`, create the parameters or
