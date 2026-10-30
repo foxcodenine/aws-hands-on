@@ -1,6 +1,6 @@
 # Settings in Parameter Store
 
-**Rebuild pending, 2026-10-30.** I saved the old implementation in checkpoint commit `6fa708c`, then removed the settings package and its app wiring to start again in smaller steps.
+**First loading step rebuilt, 2026-10-30.** I saved the old implementation in checkpoint commit `6fa708c`, removed it, then started again with values, defaults and one AWS read.
 
 ## What the rebuild is for
 
@@ -8,7 +8,7 @@ Parameter Store will hold two text values. The Go code will convert them into a 
 
 | Parameter | Example text | Go value |
 |---|---|---|
-| `/aws-hands-on/06/dev/cache/enabled` | `"true"` | `CacheOn: true` |
+| `/aws-hands-on/06/dev/cache/enabled` | `"true"` | `CacheEnabled: true` |
 | `/aws-hands-on/06/dev/cache/product-ttl-seconds` | `"3600"` | `ProductTTL: time.Hour` |
 
 ## Intended behavior
@@ -22,6 +22,8 @@ The planned Parameter Store setup lets me change cache settings without deployin
 
 ## Current progress
 
-The app currently uses lesson 6's fixed cache lifetimes: one hour for products and thirty minutes for lists. It has no settings package or Parameter Store calls.
+The replacement [settings package](../../golang/internal/settings/README.md) has three functions: `Defaults()` supplies the default values, `NewClient(ctx)` prepares the AWS client, and `Load(ctx, client, path)` reads both parameters once. Loading includes defaults and TTL limits, and unit tests supply SDK replies without contacting AWS.
 
-The next step is the settings values and defaults, followed by one-time loading, validation and refreshing. Types, function names and wiring will be agreed during the rebuild. AWS parameters, permissions, the private SSM endpoint and deployment checks also remain pending in [lesson 7's plan](../plan.md).
+The app still uses lesson 6's fixed cache lifetimes: one hour for products and thirty minutes for lists. Its entrypoints and repositories do not call the settings package yet.
+
+Next, review the single load before agreeing the refresh step. Five-minute reuse, the one-second limit, app wiring, AWS parameters, permissions, the private SSM endpoint and deployment checks remain pending in [lesson 7's plan](../plan.md).

@@ -1,6 +1,15 @@
 # Lesson 7 — Runtime settings and implementation status
 
-**Status: settings rebuild pending.** Reproducible builds remain complete. The previous settings package, its tests and its connections to the app were removed on 2026-10-30 after checkpoint commit `6fa708c`.
+**Status: first loading step rebuilt.** Reproducible builds remain complete. After removing the old implementation, the replacement now defines the two settings and loads them once from Parameter Store. Refresh behavior, app wiring and AWS configuration remain pending.
+
+## First rebuilt step
+
+- `Settings` holds `CacheEnabled` and `ProductTTL`.
+- `Defaults()` returns cache enabled with a one-hour product TTL.
+- `NewClient(ctx)` prepares the AWS client.
+- `Load(ctx, client, path)` fetches both parameters once and returns their Go values. It handles defaults and TTL limits.
+
+Each `Load` call makes an AWS request. There is no five-minute reuse or fixed one-second load limit yet. Unit tests use fixed SDK replies, without AWS access.
 
 ## Current application
 
@@ -28,18 +37,20 @@ The settings copy will live in each Lambda execution environment. Valkey separat
 | Part | Current position |
 |---|---|
 | Step 0: reproducible builds | Complete; retained |
-| Module 1: settings and cache integration | Removed; reopen steps 1–3b for the rebuild |
+| Module 1, step 1: read settings once | Rebuilt and unit tested |
+| Module 1, steps 2–3b: refresh and app integration | Pending |
 | Module 1: AWS configuration and deployed checks | Pending |
 | Module 2: retries and deadlines | Planned; not implemented |
 
-The endpoint is needed because the private subnets currently have no internet route. The DynamoDB gateway endpoint reaches DynamoDB; Parameter Store needs its own connection path.
+A private SSM VPC endpoint is planned because the private subnets currently have no internet route. The DynamoDB gateway endpoint reaches DynamoDB; Parameter Store needs its own connection path.
 
 ## Next implementation step
 
-Start with the two settings values and their defaults. Add one-time AWS loading, value validation and refresh behavior in separate small steps. Agree the new design before connecting it to the repository and entrypoints.
+Read [settings.go](../../golang/internal/settings/settings.go) first, then [parameter_store.go](../../golang/internal/settings/parameter_store.go). Review this one-time loading path before agreeing the refresh step or connecting it to the app.
 
 ## References
 
 - [Shared store setup](../../golang/internal/repository/new_store.go) and [get_product entrypoint](../../golang/cmd/get_product/main.go).
+- [Settings package overview](../../golang/internal/settings/README.md).
 - [Configuration notes](../notes/07-1-configuration.md), [build script](../../golang/build.sh), and [full build plan](../plan.md).
 - [All lesson summaries](./index.md).

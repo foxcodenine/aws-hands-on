@@ -72,7 +72,7 @@ an API request. Standard-library, third-party and test-only imports are left out
 - `logging.Setup` configures Go's default logger. Other packages use the standard
   `log/slog` package, so they do not need to import `logging` themselves.
 
-The settings package and its app wiring were removed for a fresh lesson 7 rebuild. Parameter Store access remains planned work.
+The rebuilt [settings package](../../golang/internal/settings/README.md) can read Parameter Store once. It has no app callers yet, so it is not connected in this diagram. Refreshing, app wiring and AWS configuration remain pending.
 
 ## Source files
 

@@ -49,3 +49,8 @@ go mod tidy
 # and its repository/entrypoint wiring ahead of the lesson 7 rebuild.
 # Run from golang/; the earlier installation above is kept as command history.
 go mod tidy
+
+# 2026-10-30: first rebuild step, a single load of the two cache settings.
+# Reuse the same SSM version; keep the existing SDK versions unchanged.
+go get github.com/aws/aws-sdk-go-v2/service/ssm@v1.73.0
+go mod tidy

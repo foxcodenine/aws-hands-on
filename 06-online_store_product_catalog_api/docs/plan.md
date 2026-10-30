@@ -29,6 +29,7 @@ I follow tutorial 05's layout. These are the main folders and files:
       db/                      DynamoDB client setup
       storage/                 S3 client setup, photo links and object keys
       cache/                   Valkey client and an in-memory cache for tests
+      settings/                cache settings, defaults and a single Parameter Store load
       logging/                 JSON logs for CloudWatch, copied from 05
     e2e/                       tests against the deployed API
     http/products.http         requests I run by hand
@@ -1532,7 +1533,7 @@ Build and review one step at a time. If I want to write a step myself for practi
 
 **Scope agreed 2026-10-03; steps agreed 2026-10-13.**
 
-**Rebuild reset, 2026-10-30:** the previous settings package, its tests and app wiring were removed after checkpoint commit `6fa708c`. The app uses lesson 6's fixed cache lifetimes again. Steps 1–3b are open for a fresh rebuild; review the implementation steps one small part at a time before writing the replacement. The behavior below remains the target, while types, function names and wiring can change.
+**Rebuild reset, 2026-10-30:** the previous settings package, its tests and app wiring were removed after checkpoint commit `6fa708c`. The app uses lesson 6's fixed cache lifetimes again. Steps 1–3b were reopened; the checks below track the rebuild. Review the implementation one small part at a time. The behavior below remains the target, while types, function names and wiring can change.
 
 Use Go packages for shared code and Parameter Store for two cache settings.
 
@@ -1552,13 +1553,13 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
 ##### Part A — On my machine only
 
-- [ ] **1. Read the settings.**
+- [x] **1. Read the settings.**
 
   - Create `internal/settings`, avoiding confusion with the AWS SDK's `config` package.
   - Set up a Parameter Store client following `db.NewClient`.
   - Read both parameters below in one `GetParameters` call.
   - Use defaults for missing, empty or unreadable values, and apply limits to the product TTL, following the course's timeout example.
-  - Put Parameter Store behind a small interface so tests can use a plain struct holding the values.
+  - Pass the SDK client to `Load(ctx, client, path)`. Unit tests give that client fixed HTTP replies through a plain struct, without AWS calls.
 
   | Parameter | Default | Limits |
   |---|---|---|
@@ -1568,6 +1569,8 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
   Include the environment in the path, as in the course's `/store/dev/...`. Module 2, step 1a will bring the AWS client setup together.
 
   **Check:** unit tests use valid values and handle missing, empty or out-of-range values with the default or nearest limit. *New:* Parameter Store.
+
+  **Rebuilt, 2026-10-30:** `Settings` holds `CacheEnabled` and `ProductTTL`; `Defaults()` returns the default values. `NewClient` prepares the SDK client and `Load` reads both parameters once. The settings unit tests pass. Refreshing, the one-second load limit and app wiring remain pending.
 
 - [ ] **2. Keep the settings for five minutes.**
 

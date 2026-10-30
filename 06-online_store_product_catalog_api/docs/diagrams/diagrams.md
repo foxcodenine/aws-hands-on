@@ -120,12 +120,12 @@ where needed rather than repeating those details in every diagram.
     and fakes, integration tests with DynamoDB Local and Valkey, and e2e tests against the deployed
     API.
 
-## Pending a fresh rebuild
+## Refresh behavior pending
 
 32. **[Cache-settings refresh](./32-cache-settings-refresh.md) — flowchart and timeline.** First read, five-minute reuse, refresh,
     one-second read limit, defaults and keeping previous settings after failure.
 
-    The previous settings package, tests and app wiring were removed for a fresh lesson 7 rebuild. Recreate this diagram after agreeing and building the replacement. Parameter Store infrastructure is also pending.
+    The single Parameter Store load is rebuilt and unit tested. Recreate this diagram after agreeing and building refresh behavior. App wiring and Parameter Store infrastructure are also pending.
 
 ## Where I want to start
 
