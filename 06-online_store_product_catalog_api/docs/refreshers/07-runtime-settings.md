@@ -1,6 +1,6 @@
 # Lesson 7 — Runtime settings and implementation status
 
-**Status: loading and refresh code built.** Reproducible builds remain complete. The settings package loads the two parameters, reuses them for five minutes and limits each load attempt to one second. App wiring and AWS configuration remain pending.
+**Status: settings code and repository integration built.** The settings package loads the two parameters, reuses them for five minutes and limits each load attempt to one second. The repository follows the supplied settings. Lambda startup still passes defaults; Parameter Store startup wiring and AWS configuration remain pending.
 
 ## Reading the settings
 
@@ -22,11 +22,13 @@ There is no background timer. Each Lambda environment will have its own `Refresh
 
 ## Current application
 
-- The cached repository checks Valkey before DynamoDB.
-- Product copies use a fixed one-hour TTL; lists use thirty minutes.
-- Successful writes invalidate affected cached copies.
+- The cached repository asks for `Current` at the start of each read.
+- With `CacheEnabled` false, reads go straight to DynamoDB. With it true, reads check Valkey first.
+- Product copies use `ProductTTL`; lists use thirty minutes.
+- Successful writes invalidate affected cached copies, including when caching is off.
 - `NewStore` accepts the context, table name and cache address. It prepares DynamoDB and optional Valkey caching.
-- Lambda entrypoints no longer read `CONFIG_PATH`. The app does not load settings from Parameter Store.
+- `NewStore` passes `settings.Defaults()` to the cached repository: cache enabled and a one-hour product TTL. A plain `Settings.Current` returns these values directly.
+- Lambda entrypoints do not read `CONFIG_PATH` yet. The app does not load settings from Parameter Store.
 
 ## Objective
 
@@ -46,7 +48,8 @@ The settings code handles defaults for missing or invalid values and product TTL
 | Step 0: reproducible builds | Complete; retained |
 | Module 1, step 1: read settings once | Rebuilt and unit tested |
 | Module 1, step 2: five-minute reuse | Built and unit tested |
-| Module 1, steps 3a–3b: app integration | Pending |
+| Module 1, step 3a: repository uses settings | Built and unit tested |
+| Module 1, step 3b: Parameter Store startup wiring | Pending |
 | Module 1: AWS configuration and deployed checks | Pending |
 | Module 2: retries and deadlines | Planned; not implemented |
 
@@ -54,7 +57,7 @@ A private SSM VPC endpoint is planned because the private subnets currently have
 
 ## Next implementation step
 
-Review [refresh.go](../../golang/internal/settings/refresh.go), then proceed to **step 3a — Use the settings in the cache**. That step makes the repository follow `CacheEnabled` and `ProductTTL`; startup wiring follows in step 3b.
+Review the settings input and read methods in [cached_product_repo.go](../../golang/internal/repository/cached_product_repo.go), then agree **step 3b — Pass settings into the Lambdas**. That step will prepare a refresher when a parameter path is configured and pass it through shared startup setup.
 
 ## References
 

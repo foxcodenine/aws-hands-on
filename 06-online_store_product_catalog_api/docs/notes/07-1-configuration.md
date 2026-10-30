@@ -1,6 +1,6 @@
 # Settings in Parameter Store
 
-**Loading and refresh code built, 2026-10-30.** I saved the old implementation in checkpoint commit `6fa708c`, removed it, then rebuilt values, loading and five-minute reuse in small steps. App wiring and AWS configuration are still pending.
+**Built through repository integration, 2026-10-30.** I saved the old implementation in checkpoint commit `6fa708c`, removed it, then rebuilt values, loading, five-minute reuse and the repository's settings input in small steps. Parameter Store startup wiring and AWS configuration are still pending.
 
 ## What the rebuild is for
 
@@ -28,9 +28,12 @@ The replacement [settings package](../../golang/internal/settings/README.md) sep
 - `NewClient(ctx)` prepares the AWS client.
 - `Load(ctx, client, path)` reads both parameters once, with defaults and TTL limits.
 - `NewRefresher(client, path)` prepares the remembered settings; `Current(ctx, now)` returns them or tries a load when five minutes have passed.
+- A plain `Settings` value also provides `Current(ctx, now)`, returning its values. The repository accepts either form through its `CacheSettings` interface.
 
 I pass `time.Now()` during normal use and later times in tests, so checking a refresh after six minutes does not require waiting. Separate timeout tests check that the SDK receives the one-second limit and respects an earlier caller deadline. All settings tests use HTTP replies without contacting AWS.
 
-The app still uses lesson 6's fixed cache lifetimes: one hour for products and thirty minutes for lists. Its entrypoints and repositories do not call the settings package yet.
+The repository now checks the supplied settings on every read. With caching off, it skips cache reads and saves. With caching on, product copies use `ProductTTL`; lists keep thirty minutes. Writes still delete old copies while caching is off, so enabling caching again cannot bring those copies back.
 
-Next, review the refresh code before connecting it to the repository. App wiring, AWS parameters, permissions, the private SSM endpoint and deployment checks remain pending in [lesson 7's plan](../plan.md).
+`NewStore` currently passes `settings.Defaults()`, so the running app's values are still cache enabled and a one-hour product lifetime. A refresher has not been passed through startup yet.
+
+Next, review the repository changes before agreeing step 3b. Parameter Store startup wiring, AWS parameters, permissions, the private SSM endpoint and deployment checks remain pending in [lesson 7's plan](../plan.md).

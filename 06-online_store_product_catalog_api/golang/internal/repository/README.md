@@ -15,11 +15,21 @@ I use this package to read and save catalog products. The Lambda handlers call i
 
 When a cache is available:
 
-- Reads check it first. A missing or unreadable copy falls back to DynamoDB, then the repository tries to cache the result as JSON.
-- Successful inserts try to delete cached lists. Updates and photo changes also try to delete the individual product copy.
+- Each read checks the current settings. With caching off, it goes directly to the product store, without reading or saving cached copies.
+- With caching on, a missing or unreadable cached copy falls back to DynamoDB, then the repository tries to cache the result as JSON.
+- Successful inserts try to delete cached lists. Updates and photo changes also try to delete the individual product copy. These deletes still happen when caching is off.
 - Cache errors are logged, not returned as failures of an otherwise successful product operation. Failed deletes can leave old copies until their TTL expires.
 
-Individual product copies use a fixed one-hour TTL. Lists use a fixed 30-minute TTL. Runtime cache settings have been removed ahead of a fresh lesson 7 rebuild.
+Individual product copies use `ProductTTL` from the settings. Lists use a fixed 30-minute TTL.
+
+## Settings
+
+`NewCachedProductRepository` takes the product store, cache and a `CacheSettings` value. That interface requires one method: `Current(ctx, now) settings.Settings`.
+
+- A plain `settings.Settings` value returns its values. Unit tests can pass their own cache switch and TTL without AWS.
+- A `*settings.Refresher` can return remembered values or load Parameter Store when a refresh is due.
+
+`NewStore` currently passes `settings.Defaults()`: cache enabled and product TTL of one hour. Passing a refresher through Lambda startup is step 3b, still pending in [the plan](../../../docs/plan.md).
 
 ## Product rules
 

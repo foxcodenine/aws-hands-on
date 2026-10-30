@@ -1,12 +1,12 @@
 # Cache-settings refresh
 
-**Status: settings code built and unit tested; app wiring pending.** This diagram shows [refresh.go](../../golang/internal/settings/refresh.go). The repository and Lambda entrypoints do not call it yet.
+**Status: refresh code and repository support built; Parameter Store startup wiring pending.** This diagram shows [refresh.go](../../golang/internal/settings/refresh.go). The repository can accept a refresher, but `NewStore` currently passes the plain default settings.
 
-`NewRefresher` starts with defaults and remembers the AWS client and parameter path. Each call to `Current(ctx, now)` follows this flow:
+`NewRefresher` starts with defaults and remembers the AWS client and parameter path. Each call to `Refresher.Current(ctx, now)` follows this flow:
 
 ```mermaid
 flowchart TD
-    A["Current(ctx, now)"] --> B{"A load was attempted<br/>less than five minutes ago?"}
+    A["Refresher.Current(ctx, now)"] --> B{"A load was attempted<br/>less than five minutes ago?"}
     B -->|Yes| C["Return remembered settings"]
     B -->|"No / first call"| D["Record attempt time"]
     D --> E["Load from Parameter Store<br/>one-second timeout"]
@@ -33,11 +33,11 @@ Times below are measured from the first call. The five-minute interval starts at
 
 There is no background timer. A call triggers a read only when one is due. Each read has a one-second timeout or the caller's earlier deadline.
 
-These settings live in the Lambda environment's memory. Valkey separately holds cached product data. Until app wiring is complete, the app continues using fixed lifetimes: one hour for products and thirty minutes for lists.
+These settings live in the Lambda environment's memory. Valkey separately holds cached product data. Until Parameter Store startup wiring is complete, the app uses defaults: cache enabled, one hour for products and thirty minutes for lists.
 
 ## References
 
 - [Lesson 7 plan](../plan.md) and [current lesson 7 summary](../refreshers/07-runtime-settings.md).
 - [Settings package overview](../../golang/internal/settings/README.md).
-- [Lambda startup and reuse](./16-lambda-startup-and-reuse.md) — the current app without settings.
+- [Lambda startup and reuse](./16-lambda-startup-and-reuse.md) — the current app using default settings.
 - [Diagram index](./diagrams.md).

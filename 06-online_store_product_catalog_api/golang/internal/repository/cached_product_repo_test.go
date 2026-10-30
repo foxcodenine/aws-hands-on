@@ -5,6 +5,7 @@ package repository
 import (
 	"06-online_store_product_catalog_api/internal/cache"
 	"06-online_store_product_catalog_api/internal/models"
+	"06-online_store_product_catalog_api/internal/settings"
 	"context"
 	"errors"
 	"slices"
@@ -23,7 +24,7 @@ func newCachedRepo() (*CachedProductRepository, *MemoryProductRepository, *cache
 	store := NewMemoryProductRepository()
 	c := cache.NewMemoryCache()
 
-	return NewCachedProductRepository(store, c), store, c
+	return NewCachedProductRepository(store, c, settings.Defaults()), store, c
 }
 
 // ---------------------------------------------------------------------
@@ -48,23 +49,27 @@ func (c brokenCache) Delete(ctx context.Context, keys ...string) error {
 
 // ---------------------------------------------------------------------
 
-// ttlCache writes down the TTL it was last given, so a test can check how long
-// the wrapper asked for a copy to be kept. Get always misses.
-type ttlCache struct {
-	TTL time.Duration
+// recordingCache counts reads and saves, and records the last TTL. Get always misses.
+type recordingCache struct {
+	GetCalls int
+	SetCalls int
+	TTL      time.Duration
 }
 
-func (c *ttlCache) Get(ctx context.Context, key string) (string, bool, error) {
+func (c *recordingCache) Get(ctx context.Context, key string) (string, bool, error) {
+	c.GetCalls++
+
 	return "", false, nil
 }
 
-func (c *ttlCache) Set(ctx context.Context, key, value string, ttl time.Duration) error {
+func (c *recordingCache) Set(ctx context.Context, key, value string, ttl time.Duration) error {
+	c.SetCalls++
 	c.TTL = ttl
 
 	return nil
 }
 
-func (c *ttlCache) Delete(ctx context.Context, keys ...string) error {
+func (c *recordingCache) Delete(ctx context.Context, keys ...string) error {
 	return nil
 }
 
@@ -135,7 +140,9 @@ func TestCachedGetProductDoesNotKeepAMissingProduct(t *testing.T) {
 // answers, straight from the real repository. The cache must never become the
 // one thing that takes the API down.
 func TestCachedGetProductStillAnswersWhenTheCacheIsDown(t *testing.T) {
-	repo := NewCachedProductRepository(NewMemoryProductRepository(), brokenCache{Err: errors.New("connection refused")})
+	store := NewMemoryProductRepository()
+	c := brokenCache{Err: errors.New("connection refused")}
+	repo := NewCachedProductRepository(store, c, settings.Defaults())
 
 	product, found, err := repo.GetProduct(context.Background(), "prod_001")
 
@@ -224,7 +231,9 @@ func TestCachedGetProductsByCategoryServesASecondReadFromTheCache(t *testing.T) 
 
 // Checks that the lists still answer when the cache is down.
 func TestCachedListsStillAnswerWhenTheCacheIsDown(t *testing.T) {
-	repo := NewCachedProductRepository(NewMemoryProductRepository(), brokenCache{Err: errors.New("connection refused")})
+	store := NewMemoryProductRepository()
+	c := brokenCache{Err: errors.New("connection refused")}
+	repo := NewCachedProductRepository(store, c, settings.Defaults())
 	ctx := context.Background()
 
 	all, err := repo.GetAllProducts(ctx)
@@ -436,11 +445,13 @@ func TestCachedSetImageForgetsTheOldCopyAndLists(t *testing.T) {
 
 // ---------------------------------------------------------------------
 
-// Checks that product copies use the fixed one-hour TTL.
-func TestCachedGetProductKeepsTheCopyForOneHour(t *testing.T) {
+// Checks that product copies use the configured lifetime.
+func TestCachedGetProductUsesConfiguredTTL(t *testing.T) {
 	// Arrange: the cache records the TTL passed when saving a copy.
-	c := &ttlCache{}
-	repo := NewCachedProductRepository(NewMemoryProductRepository(), c)
+	values := settings.Defaults()
+	values.ProductTTL = 10 * time.Minute
+	c := &recordingCache{}
+	repo := NewCachedProductRepository(NewMemoryProductRepository(), c, values)
 
 	// Act: a miss, so the wrapper saves a copy.
 	_, _, err := repo.GetProduct(context.Background(), "prod_001")
@@ -450,7 +461,152 @@ func TestCachedGetProductKeepsTheCopyForOneHour(t *testing.T) {
 		t.Fatalf("GetProduct: %v", err)
 	}
 
-	if c.TTL != time.Hour {
-		t.Errorf("TTL = %v, want 1h0m0s", c.TTL)
+	if c.TTL != 10*time.Minute {
+		t.Errorf("TTL = %v, want 10m0s", c.TTL)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+func TestCachedReadsSkipCacheWhenDisabled(t *testing.T) {
+	// Arrange: pass a pointer so the test can change settings between calls.
+	values := settings.Defaults()
+	c := &recordingCache{}
+	repo := NewCachedProductRepository(NewMemoryProductRepository(), c, &values)
+	ctx := context.Background()
+
+	// Act: turn caching off after creating the repository.
+	values.CacheEnabled = false
+	product, found, err := repo.GetProduct(ctx, "prod_001")
+
+	if err != nil {
+		t.Fatalf("GetProduct: %v", err)
+	}
+
+	all, err := repo.GetAllProducts(ctx)
+
+	if err != nil {
+		t.Fatalf("GetAllProducts: %v", err)
+	}
+
+	electronics, err := repo.GetProductsByCategory(ctx, "Electronics")
+
+	if err != nil {
+		t.Fatalf("GetProductsByCategory: %v", err)
+	}
+
+	// Assert: the store answered all three reads without cache reads or saves.
+	if !found || product.ID != "prod_001" {
+		t.Errorf("product: found = %v, id = %q; want prod_001", found, product.ID)
+	}
+
+	if len(all) != 3 || len(electronics) != 2 {
+		t.Errorf("all = %d, Electronics = %d; want 3 and 2 products", len(all), len(electronics))
+	}
+
+	if c.GetCalls != 0 || c.SetCalls != 0 {
+		t.Errorf("cache reads = %d, saves = %d; want neither while caching is off", c.GetCalls, c.SetCalls)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+func TestCachedListsKeepThirtyMinuteTTL(t *testing.T) {
+	// Arrange: the product TTL differs from the list lifetime.
+	values := settings.Defaults()
+	values.ProductTTL = 10 * time.Minute
+	c := &recordingCache{}
+	repo := NewCachedProductRepository(NewMemoryProductRepository(), c, values)
+	ctx := context.Background()
+
+	// Act
+	_, err := repo.GetAllProducts(ctx)
+
+	// Assert
+	if err != nil {
+		t.Fatalf("GetAllProducts: %v", err)
+	}
+
+	if c.TTL != 30*time.Minute || c.SetCalls != 1 {
+		t.Errorf("all-products TTL = %v, saves = %d; want 30m0s and 1 save", c.TTL, c.SetCalls)
+	}
+
+	// Act
+	_, err = repo.GetProductsByCategory(ctx, "Electronics")
+
+	// Assert
+	if err != nil {
+		t.Fatalf("GetProductsByCategory: %v", err)
+	}
+
+	if c.TTL != 30*time.Minute || c.SetCalls != 2 {
+		t.Errorf("category TTL = %v, saves = %d; want 30m0s and 2 saves", c.TTL, c.SetCalls)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+func TestCachedUpdateInvalidatesWhileCachingDisabled(t *testing.T) {
+	// Arrange: cache a product, the full list and every category list.
+	values := settings.Defaults()
+	c := cache.NewMemoryCache()
+	repo := NewCachedProductRepository(NewMemoryProductRepository(), c, &values)
+	ctx := context.Background()
+	product, found, err := repo.GetProduct(ctx, "prod_001")
+
+	if err != nil || !found {
+		t.Fatalf("cache product: found = %v, err = %v", found, err)
+	}
+
+	_, err = repo.GetAllProducts(ctx)
+
+	if err != nil {
+		t.Fatalf("cache all products: %v", err)
+	}
+
+	for _, category := range models.Categories() {
+		_, err = repo.GetProductsByCategory(ctx, category)
+
+		if err != nil {
+			t.Fatalf("cache %s: %v", category, err)
+		}
+	}
+
+	// Act: disable caching, then update the product through the repository.
+	values.CacheEnabled = false
+	product.Title = "Changed while caching was off"
+	updated, err := repo.UpdateProduct(ctx, product)
+
+	if err != nil {
+		t.Fatalf("UpdateProduct: %v", err)
+	}
+
+	// Assert: the product copy and all lists were still deleted.
+	keys := listKeys()
+	keys = append(keys, productKey(product.ID))
+
+	for _, key := range keys {
+		_, cached, err := c.Get(ctx, key)
+
+		if err != nil {
+			t.Fatalf("check %s: %v", key, err)
+		}
+
+		if cached {
+			t.Errorf("%s was not deleted while caching was off", key)
+		}
+	}
+
+	// Act: enable caching again and read the product.
+	values.CacheEnabled = true
+	again, found, err := repo.GetProduct(ctx, product.ID)
+
+	// Assert: the old cached product cannot reappear.
+	if err != nil || !found {
+		t.Fatalf("read after enabling caching: found = %v, err = %v", found, err)
+	}
+
+	if again != updated {
+		t.Errorf("got %+v, want the updated product %+v", again, updated)
 	}
 }

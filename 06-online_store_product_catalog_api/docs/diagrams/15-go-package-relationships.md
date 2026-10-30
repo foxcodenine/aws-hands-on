@@ -22,6 +22,7 @@ flowchart LR
         storage["storage<br/>S3 links<br/>and photo keys"]
         cache["cache<br/>Get, set and delete<br/>cached strings"]
         db["db<br/>Create the<br/>DynamoDB client"]
+        settings["settings<br/>Cache options<br/>and runtime refresh"]
         logging["logging<br/>Set up JSON logs"]
     end
 
@@ -37,6 +38,7 @@ flowchart LR
     repository --> models
     repository --> cache
     repository --> db
+    repository --> settings
 
     classDef entry fill:#fff1df,stroke:#b56516,color:#1f2937;
     classDef application fill:#e8f1fc,stroke:#416791,color:#1f2937;
@@ -45,7 +47,7 @@ flowchart LR
 
     class cmd entry;
     class api,repository application;
-    class storage,cache,db,logging helper;
+    class storage,cache,db,settings,logging helper;
     class models data;
     style internal_packages fill:#fafafa,stroke:#6b7280,color:#1f2937;
 ```
@@ -65,18 +67,18 @@ an API request. Standard-library, third-party and test-only imports are left out
   It uses `db` to create the DynamoDB client. The product queries and writes stay in
   `repository`, not `db`.
 - `repository` decides what to cache and converts products to JSON. `cache` only reads,
-  saves and deletes strings; it does not import `models`. The repository uses fixed cache
-  lifetimes: one hour for products and thirty minutes for lists.
+  saves and deletes strings; it does not import `models`. The repository asks `settings`
+  for the cache switch and product TTL. Lists keep a thirty-minute lifetime.
 - `models` is shared by the handlers and repository. It does not depend on the other
   application packages.
 - `logging.Setup` configures Go's default logger. Other packages use the standard
   `log/slog` package, so they do not need to import `logging` themselves.
 
-The rebuilt [settings package](../../golang/internal/settings/README.md) can load Parameter Store values and reuse them for five minutes. It has no app callers yet, so it is not connected in this diagram. App wiring and AWS configuration remain pending.
+`NewStore` currently passes `settings.Defaults()`. The repository calls `Current` on those plain values. The [settings package](../../golang/internal/settings/README.md) also provides `Refresher` for Parameter Store loading and five-minute reuse; passing it through Lambda startup and adding AWS configuration remain pending.
 
 ## Source files
 
 - Startup: [cmd/](../../golang/cmd/).
 - Handlers and data: [api](../../golang/internal/api/README.md), [models](../../golang/internal/models/README.md).
-- Products and caching: [NewStore](../../golang/internal/repository/new_store.go), [repository](../../golang/internal/repository/README.md), [db](../../golang/internal/db/README.md), [cache](../../golang/internal/cache/README.md).
+- Products and caching: [NewStore](../../golang/internal/repository/new_store.go), [repository](../../golang/internal/repository/README.md), [db](../../golang/internal/db/README.md), [cache](../../golang/internal/cache/README.md), [settings](../../golang/internal/settings/README.md).
 - Photos and logs: [storage](../../golang/internal/storage/README.md), [logging](../../golang/internal/logging/README.md).

@@ -3,6 +3,7 @@ package repository
 import (
 	"06-online_store_product_catalog_api/internal/cache"
 	"06-online_store_product_catalog_api/internal/db"
+	"06-online_store_product_catalog_api/internal/settings"
 	"context"
 	"log/slog"
 )
@@ -34,6 +35,6 @@ func NewStore(ctx context.Context, tableName, cacheEndpoint string) (Store, erro
 		return store, nil
 	}
 
-	// Step 4: add caching to the product repository, then return it.
-	return NewCachedProductRepository(store, valkey), nil
+	// Step 4: add caching with default settings.
+	return NewCachedProductRepository(store, valkey, settings.Defaults()), nil
 }

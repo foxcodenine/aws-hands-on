@@ -95,11 +95,13 @@ Two `filter` lines one after the other mean "and"; I use that to keep each line 
 | `status`, `code` | WARNs for 4xx answers, e.g. `404`, `not_found` |
 | `problems` | the validation WARN: what was wrong with the input |
 | `key` | cache lines (the cache key) and photo lines (the S3 key) |
-| `result`, `ms` | `cache read`: `hit` or `miss`, and milliseconds to the answer (11a) |
+| `result`, `ms` | `cache read`: `hit` or `miss`, and milliseconds to the answer while caching is enabled (11a; settings check in lesson 7, step 3a) |
 | `keys` | `cache delete failed`: the keys that couldn't be deleted |
 | `endpoint` | `cache unreachable at startup`: the cache address it tried |
-| `path` | `settings refresh failed`: the shared Parameter Store path (lesson 7, module 1, step 2; app wiring pending) |
+| `path` | `settings refresh failed`: the shared Parameter Store path (lesson 7, module 1, step 2; Parameter Store startup wiring pending) |
 | `size` | `photo saved`: the photo's size in bytes |
+
+When caching is off, reads go straight to DynamoDB and do not emit `cache read`. The hit/miss queries below count reads that used the cache path.
 
 ## Queries I've used
 

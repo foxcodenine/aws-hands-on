@@ -1586,16 +1586,18 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check:** unit tests confirm that settings stay unchanged within five minutes, refresh after six, and retain their old values after a failed read without retrying before another five minutes. *Files:* `internal/settings`, `docs/logs-insights.md` (the settings WARN). *New:* refreshing cached settings.
 
-  **Built, 2026-10-30:** `NewRefresher(client, path)` starts with defaults; `Current(ctx, now)` reuses values or calls `Load` when a refresh is due. Tests also cover the exact five-minute boundary, first-load failure, recovery, warnings, the one-second timeout and an earlier caller deadline. The full unit suite passes with race detection. Repository and Lambda integration remain pending.
+  **Built, 2026-10-30:** `NewRefresher(client, path)` starts with defaults; `Current(ctx, now)` reuses values or calls `Load` when a refresh is due. Tests also cover the exact five-minute boundary, first-load failure, recovery, warnings, the one-second timeout and an earlier caller deadline. The full unit suite passes with race detection. Lambda integration remains pending.
 
-- [ ] **3a. Use the settings in the cache.**
+- [x] **3a. Use the settings in the cache.**
 
   - Pass the settings to `CachedProductRepository` when creating it.
   - Send reads straight to DynamoDB when caching is off.
   - Use the configured product TTL; keep list entries at 30 minutes.
   - Keep deleting cached copies after writes, even when caching is off, so enabling it again does not bring back stale data.
 
-  **Check:** unit tests cover caching off with no copies stored, caching on as in lesson 6, and a write deleting copies while caching is off. *Files:* `repository/cached_product_repo.go` and its tests. *New:* controlling the cache with settings.
+  **Check:** unit tests cover caching off with no copies stored, caching on as in lesson 6, and a write deleting copies while caching is off. *Files:* `repository/cached_product_repo.go` and its tests, `settings/settings.go`, plus the constructor call in `repository/new_store.go`. *New:* controlling the cache with settings.
+
+  **Built, 2026-10-30:** the repository's `CacheSettings` interface accepts `Current(ctx, now)`. A plain `Settings` value returns its values; `Refresher` can supply refreshed ones. Reads follow `CacheEnabled` and `ProductTTL`, while lists keep thirty minutes and writes still invalidate cached copies. Unit tests pass with race detection. The integration fixture uses the new constructor and compiles; its service tests still need CI. `NewStore` passes `settings.Defaults()` until step 3b adds Parameter Store startup wiring.
 
 - [ ] **3b. Pass settings into the Lambdas.**
 

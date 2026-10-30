@@ -33,7 +33,7 @@ flowchart LR
 `main.go` passes the table name and cache address to `NewStore`. That function prepares the DynamoDB repository and Valkey connection, then puts them together:
 
 ```go
-return NewCachedProductRepository(store, valkey), nil
+return NewCachedProductRepository(store, valkey, settings.Defaults()), nil
 ```
 
 If Valkey is unavailable or no cache endpoint is configured, `NewStore` returns the DynamoDB repository directly.
@@ -46,23 +46,26 @@ For a product request with a valid ID:
 sequenceDiagram
     participant H as Product handler
     participant R as CachedProductRepository
+    participant S as settings.Settings
 
     loop Each product request in this environment
         H->>R: GetProduct(ctx, id)
+        R->>S: Current(ctx, now)
+        S-->>R: Cache enabled, product TTL one hour
         Note over R: Check Valkey first.<br/>On a miss or cache error, read DynamoDB.
         R-->>H: Product result or error
     end
 ```
 
-The cache uses fixed lifetimes: one hour for products and thirty minutes for lists. The [settings package](../../golang/internal/settings/README.md) now implements [five-minute reuse](./32-cache-settings-refresh.md), but the app does not call it yet.
+The repository follows the settings it receives. Startup currently supplies `settings.Defaults()`, so product copies last one hour; lists last thirty minutes. `Settings.Current` returns those values directly. The [Parameter Store refresher](./32-cache-settings-refresh.md) will be passed through startup in step 3b.
 
 The next request can reuse the same handler, repository and connections. If AWS starts a new execution environment, startup runs again and creates a separate set of objects there.
 
 ## Current configuration and other Lambdas
 
-- There are no Parameter Store calls or runtime cache settings in the current app.
+- The app uses default settings and makes no Parameter Store calls yet.
 - `upload_url` and `image_url` also prepare an S3 client and presigner at startup, then give the repository and signer to their image handler.
-- Write handlers use the prepared repository too. Their write methods invalidate affected cached copies.
+- Write handlers use the prepared repository too. Their write methods invalidate affected cached copies, even when caching is off.
 - `options` only prepares logging and starts its handler; it needs no repository.
 
 ## Source files

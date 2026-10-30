@@ -1,6 +1,6 @@
 # settings
 
-Loads two cache settings from AWS Parameter Store and reuses them for five minutes. Connecting the package to the repository and Lambda entrypoints is still pending.
+Defines two cache settings, with Parameter Store loading and five-minute reuse. The repository accepts settings now; Lambda startup still supplies defaults. Parameter Store startup wiring is pending.
 
 ## Values
 
@@ -10,6 +10,8 @@ Loads two cache settings from AWS Parameter Store and reuses them for five minut
 | `ProductTTL` | How long a product copy should stay cached | One hour |
 
 [settings.go](./settings.go) defines these values. `Defaults()` returns a new `Settings` value containing the defaults.
+
+`Settings.Current(ctx, now)` returns those values directly. It matches the method on `Refresher`, so the repository can use either one. Its context and time arguments are present to match that shared method; a plain value does not need them.
 
 ## Loading from AWS
 
@@ -54,7 +56,13 @@ values := refresher.Current(ctx, time.Now())
 
 `now` is a plain time value. App code supplies `time.Now()`; tests can supply a time six minutes later without waiting.
 
-These settings stay in the Lambda environment's memory. Valkey separately holds cached products. The current repository and Lambda entrypoints do not call this package yet.
+These settings stay in the Lambda environment's memory. Valkey separately holds cached products.
+
+## Use in the repository
+
+`CachedProductRepository` asks for `Current` at the start of each read. It skips the cache when `CacheEnabled` is false and uses `ProductTTL` when saving a product copy. Lists keep a 30-minute lifetime, and writes invalidate old copies even when caching is off.
+
+The repository's `CacheSettings` interface accepts a plain `Settings` value or a `*Refresher`. `NewStore` currently passes `Defaults()`. Preparing and passing a refresher from Lambda startup remains step 3b in the plan.
 
 ## Tests
 

@@ -3,6 +3,7 @@ package repository
 import (
 	"06-online_store_product_catalog_api/internal/cache"
 	"06-online_store_product_catalog_api/internal/models"
+	"06-online_store_product_catalog_api/internal/settings"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -11,9 +12,9 @@ import (
 
 // ---------------------------------------------------------------------
 // This file adds caching around a product repository.
-// Reads check the cache before the repository.
+// When caching is enabled, reads check the cache before the repository.
 // If the cache has no usable copy, reads use the repository instead.
-// Successful writes try to remove outdated cached copies.
+// Successful writes try to remove outdated copies, even when caching is off.
 //
 // Reads: on a cache miss or error, read DynamoDB
 // and keep a copy of the product if found.
@@ -29,9 +30,6 @@ import (
 //	                                      │
 //	                                      └──Delete lists──▶ cache
 // ---------------------------------------------------------------------
-
-// productTTL keeps individual product copies for one hour.
-const productTTL = time.Hour
 
 // listTTL keeps all-products and category lists for 30 minutes.
 const listTTL = 30 * time.Minute
@@ -68,11 +66,20 @@ type Store interface {
 
 // ---------------------------------------------------------------------
 
+// CacheSettings supplies the current cache switch and product lifetime.
+// Both settings.Settings and *settings.Refresher provide Current.
+type CacheSettings interface {
+	Current(ctx context.Context, now time.Time) settings.Settings
+}
+
+// ---------------------------------------------------------------------
+
 // CachedProductRepository adds caching to a Store.
 // It has the same methods, so callers do not need to manage the cache.
 type CachedProductRepository struct {
-	store Store       // product repository: DynamoDB or in-memory
-	cache cache.Cache // temporary JSON copies of products and lists
+	store    Store         // product repository: DynamoDB or in-memory
+	cache    cache.Cache   // temporary JSON copies of products and lists
+	settings CacheSettings // supplies the cache options for each read
 }
 
 // Check at build time that *CachedProductRepository has all methods required by Store.
@@ -82,18 +89,29 @@ var _ Store = (*CachedProductRepository)(nil)
 // ---------------------------------------------------------------------
 
 // NewCachedProductRepository adds caching around the given product store.
-// It only stores the supplied store and cache; it makes no requests.
-func NewCachedProductRepository(store Store, productCache cache.Cache) *CachedProductRepository {
-	return &CachedProductRepository{store: store, cache: productCache}
+// It stores its dependencies without making requests or reading settings.
+func NewCachedProductRepository(store Store, productCache cache.Cache, cacheSettings CacheSettings) *CachedProductRepository {
+	return &CachedProductRepository{
+		store:    store,
+		cache:    productCache,
+		settings: cacheSettings,
+	}
 }
 
 // ---------------------------------------------------------------------
 
-// GetProduct checks the cache first.
+// GetProduct checks the cache when caching is enabled.
 // On a miss or cache error, it reads the store and tries to cache the product.
 // This is "cache-aside": the code reads and fills the cache itself.
 func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (models.Product, bool, error) {
-	// Step 1: time the read and try the cached copy. A usable copy is a hit.
+	// Step 1: check the settings. When caching is off, read the store directly.
+	values := r.settings.Current(ctx, time.Now())
+
+	if !values.CacheEnabled {
+		return r.store.GetProduct(ctx, id)
+	}
+
+	// Step 2: time the read and try the cached copy. A usable copy is a hit.
 	start := time.Now()
 
 	var product models.Product
@@ -104,7 +122,7 @@ func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (mo
 		return product, true, nil
 	}
 
-	// Step 2: no usable cached copy (a miss), so read the product store.
+	// Step 3: no usable cached copy (a miss), so read the product store.
 	product, found, err := r.store.GetProduct(ctx, id)
 
 	logCacheRead(productKey(id), "miss", start)
@@ -118,19 +136,26 @@ func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (mo
 		return models.Product{}, false, nil
 	}
 
-	// Step 3: try to cache the product for one hour, then return it.
+	// Step 4: try to cache the product for the configured TTL, then return it.
 	// A cache-save failure is logged but does not fail this read.
-	r.saveCachedCopy(ctx, productKey(id), product, productTTL)
+	r.saveCachedCopy(ctx, productKey(id), product, values.ProductTTL)
 
 	return product, true, nil
 }
 
 // ---------------------------------------------------------------------
 
-// GetAllProducts uses the cache for the all-products list.
+// GetAllProducts uses the cache for the all-products list when caching is enabled.
 // On a miss or cache error, it reads the store and tries to cache the list.
 func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.Product, error) {
-	// Step 1: time the read and try the cached list. A usable copy is a hit.
+	// Step 1: check the settings. When caching is off, read the store directly.
+	values := r.settings.Current(ctx, time.Now())
+
+	if !values.CacheEnabled {
+		return r.store.GetAllProducts(ctx)
+	}
+
+	// Step 2: time the read and try the cached list. A usable copy is a hit.
 	start := time.Now()
 
 	var products []models.Product
@@ -141,7 +166,7 @@ func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.
 		return products, nil
 	}
 
-	// Step 2: no usable cached copy (a miss), so read the product store.
+	// Step 3: no usable cached copy (a miss), so read the product store.
 	products, err := r.store.GetAllProducts(ctx)
 
 	logCacheRead(allProductsKey, "miss", start)
@@ -150,7 +175,7 @@ func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.
 		return nil, err
 	}
 
-	// Step 3: try to cache the list for listTTL (30 minutes), then return it.
+	// Step 4: try to cache the list for listTTL (30 minutes), then return it.
 	r.saveCachedCopy(ctx, allProductsKey, products, listTTL)
 
 	return products, nil
@@ -158,10 +183,17 @@ func (r *CachedProductRepository) GetAllProducts(ctx context.Context) ([]models.
 
 // ---------------------------------------------------------------------
 
-// GetProductsByCategory uses the cache for one category's list.
+// GetProductsByCategory uses the cache for a category's list when caching is enabled.
 // On a miss or cache error, it reads the store and tries to cache the list.
 func (r *CachedProductRepository) GetProductsByCategory(ctx context.Context, category string) ([]models.Product, error) {
-	// Step 1: time the read and try the cached list for this category.
+	// Step 1: check the settings. When caching is off, read the store directly.
+	values := r.settings.Current(ctx, time.Now())
+
+	if !values.CacheEnabled {
+		return r.store.GetProductsByCategory(ctx, category)
+	}
+
+	// Step 2: time the read and try the cached list for this category.
 	start := time.Now()
 
 	var products []models.Product
@@ -172,7 +204,7 @@ func (r *CachedProductRepository) GetProductsByCategory(ctx context.Context, cat
 		return products, nil
 	}
 
-	// Step 2: no usable cached copy (a miss), so read the product store.
+	// Step 3: no usable cached copy (a miss), so read the product store.
 	products, err := r.store.GetProductsByCategory(ctx, category)
 
 	logCacheRead(categoryKey(category), "miss", start)
@@ -181,7 +213,7 @@ func (r *CachedProductRepository) GetProductsByCategory(ctx context.Context, cat
 		return nil, err
 	}
 
-	// Step 3: try to cache the list for listTTL (30 minutes), then return it.
+	// Step 4: try to cache the list for listTTL (30 minutes), then return it.
 	r.saveCachedCopy(ctx, categoryKey(category), products, listTTL)
 
 	return products, nil
