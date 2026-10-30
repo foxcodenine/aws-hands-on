@@ -1,6 +1,6 @@
 # Settings in Parameter Store
 
-**First loading step rebuilt, 2026-10-30.** I saved the old implementation in checkpoint commit `6fa708c`, removed it, then started again with values, defaults and one AWS read.
+**Loading and refresh code built, 2026-10-30.** I saved the old implementation in checkpoint commit `6fa708c`, removed it, then rebuilt values, loading and five-minute reuse in small steps. App wiring and AWS configuration are still pending.
 
 ## What the rebuild is for
 
@@ -11,7 +11,7 @@ Parameter Store will hold two text values. The Go code will convert them into a 
 | `/aws-hands-on/06/dev/cache/enabled` | `"true"` | `CacheEnabled: true` |
 | `/aws-hands-on/06/dev/cache/product-ttl-seconds` | `"3600"` | `ProductTTL: time.Hour` |
 
-## Intended behavior
+## Settings behavior
 
 - Load both parameters in one AWS request.
 - Reuse settings for five minutes between load attempts, including failed attempts. Refresh during a product read, without a background timer.
@@ -22,8 +22,15 @@ The planned Parameter Store setup lets me change cache settings without deployin
 
 ## Current progress
 
-The replacement [settings package](../../golang/internal/settings/README.md) has three functions: `Defaults()` supplies the default values, `NewClient(ctx)` prepares the AWS client, and `Load(ctx, client, path)` reads both parameters once. Loading includes defaults and TTL limits, and unit tests supply SDK replies without contacting AWS.
+The replacement [settings package](../../golang/internal/settings/README.md) separates the values, AWS read and reuse:
+
+- `Defaults()` supplies the default values.
+- `NewClient(ctx)` prepares the AWS client.
+- `Load(ctx, client, path)` reads both parameters once, with defaults and TTL limits.
+- `NewRefresher(client, path)` prepares the remembered settings; `Current(ctx, now)` returns them or tries a load when five minutes have passed.
+
+I pass `time.Now()` during normal use and later times in tests, so checking a refresh after six minutes does not require waiting. Separate timeout tests check that the SDK receives the one-second limit and respects an earlier caller deadline. All settings tests use HTTP replies without contacting AWS.
 
 The app still uses lesson 6's fixed cache lifetimes: one hour for products and thirty minutes for lists. Its entrypoints and repositories do not call the settings package yet.
 
-Next, review the single load before agreeing the refresh step. Five-minute reuse, the one-second limit, app wiring, AWS parameters, permissions, the private SSM endpoint and deployment checks remain pending in [lesson 7's plan](../plan.md).
+Next, review the refresh code before connecting it to the repository. App wiring, AWS parameters, permissions, the private SSM endpoint and deployment checks remain pending in [lesson 7's plan](../plan.md).

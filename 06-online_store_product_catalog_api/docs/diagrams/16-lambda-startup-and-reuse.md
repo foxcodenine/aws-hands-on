@@ -54,7 +54,7 @@ sequenceDiagram
     end
 ```
 
-The cache uses fixed lifetimes: one hour for products and thirty minutes for lists. The rebuilt [settings package](../../golang/internal/settings/README.md) can load values once, but the app does not call it yet. [Cache-settings refresh](./32-cache-settings-refresh.md) remains planned work.
+The cache uses fixed lifetimes: one hour for products and thirty minutes for lists. The [settings package](../../golang/internal/settings/README.md) now implements [five-minute reuse](./32-cache-settings-refresh.md), but the app does not call it yet.
 
 The next request can reuse the same handler, repository and connections. If AWS starts a new execution environment, startup runs again and creates a separate set of objects there.
 

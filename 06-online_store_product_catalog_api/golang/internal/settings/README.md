@@ -1,6 +1,6 @@
 # settings
 
-Loads two cache settings from AWS Parameter Store. This first rebuild step reads them once; refreshing and app wiring are still pending.
+Loads two cache settings from AWS Parameter Store and reuses them for five minutes. Connecting the package to the repository and Lambda entrypoints is still pending.
 
 ## Values
 
@@ -34,11 +34,34 @@ Settings{
 
 Missing, empty or invalid values keep the default for that field. Numeric TTLs are limited to 60–86400 seconds before conversion to a duration. If the AWS request fails, `Load` returns defaults and the error.
 
-Each `Load` call makes an AWS request. Five-minute reuse and the one-second load limit will be added in a later step. The current repository and Lambda entrypoints do not call this package yet.
+Each `Load` call makes an AWS request. Use the refresher below to keep the values between requests.
+
+## Keeping settings between requests
+
+[refresh.go](./refresh.go) adds `Refresher`. Create one at Lambda startup, then use it from the handler, one call at a time:
+
+```go
+refresher := NewRefresher(client, path)
+values := refresher.Current(ctx, time.Now())
+```
+
+- `NewRefresher` starts with defaults. It does not read AWS.
+- The first `Current` call uses `Load` to read the settings.
+- Calls within five minutes return the remembered values.
+- Once five minutes have passed, the next call tries another load. There is no background timer.
+- Each load has a one-second timeout, or the caller's earlier deadline.
+- A failed load logs a WARN and keeps the previous values, or defaults if no load has succeeded. The next attempt waits another five minutes.
+
+`now` is a plain time value. App code supplies `time.Now()`; tests can supply a time six minutes later without waiting.
+
+These settings stay in the Lambda environment's memory. Valkey separately holds cached products. The current repository and Lambda entrypoints do not call this package yet.
 
 ## Tests
 
-[parameter_store_test.go](./parameter_store_test.go) supplies fixed HTTP replies to the SDK, without contacting AWS. It checks the requested names, conversion, defaults, TTL limits and AWS failures.
+Tests supply fixed HTTP replies to the SDK, without contacting AWS:
+
+- [parameter_store_test.go](./parameter_store_test.go) checks names, conversion, defaults, TTL limits and AWS failures.
+- [refresh_test.go](./refresh_test.go) checks reuse, refresh timing, failed loads, warnings and timeouts.
 
 From 06's `golang/` directory:
 

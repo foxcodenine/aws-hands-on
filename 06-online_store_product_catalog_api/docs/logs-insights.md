@@ -98,6 +98,7 @@ Two `filter` lines one after the other mean "and"; I use that to keep each line 
 | `result`, `ms` | `cache read`: `hit` or `miss`, and milliseconds to the answer (11a) |
 | `keys` | `cache delete failed`: the keys that couldn't be deleted |
 | `endpoint` | `cache unreachable at startup`: the cache address it tried |
+| `path` | `settings refresh failed`: the shared Parameter Store path (lesson 7, module 1, step 2; app wiring pending) |
 | `size` | `photo saved`: the photo's size in bytes |
 
 ## Queries I've used
@@ -134,6 +135,15 @@ Each one has been run on 06, with what it's for and when I first used it.
 ## Queries to try
 
 Not run yet. When I use one, I check it works and move it up into "Queries I've used".
+
+**Settings that could not refresh** (lesson 7, module 1, step 2; available after app wiring and deployment). The code keeps the previous values, or defaults if no read has succeeded, and waits five minutes before another attempt:
+
+```
+| fields @timestamp, @log, path, err
+| filter level = "WARN" and msg = "settings refresh failed"
+| sort @timestamp desc
+| limit 50
+```
 
 **Hits and misses, with the average time** (11a):
 

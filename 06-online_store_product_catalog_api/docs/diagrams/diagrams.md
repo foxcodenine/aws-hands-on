@@ -120,12 +120,12 @@ where needed rather than repeating those details in every diagram.
     and fakes, integration tests with DynamoDB Local and Valkey, and e2e tests against the deployed
     API.
 
-## Refresh behavior pending
+## Runtime settings
 
 32. **[Cache-settings refresh](./32-cache-settings-refresh.md) — flowchart and timeline.** First read, five-minute reuse, refresh,
     one-second read limit, defaults and keeping previous settings after failure.
 
-    The single Parameter Store load is rebuilt and unit tested. Recreate this diagram after agreeing and building refresh behavior. App wiring and Parameter Store infrastructure are also pending.
+    Loading and refresh behavior are built and unit tested. The diagram shows the settings package itself; app wiring and Parameter Store infrastructure remain pending.
 
 ## Where I want to start
 

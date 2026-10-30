@@ -29,7 +29,7 @@ I follow tutorial 05's layout. These are the main folders and files:
       db/                      DynamoDB client setup
       storage/                 S3 client setup, photo links and object keys
       cache/                   Valkey client and an in-memory cache for tests
-      settings/                cache settings, defaults and a single Parameter Store load
+      settings/                cache settings, Parameter Store reads and five-minute reuse
       logging/                 JSON logs for CloudWatch, copied from 05
     e2e/                       tests against the deployed API
     http/products.http         requests I run by hand
@@ -1570,9 +1570,9 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check:** unit tests use valid values and handle missing, empty or out-of-range values with the default or nearest limit. *New:* Parameter Store.
 
-  **Rebuilt, 2026-10-30:** `Settings` holds `CacheEnabled` and `ProductTTL`; `Defaults()` returns the default values. `NewClient` prepares the SDK client and `Load` reads both parameters once. The settings unit tests pass. Refreshing, the one-second load limit and app wiring remain pending.
+  **Rebuilt, 2026-10-30:** `Settings` holds `CacheEnabled` and `ProductTTL`; `Defaults()` returns the default values. `NewClient` prepares the SDK client and `Load` reads both parameters once. The settings unit tests pass. App wiring remains pending.
 
-- [ ] **2. Keep the settings for five minutes.**
+- [x] **2. Keep the settings for five minutes.**
 
   - Store the settings and the last read-attempt time in a struct created once during Lambda startup.
   - Reuse the settings for five minutes after each read attempt.
@@ -1585,6 +1585,8 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
   A failed refresh can delay one request by up to one second. Later requests reuse the settings until the next refresh attempt.
 
   **Check:** unit tests confirm that settings stay unchanged within five minutes, refresh after six, and retain their old values after a failed read without retrying before another five minutes. *Files:* `internal/settings`, `docs/logs-insights.md` (the settings WARN). *New:* refreshing cached settings.
+
+  **Built, 2026-10-30:** `NewRefresher(client, path)` starts with defaults; `Current(ctx, now)` reuses values or calls `Load` when a refresh is due. Tests also cover the exact five-minute boundary, first-load failure, recovery, warnings, the one-second timeout and an earlier caller deadline. The full unit suite passes with race detection. Repository and Lambda integration remain pending.
 
 - [ ] **3a. Use the settings in the cache.**
 

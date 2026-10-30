@@ -19,10 +19,12 @@ import (
 
 // parameterReply gives the SDK a fixed HTTP response without contacting AWS.
 type parameterReply struct {
-	Body       string
-	StatusCode int
-	Names      []string // parameter names requested by the SDK
-	Calls      int
+	Body          string
+	StatusCode    int
+	Names         []string // parameter names requested by the SDK
+	Calls         int
+	WaitForCancel bool      // simulate a read that waits until its context ends
+	Deadline      time.Time // deadline received by the SDK
 }
 
 func (p *parameterReply) Do(request *http.Request) (*http.Response, error) {
@@ -38,6 +40,13 @@ func (p *parameterReply) Do(request *http.Request) (*http.Response, error) {
 
 	p.Names = input.Names
 	p.Calls++
+	p.Deadline, _ = request.Context().Deadline()
+
+	if p.WaitForCancel {
+		<-request.Context().Done()
+
+		return nil, request.Context().Err()
+	}
 
 	return &http.Response{
 		StatusCode: p.StatusCode,
