@@ -1535,7 +1535,7 @@ Build and review one step at a time. If I want to write a step myself for practi
 
 **Scope agreed 2026-10-03; steps agreed 2026-10-13.**
 
-**Rebuild reset, 2026-10-30:** the previous settings package, its tests and app wiring were removed after checkpoint commit `6fa708c`. At that point the app returned to lesson 6's fixed cache lifetimes. The replacement is now implemented through step 3b's startup wiring; its local build script check remains open. Steps 1–3b were reopened, and the checks below track the rebuild. Review the implementation one small part at a time. The behavior below remains the target, while types, function names and wiring can change.
+**Rebuild reset, 2026-10-30:** the previous settings package, its tests and app wiring were removed after checkpoint commit `6fa708c`. At that point the app returned to lesson 6's fixed cache lifetimes. The replacement is now implemented through step 3b's startup wiring; its local build script check was confirmed on 2026-10-31. Steps 1–3b were reopened, and the checks below track the rebuild. Review the implementation one small part at a time. The behavior below remains the target, while types, function names and wiring can change.
 
 Use Go packages for shared code and Parameter Store for two cache settings.
 
@@ -1588,7 +1588,7 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check:** unit tests confirm that settings stay unchanged within five minutes, refresh after six, and retain their old values after a failed read without retrying before another five minutes. *Files:* `internal/settings`, `docs/logs-insights.md` (the settings WARN). *New:* refreshing cached settings.
 
-  **Built, 2026-10-30:** `NewRefresher(client, path)` starts with defaults; `Current(ctx, now)` reuses values or calls `Load` when a refresh is due. Tests also cover the exact five-minute boundary, first-load failure, recovery, warnings, the one-second timeout and an earlier caller deadline. The full unit suite passes with race detection. Startup wiring and its remaining user build check are tracked in step 3b below.
+  **Built, 2026-10-30:** `NewRefresher(client, path)` starts with defaults; `Current(ctx, now)` reuses values or calls `Load` when a refresh is due. Tests also cover the exact five-minute boundary, first-load failure, recovery, warnings, the one-second timeout and an earlier caller deadline. The full unit suite passes with race detection. Startup wiring and the confirmed user build check are tracked in step 3b below.
 
 - [x] **3a. Use the settings in the cache.**
 
@@ -1601,7 +1601,7 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Built, 2026-10-30:** the repository's `CacheSettings` interface accepts `Current(ctx, now)`. A plain `Settings` value returns its values; `Refresher` can supply refreshed ones. Reads follow `CacheEnabled` and `ProductTTL`, while lists keep thirty minutes and writes still invalidate cached copies. Unit tests pass with race detection. The integration fixture uses the new constructor and compiles; its service tests still need CI. Startup selection is tracked in step 3b below.
 
-- [ ] **3b. Pass settings into the Lambdas.**
+- [x] **3b. Pass settings into the Lambdas.**
 
   - Agree how to pass the rebuilt settings through the shared repository setup.
   - Prepare the settings in one place, then update the Lambda entrypoints to supply the required configuration.
@@ -1614,7 +1614,7 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Implemented, 2026-10-30:** seven entrypoints read `CONFIG_PATH` and pass it to `NewStore`. With Valkey connected, an empty path supplies `settings.Defaults()`; a set path prepares `settings.NewClient` and `settings.NewRefresher`. Values load only during reads. `go build ./...` and the full unit suite with race detection pass.
 
-  **Pending check:** I run `./build.sh` from `golang/` and confirm eight `built build/<name>/bootstrap <hash>` lines. The checkbox stays open until I confirm this build, following the command ownership at the top of this plan. AWS configuration and deployment checks remain in Part B.
+  **Check passed, 2026-10-31:** I ran `./build.sh` and confirmed eight successful `built build/<name>/bootstrap <hash>` lines, using Go 1.26.5. Step 3b is complete. AWS configuration and deployment checks remain in Part B.
 
 ##### Part B — Terraform, deploy, and try it
 

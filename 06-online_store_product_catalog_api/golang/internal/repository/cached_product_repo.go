@@ -104,6 +104,7 @@ func NewCachedProductRepository(store Store, productCache cache.Cache, cacheSett
 // On a miss or cache error, it reads the store and tries to cache the product.
 // This is "cache-aside": the code reads and fills the cache itself.
 func (r *CachedProductRepository) GetProduct(ctx context.Context, id string) (models.Product, bool, error) {
+
 	// Step 1: check the settings. When caching is off, read the store directly.
 	values := r.settings.Current(ctx, time.Now())
 
@@ -389,6 +390,7 @@ func (r *CachedProductRepository) deleteCachedCopies(ctx context.Context, keys [
 //	{"level":"INFO","msg":"cache read","key":"product:prod_001","result":"miss","ms":18.4}
 //	{"level":"INFO","msg":"cache read","key":"product:prod_001","result":"hit","ms":1.2}
 func logCacheRead(key, result string, start time.Time) {
+
 	// Step 1: convert elapsed microseconds to milliseconds, keeping decimal places.
 	ms := float64(time.Since(start).Microseconds()) / 1000
 

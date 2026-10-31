@@ -39,9 +39,11 @@ func NewClient(ctx context.Context) (*ssm.Client, error) {
 // Load reads both cache parameters once and returns their Go values.
 // Missing or invalid values use defaults. An AWS failure also returns an error.
 func Load(ctx context.Context, client *ssm.Client, path string) (Settings, error) {
+
 	// Step 1: build both parameter names from the supplied path.
 	enabledName := path + "/cache/enabled"
 	ttlName := path + "/cache/product-ttl-seconds"
+	
 	input := &ssm.GetParametersInput{
 		Names: []string{enabledName, ttlName},
 	}

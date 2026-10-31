@@ -2,6 +2,12 @@
 
 Defines two cache settings, with Parameter Store loading and five-minute reuse. Shared Lambda startup passes defaults or a refresher to the repository according to `CONFIG_PATH`. AWS configuration and deployment checks remain pending.
 
+## Files
+
+- [settings.go](./settings.go) — `Settings`, the default values and `Current` for a plain settings value.
+- [parameter_store.go](./parameter_store.go) — prepares the AWS client and loads both settings from Parameter Store.
+- [refresh.go](./refresh.go) — `Refresher`, which reuses settings for five minutes and keeps previous values if a load fails.
+
 ## Values
 
 | Field | Purpose | Default |

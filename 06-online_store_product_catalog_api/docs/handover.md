@@ -1,26 +1,19 @@
 # 06 — Session handover
 
-Updated 2026-10-30. Read the root [AGENTS.md](../../AGENTS.md) for working rules and [plan.md](./plan.md) for the checks. This file records the stopping point and the context needed to resume.
+Updated 2026-10-31. Read the root [AGENTS.md](../../AGENTS.md) for working rules and [plan.md](./plan.md) for the checks. This file records the stopping point and the context needed to resume.
 
 ## Resume here
 
 Lesson 7, module 1's Go settings implementation is rebuilt through **step 3b — Pass settings into the Lambdas**. This returns the code to the implementation point reached before the old settings package was removed. It does not complete lesson 7 or its AWS setup.
 
-- Steps 0, 1, 2 and 3a are checked in the plan.
-- Step 3b's code is implemented. Go build and unit tests pass, but its checkbox stays open because the user has not confirmed `./build.sh`.
+- Steps 0, 1, 2, 3a and 3b are checked in the plan.
+- Go build and unit tests passed during implementation. On 2026-10-31, the user confirmed all eight Lambda builds from `./build.sh`.
 - Terraform does not set `CONFIG_PATH`, create the cache parameters, grant SSM access or create the private SSM endpoint yet.
 - Lessons 3–6 were deployed and tested. The stack was last recorded as destroyed on 2026-10-09; AWS has not been rechecked during this rebuild or handover.
 
-The latest application commit is `5b55921` (`feat(06): wire Parameter Store settings into Lambda startup`). The working tree was clean before this handover update. Check Git again when resuming; later commits may include these documentation changes.
+The latest application commit is `5b55921` (`feat(06): wire Parameter Store settings into Lambda startup`). HEAD at orientation was `0971a0a`, the documentation handover commit after that application commit. The working tree now includes uncommitted README and Go changes; preserve them and check Git again when resuming. The assistant has not reviewed or rerun tests on those Go edits.
 
-The immediate next check belongs to the user. From the repository root:
-
-```bash
-cd 06-online_store_product_catalog_api/golang
-./build.sh
-```
-
-Expect eight `built build/<name>/bootstrap <hash>` lines, one per Lambda program. Do not run this script for the user or tick step 3b merely because binaries exist. After the user confirms a successful build, tick the check and update the progress notes.
+The user confirmed the build on 2026-10-31: Go 1.26.5 was downloaded and all eight Lambda programs printed successful `built` lines. Step 3b is now checked. Next, review `new_store.go` and one entrypoint together before explaining step 4a.
 
 The user reviewed `Settings`, `Defaults`, `NewClient` and `Load`, and said they understood the rebuild. The repository and startup changes were then authorized and implemented. Offer a short review of `new_store.go` and one entrypoint before the next implementation step; avoid restarting the whole settings explanation unless requested.
 
@@ -88,6 +81,8 @@ go build ./...
 go test -tags unit -race ./...
 ```
 
+On 2026-10-31, the user supplied successful `./build.sh` output for all eight Lambdas, using Go 1.26.5. No tests were rerun by the assistant during this session.
+
 The earlier step 3a check also compiled the integration tier with `go test -tags integration -run '^$' ./...`. This did not run the DynamoDB Local or Valkey service tests. No actual CI result for the rebuilt code has been confirmed in this session. End-to-end tests have not been run here against the rebuilt settings; they need a deployed API and `API_URL`. Current remote CI status has not been checked.
 
 The implementation session used `GOCACHE=/tmp/aws06-settings-go-cache`. This is a local test cache location, not application configuration.
@@ -98,7 +93,7 @@ No new Go tests are needed for a documentation-only handover edit. The previous 
 
 ## Next implementation work
 
-Finish the user's build check and review the startup code first. Then explain **lesson 7, module 1, Part B, step 4a — The parameters and permissions** before editing Terraform:
+The user build check has passed. Review the startup code first. Then explain **lesson 7, module 1, Part B, step 4a — The parameters and permissions** before editing Terraform:
 
 - Create the two `aws_ssm_parameter` resources and preserve later manual value changes with `ignore_changes = [value]`.
 - Supply `CONFIG_PATH=/aws-hands-on/06/dev` in the Lambda environment.
