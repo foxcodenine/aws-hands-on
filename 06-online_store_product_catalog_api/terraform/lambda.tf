@@ -82,6 +82,9 @@ resource "aws_lambda_function" "functions" {
 
       # NewStore uses this address to connect to the Valkey cache.
       CACHE_ENDPOINT = local.cache_endpoint
+
+      # Product reads load cache settings from this Parameter Store path.
+      CONFIG_PATH = local.config_path
     }
   }
 
@@ -98,5 +101,8 @@ resource "aws_lambda_function" "functions" {
   # Attach the VPC policy from iam.tf before creating the Lambdas.
   # Lambda needs it to create and manage network interfaces (ENIs).
   # On destroy, delete the Lambdas before detaching this policy.
-  depends_on = [aws_iam_role_policy_attachment.vpc_access]
+  depends_on = [
+    aws_iam_role_policy_attachment.vpc_access,
+    aws_iam_role_policy_attachment.settings_read,
+  ]
 }

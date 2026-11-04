@@ -1630,6 +1630,8 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check:** `terraform plan` shows the two parameters, the policy and `CONFIG_PATH` on the Lambdas. *New:* `aws_ssm_parameter` and `ignore_changes`.
 
+  **Handover status, 2026-11-04:** the code is present as uncommitted changes in `terraform/parameters.tf` (new), `terraform/iam.tf` and `terraform/lambda.tf`. It uses `/aws-hands-on/06/${var.stage}`, defaults of `true` and `3600`, value preservation, and permission scoped to the two parameter ARNs on the three reader roles. Review the existing changes before continuing. No user plan result has been confirmed, so this check remains unticked. Step 4b is not implemented.
+
 - [ ] **4b. Reach Parameter Store from the VPC.**
 
   - In `terraform/vpc.tf`, add an **interface endpoint** for `com.amazonaws.eu-west-1.ssm` in both private subnets.

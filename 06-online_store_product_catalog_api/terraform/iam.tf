@@ -134,6 +134,37 @@ resource "aws_iam_policy" "products_set_image" {
   })
 }
 
+# Read only the two cache settings used by product reads.
+resource "aws_iam_policy" "settings_read" {
+  name = "${local.name}-settings-read"
+
+  policy = jsonencode({
+    "Version" : "2012-10-17",
+    "Statement" : [
+      {
+        "Effect" : "Allow",
+        "Action" : "ssm:GetParameters",
+        "Resource" : [
+          aws_ssm_parameter.cache_enabled.arn,
+          aws_ssm_parameter.product_ttl_seconds.arn
+        ]
+      }
+    ]
+  })
+}
+
+# Writers do not fetch settings. The photo URL handlers read a product first.
+resource "aws_iam_role_policy_attachment" "settings_read" {
+  for_each = {
+    read     = aws_iam_role.lambda.name
+    upload   = aws_iam_role.upload_url.name
+    download = aws_iam_role.image_url.name
+  }
+
+  role       = each.value
+  policy_arn = aws_iam_policy.settings_read.arn
+}
+
 # --- Read role ------------------------------------------------------------------------------------
 
 # get_product, query_products and options run as this role.
