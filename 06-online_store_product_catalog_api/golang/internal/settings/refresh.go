@@ -42,7 +42,7 @@ func NewRefresher(client *ssm.Client, path string) *Refresher {
 // Current returns the settings, loading them if five minutes have passed.
 // Pass time.Now() for now; tests can pass a later time without waiting.
 func (r *Refresher) Current(ctx context.Context, now time.Time) Settings {
-	
+
 	// Step 1: reuse the settings until the next load is due.
 	if !r.lastAttempt.IsZero() && now.Sub(r.lastAttempt) < refreshInterval {
 		return r.current

@@ -43,7 +43,7 @@ func Load(ctx context.Context, client *ssm.Client, path string) (Settings, error
 	// Step 1: build both parameter names from the supplied path.
 	enabledName := path + "/cache/enabled"
 	ttlName := path + "/cache/product-ttl-seconds"
-	
+
 	input := &ssm.GetParametersInput{
 		Names: []string{enabledName, ttlName},
 	}

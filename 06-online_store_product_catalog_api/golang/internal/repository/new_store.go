@@ -12,7 +12,7 @@ import (
 // Without a cache endpoint, or if the cache connection fails, it uses DynamoDB only.
 // A parameter path enables settings refresh during product reads.
 func NewStore(ctx context.Context, tableName, cacheEndpoint, configPath string) (Store, error) {
-	
+
 	// Step 1: create the DynamoDB client and product repository.
 	client, err := db.NewClient(ctx)
 

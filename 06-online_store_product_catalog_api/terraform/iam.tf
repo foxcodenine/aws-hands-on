@@ -153,7 +153,9 @@ resource "aws_iam_policy" "settings_read" {
   })
 }
 
-# Writers do not fetch settings. The photo URL handlers read a product first.
+# Attach the policy above to the read, upload and download roles defined below.
+# Terraform follows references, so those roles can be defined later in this file.
+# Writers do not fetch settings, so their roles do not need this policy.
 resource "aws_iam_role_policy_attachment" "settings_read" {
   for_each = {
     read     = aws_iam_role.lambda.name
