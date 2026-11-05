@@ -1,6 +1,6 @@
 # Settings in Parameter Store
 
-**Startup wiring rebuilt, 2026-10-30.** I saved the old implementation in checkpoint commit `6fa708c`, removed it, then rebuilt values, loading, five-minute reuse, the repository's settings input and Lambda startup wiring in small steps. My local build script check and AWS configuration are still pending.
+**Updated 2026-11-05:** local code/build checks are complete. Apply failed because Parameter Store reserves names beginning with `aws` or `ssm`. The prefix is corrected to `/hands-on/06/<stage>`. The new plan, successful deployment and runtime checks remain pending.
 
 ## What the rebuild is for
 
@@ -8,8 +8,8 @@ Parameter Store will hold two text values. The Go code will convert them into a 
 
 | Parameter | Example text | Go value |
 |---|---|---|
-| `/aws-hands-on/06/dev/cache/enabled` | `"true"` | `CacheEnabled: true` |
-| `/aws-hands-on/06/dev/cache/product-ttl-seconds` | `"3600"` | `ProductTTL: time.Hour` |
+| `/hands-on/06/dev/cache/enabled` | `"true"` | `CacheEnabled: true` |
+| `/hands-on/06/dev/cache/product-ttl-seconds` | `"3600"` | `ProductTTL: time.Hour` |
 
 ## Settings behavior
 
@@ -36,4 +36,14 @@ The repository now checks the supplied settings on every read. With caching off,
 
 The seven entrypoints that use a repository read `CONFIG_PATH` and pass it to `NewStore`. When Valkey is connected, an empty path supplies `settings.Defaults()`; a set path prepares a client and refresher. The first product read loads settings, rather than startup. The write handlers only write and invalidate copies, so they do not fetch parameters.
 
-Terraform does not set the path yet, so the current deployment configuration still uses defaults. I need to run `./build.sh` from `golang/` to finish step 3b's check. AWS parameters, permissions, `CONFIG_PATH` in Terraform, the private SSM endpoint and deployment checks remain pending in [lesson 7's plan](../plan.md).
+Terraform sets the path and grants the reader roles access to the two parameters. I reported passing tests, then supplied an apply error for the parameter names. A plan summary of 92 additions did not establish that creation succeeded.
+
+## Reaching Parameter Store from the private subnets
+
+Permission and a network connection are both needed. The SSM interface endpoint provides private addresses in both subnets. Its security group accepts HTTPS on port 443 from the Lambda group. Private DNS makes the normal SSM hostname resolve to those private addresses. The VPC has DNS hostnames enabled; DNS resolution already defaults to enabled. See [AWS's interface endpoint prerequisites](https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html#vpce-interface-prerequisites).
+
+The endpoint, its security group and its ingress rule are defined in `terraform/vpc.tf`. I still need to validate and plan this change before deployment, then check runtime setting changes in [lesson 7's plan](../plan.md). Formatting has passed; the assistant has not run my Terraform checks or inspected AWS.
+
+## Parameter naming issue
+
+Parameter Store rejected the `aws-hands-on` prefix because names beginning with `aws` or `ssm` are reserved, regardless of case. I now use `/hands-on/06/${var.stage}`. The Lambda path and IAM parameter ARNs follow that Terraform local, so the Go loading code needs no change. See the [AWS naming constraints](https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_PutParameter.html#systemsmanager-PutParameter-request-Name).

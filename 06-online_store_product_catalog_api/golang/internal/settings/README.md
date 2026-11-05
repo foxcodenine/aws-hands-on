@@ -26,10 +26,10 @@ Defines two cache settings, with Parameter Store loading and five-minute reuse. 
 1. `NewClient(ctx)` prepares the AWS client using the Region and credentials. It does not read parameters.
 2. `Load(ctx, client, path)` uses that client to fetch both parameters and return a `Settings` value.
 
-For the path `/aws-hands-on/06/dev`, the requested names are:
+For the path `/hands-on/06/dev`, the requested names are:
 
-- `/aws-hands-on/06/dev/cache/enabled`
-- `/aws-hands-on/06/dev/cache/product-ttl-seconds`
+- `/hands-on/06/dev/cache/enabled`
+- `/hands-on/06/dev/cache/product-ttl-seconds`
 
 Parameter Store holds text. For example, `"false"` and `"600"` become:
 
@@ -73,7 +73,7 @@ The repository's `CacheSettings` interface accepts a plain `Settings` value or a
 - Empty `CONFIG_PATH`: pass `Defaults()`, without creating a Parameter Store client.
 - Set `CONFIG_PATH`: prepare the client and refresher, then pass the refresher to the repository.
 
-The entrypoints pass the path through shared setup. Startup and write operations do not fetch parameter values; product reads trigger loading. Terraform still needs to supply the path, parameters, permissions and private endpoint before deployment checks.
+The entrypoints pass the path through shared setup. Startup and write operations do not fetch parameter values; product reads trigger loading. Terraform defines the path, parameters and permissions. The parameter prefix is corrected to `/hands-on/06/<stage>` after an AWS reserved-name error; deployment must be retried. The private endpoint is written but still awaits its plan and deployment before runtime checks.
 
 ## Tests
 

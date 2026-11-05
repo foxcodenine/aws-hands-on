@@ -38,7 +38,7 @@ The seven Lambda entrypoints that use a repository read `CONFIG_PATH` and pass i
 
 Startup prepares the refresher without loading parameter values. The first product read loads them, and later reads reuse them for five minutes. Insert, update and photo-processing operations only write and invalidate copies; they do not fetch settings.
 
-The code is wired. AWS parameters, permissions, the private SSM endpoint and deployment checks remain pending in [the plan](../../../docs/plan.md).
+The parameter-name creation failed; the Terraform path is corrected to `/hands-on/06/<stage>` and needs a deployment retry. The private SSM endpoint code is written; its plan, deployment and runtime checks remain pending in [the plan](../../../docs/plan.md).
 
 ## Product rules
 

@@ -7,6 +7,9 @@ resource "aws_vpc" "main" {
   # Private IP range: 10.0.0.0 to 10.0.255.255.
   cidr_block = "10.0.0.0/16"
 
+  # Required for private DNS on the Parameter Store endpoint.
+  enable_dns_hostnames = true
+
   # The name shown in the AWS console.
   tags = {
     Name = "${local.name}-vpc"
@@ -141,3 +144,45 @@ resource "aws_vpc_security_group_ingress_rule" "cache_from_lambdas" {
 #   └── Otherwise ──▶ BLOCK
 #
 # Lambda ◀──── replies allowed automatically ──── Cache
+
+# --- Parameter Store endpoint --------------------------------------------------------------------
+
+# A security group for private AWS service endpoints.
+# Later endpoints can reuse this group.
+resource "aws_security_group" "endpoints" {
+  name        = "${local.name}-endpoints"
+  description = "Private AWS service endpoints"
+  vpc_id      = aws_vpc.main.id
+
+  tags = {
+    Name = "${local.name}-endpoints"
+  }
+}
+
+# Allow HTTPS from the Lambdas. Replies are allowed automatically.
+resource "aws_vpc_security_group_ingress_rule" "endpoints_from_lambdas" {
+  security_group_id            = aws_security_group.endpoints.id
+  referenced_security_group_id = aws_security_group.lambdas.id
+  description                  = "HTTPS from the Lambdas"
+  ip_protocol                  = "tcp"
+  from_port                    = 443
+  to_port                      = 443
+}
+
+# Let the Lambdas read Parameter Store without an internet connection.
+resource "aws_vpc_endpoint" "ssm" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.eu-west-1.ssm"
+  vpc_endpoint_type = "Interface"
+
+  # Put an endpoint network interface in each private subnet.
+  subnet_ids         = [for subnet in aws_subnet.private : subnet.id]
+  security_group_ids = [aws_security_group.endpoints.id]
+
+  # Resolve the usual SSM hostname to the endpoint's private addresses.
+  private_dns_enabled = true
+
+  tags = {
+    Name = "${local.name}-ssm"
+  }
+}

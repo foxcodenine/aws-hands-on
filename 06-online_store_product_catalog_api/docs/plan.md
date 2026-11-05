@@ -1565,8 +1565,8 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   | Parameter | Default | Limits |
   |---|---|---|
-  | `/aws-hands-on/06/dev/cache/enabled` | on | — |
-  | `/aws-hands-on/06/dev/cache/product-ttl-seconds` | 3600 seconds (1 hour) | 60–86400 seconds (1 minute–1 day) |
+  | `/hands-on/06/dev/cache/enabled` | on | — |
+  | `/hands-on/06/dev/cache/product-ttl-seconds` | 3600 seconds (1 hour) | 60–86400 seconds (1 minute–1 day) |
 
   Include the environment in the path, as in the course's `/store/dev/...`. Module 2, step 1a will bring the AWS client setup together.
 
@@ -1622,7 +1622,7 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   - Create both cache parameters with `aws_ssm_parameter`, using step 1's defaults.
   - Add `ignore_changes = [value]` in each resource's `lifecycle` block, so later applies preserve values changed in AWS.
-  - Set `CONFIG_PATH=/aws-hands-on/06/dev` on the Lambdas.
+  - Set `CONFIG_PATH=/hands-on/06/dev` on the Lambdas.
   - Grant `ssm:GetParameters` to the shared read role and the roles for `upload_url` and `image_url`.
   - Scope the permission to the parameter path.
 
@@ -1630,7 +1630,7 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check:** `terraform plan` shows the two parameters, the policy and `CONFIG_PATH` on the Lambdas. *New:* `aws_ssm_parameter` and `ignore_changes`.
 
-  **Handover status, 2026-11-04:** the code is present as uncommitted changes in `terraform/parameters.tf` (new), `terraform/iam.tf` and `terraform/lambda.tf`. It uses `/aws-hands-on/06/${var.stage}`, defaults of `true` and `3600`, value preservation, and permission scoped to the two parameter ARNs on the three reader roles. Review the existing changes before continuing. No user plan result has been confirmed, so this check remains unticked. Step 4b is not implemented.
+  **Apply failed, 2026-11-05:** the user supplied `AccessDeniedException: No access to reserved parameter name` for both parameters. The earlier plan summary and apply report did not establish a successful deployment. Parameter names beginning with `aws` or `ssm` are reserved. The path is corrected to `/hands-on/06/${var.stage}`; the Lambda environment and IAM resource ARNs follow Terraform references automatically. Step 4a is reopened pending a new plan and successful retry. The assistant has not run Terraform validation, plan or apply.
 
 - [ ] **4b. Reach Parameter Store from the VPC.**
 
@@ -1647,10 +1647,12 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check:** `terraform plan` shows the VPC changing in place, the security group, its rule and the endpoint. *File:* `terraform/vpc.tf`. *New:* interface endpoints and private DNS. *Recap:* lesson 6's DynamoDB gateway endpoint (8b) and security groups (9).
 
+  **Implemented, 2026-11-05:** `vpc.tf` enables DNS hostnames and adds `aws_security_group.endpoints`, its HTTPS ingress rule from the Lambda group, and `aws_vpc_endpoint.ssm` in both private subnets with private DNS enabled. `terraform fmt -check vpc.tf` passes. My `terraform validate` and `terraform plan` checks remain pending, so this step stays unticked. The endpoint changes alone add three resources and update the VPC. Because the earlier apply failed, the next plan can also include unfinished stack resources; inspect the full plan rather than expecting a fixed count.
+
 - [ ] **5. Change a setting without a deploy.**
 
   - Run the **apply** workflow.
-  - Switch caching off with `aws ssm put-parameter --name /aws-hands-on/06/dev/cache/enabled --value false --overwrite`.
+  - Switch caching off with `aws ssm put-parameter --name /hands-on/06/dev/cache/enabled --value false --overwrite`.
   - Keep making product requests and allow about five minutes for settings to refresh. The `cache read` log lines stop as reads go directly to DynamoDB.
   - Set the parameter back to `true` with the same command. After a refresh, the cache log lines and hits return.
   - Run `terraform plan` to confirm it preserves the edited value.

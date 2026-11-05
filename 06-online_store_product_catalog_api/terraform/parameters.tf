@@ -1,5 +1,6 @@
 locals {
-  config_path = "/aws-hands-on/06/${var.stage}"
+  # Parameter Store reserves names beginning with aws or ssm.
+  config_path = "/hands-on/06/${var.stage}"
 }
 
 resource "aws_ssm_parameter" "cache_enabled" {

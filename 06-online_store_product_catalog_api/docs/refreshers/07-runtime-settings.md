@@ -1,6 +1,6 @@
 # Lesson 7 — Runtime settings and implementation status
 
-**Status: settings code and Lambda startup wiring implemented.** The settings package loads the two parameters, reuses them for five minutes and limits each load attempt to one second. Startup selects defaults or a refresher using `CONFIG_PATH`. The user confirmed all eight local Lambda builds on 2026-10-31. AWS configuration and deployed checks remain pending.
+**Status, 2026-11-05:** Go and startup checks are complete. Apply failed creating the two SSM parameters because the old prefix began with reserved `aws`. The path is corrected to `/hands-on/06/<stage>`. Steps 4a and 4b await a new plan and successful deployment; runtime checks remain pending.
 
 ## Reading the settings
 
@@ -30,7 +30,7 @@ There is no background timer. Each Lambda environment will have its own `Refresh
 - With Valkey connected and an empty path, `NewStore` passes `settings.Defaults()`: cache enabled and a one-hour product TTL.
 - With Valkey connected and a set path, `NewStore` prepares a client and `Refresher`. The first read loads settings; startup does not fetch values.
 - Insert, update and photo-processing operations write and invalidate copies without fetching settings.
-- Terraform does not supply `CONFIG_PATH`, the parameters or SSM access yet. Those are the next AWS steps.
+- Terraform defines `CONFIG_PATH`, the two parameters and scoped SSM access. Creation failed with the old name prefix; deployment must be retried with the corrected path.
 
 ## Objective
 
@@ -38,8 +38,8 @@ The objective is to change the cache on/off setting and product TTL without depl
 
 | Setting | Planned parameter | Default |
 |---|---|---|
-| Cache on/off | `/aws-hands-on/06/dev/cache/enabled` | `true` |
-| Product cache lifetime | `/aws-hands-on/06/dev/cache/product-ttl-seconds` | `3600` seconds |
+| Cache on/off | `/hands-on/06/dev/cache/enabled` | `true` |
+| Product cache lifetime | `/hands-on/06/dev/cache/product-ttl-seconds` | `3600` seconds |
 
 The settings code handles defaults for missing or invalid values and product TTL limits of one minute through twenty-four hours. Shared Go code remains in packages compiled into the binaries; no Lambda layer is planned for it.
 
@@ -52,14 +52,16 @@ The settings code handles defaults for missing or invalid values and product TTL
 | Module 1, step 2: five-minute reuse | Built and unit tested |
 | Module 1, step 3a: repository uses settings | Built and unit tested |
 | Module 1, step 3b: Parameter Store startup wiring | Complete; user confirmed all eight builds on 2026-10-31 |
-| Module 1: AWS configuration and deployed checks | Pending |
+| Module 1, step 4a: parameters and permissions | Naming fix written; apply retry pending |
+| Module 1, step 4b: private SSM endpoint | Code written; user plan and deployment pending |
+| Module 1, step 5: runtime setting changes | Pending |
 | Module 2: retries and deadlines | Planned; not implemented |
 
-A private SSM VPC endpoint is planned because the private subnets currently have no internet route. The DynamoDB gateway endpoint reaches DynamoDB; Parameter Store needs its own connection path.
+`vpc.tf` now defines a private SSM interface endpoint in both private subnets, an endpoint security group accepting HTTPS from the Lambda group, and private DNS. The VPC's DNS hostnames are enabled. This supplies the connection path to Parameter Store; the existing DynamoDB gateway endpoint serves DynamoDB separately. These new network changes still need the user's plan and deployment.
 
 ## Next implementation step
 
-Review the selection in [new_store.go](../../golang/internal/repository/new_store.go) and the `CONFIG_PATH` block in a Lambda entrypoint. Step 3b's build check has passed. Then review **step 4a — The parameters and permissions** before the Terraform changes.
+Run validation and a new plan for the corrected parameter names and the endpoint changes. The failed apply may have created other resources, so the remaining plan need not match the earlier endpoint-only estimate. Retry deployment from the corrected commit, then check runtime settings in step 5.
 
 ## References
 
