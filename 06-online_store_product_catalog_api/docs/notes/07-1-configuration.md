@@ -1,6 +1,6 @@
 # Settings in Parameter Store
 
-**Updated 2026-11-05:** local code/build checks are complete. Apply failed because Parameter Store reserves names beginning with `aws` or `ssm`. The prefix is corrected to `/hands-on/06/<stage>`. The new plan, successful deployment and runtime checks remain pending.
+**Updated 2026-11-05:** local code/build checks are complete. The reserved-name issue is fixed with `/hands-on/06/<stage>`, and I confirmed applying the parameters, permissions and private SSM endpoint without errors. Runtime setting-change checks remain pending.
 
 ## What the rebuild is for
 
@@ -36,13 +36,13 @@ The repository now checks the supplied settings on every read. With caching off,
 
 The seven entrypoints that use a repository read `CONFIG_PATH` and pass it to `NewStore`. When Valkey is connected, an empty path supplies `settings.Defaults()`; a set path prepares a client and refresher. The first product read loads settings, rather than startup. The write handlers only write and invalidate copies, so they do not fetch parameters.
 
-Terraform sets the path and grants the reader roles access to the two parameters. I reported passing tests, then supplied an apply error for the parameter names. A plan summary of 92 additions did not establish that creation succeeded.
+Terraform sets the path and grants the reader roles access to the two parameters. The first apply rejected the reserved parameter prefix. After the name correction, I confirmed applying without errors.
 
 ## Reaching Parameter Store from the private subnets
 
 Permission and a network connection are both needed. The SSM interface endpoint provides private addresses in both subnets. Its security group accepts HTTPS on port 443 from the Lambda group. Private DNS makes the normal SSM hostname resolve to those private addresses. The VPC has DNS hostnames enabled; DNS resolution already defaults to enabled. See [AWS's interface endpoint prerequisites](https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html#vpce-interface-prerequisites).
 
-The endpoint, its security group and its ingress rule are defined in `terraform/vpc.tf`. I still need to validate and plan this change before deployment, then check runtime setting changes in [lesson 7's plan](../plan.md). Formatting has passed; the assistant has not run my Terraform checks or inspected AWS.
+The endpoint, its security group and its ingress rule are defined in `terraform/vpc.tf`. I confirmed applying this change without errors. Next I check runtime setting changes in [lesson 7's plan](../plan.md). The assistant has not inspected AWS independently.
 
 ## Parameter naming issue
 

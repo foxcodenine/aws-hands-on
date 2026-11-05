@@ -1618,7 +1618,7 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
 ##### Part B — Terraform, deploy, and try it
 
-- [ ] **4a. The parameters and permissions.**
+- [x] **4a. The parameters and permissions.**
 
   - Create both cache parameters with `aws_ssm_parameter`, using step 1's defaults.
   - Add `ignore_changes = [value]` in each resource's `lifecycle` block, so later applies preserve values changed in AWS.
@@ -1630,9 +1630,9 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check:** `terraform plan` shows the two parameters, the policy and `CONFIG_PATH` on the Lambdas. *New:* `aws_ssm_parameter` and `ignore_changes`.
 
-  **Apply failed, 2026-11-05:** the user supplied `AccessDeniedException: No access to reserved parameter name` for both parameters. The earlier plan summary and apply report did not establish a successful deployment. Parameter names beginning with `aws` or `ssm` are reserved. The path is corrected to `/hands-on/06/${var.stage}`; the Lambda environment and IAM resource ARNs follow Terraform references automatically. Step 4a is reopened pending a new plan and successful retry. The assistant has not run Terraform validation, plan or apply.
+  **Naming issue resolved, 2026-11-05:** the first apply rejected both parameter names because their prefix began with reserved `aws`. The prefix was corrected to `/hands-on/06/${var.stage}`; the Lambda environment and IAM ARNs follow it automatically. I then confirmed that the new apply completed without errors. The assistant has not inspected AWS directly; runtime checks remain in step 5.
 
-- [ ] **4b. Reach Parameter Store from the VPC.**
+- [x] **4b. Reach Parameter Store from the VPC.**
 
   - In `terraform/vpc.tf`, add an **interface endpoint** for `com.amazonaws.eu-west-1.ssm` in both private subnets.
   - Enable private DNS on the endpoint.
@@ -1647,17 +1647,19 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check:** `terraform plan` shows the VPC changing in place, the security group, its rule and the endpoint. *File:* `terraform/vpc.tf`. *New:* interface endpoints and private DNS. *Recap:* lesson 6's DynamoDB gateway endpoint (8b) and security groups (9).
 
-  **Implemented, 2026-11-05:** `vpc.tf` enables DNS hostnames and adds `aws_security_group.endpoints`, its HTTPS ingress rule from the Lambda group, and `aws_vpc_endpoint.ssm` in both private subnets with private DNS enabled. `terraform fmt -check vpc.tf` passes. My `terraform validate` and `terraform plan` checks remain pending, so this step stays unticked. The endpoint changes alone add three resources and update the VPC. Because the earlier apply failed, the next plan can also include unfinished stack resources; inspect the full plan rather than expecting a fixed count.
+  **Check passed by user confirmation, 2026-11-05:** `vpc.tf` enables DNS hostnames and adds the shared endpoint security group, HTTPS ingress from the Lambda group, and the SSM interface endpoint in both private subnets with private DNS enabled. Formatting passed locally, and I confirmed applying the corrected configuration without errors. Step 4b is complete. Parameter refresh and cache behavior still need the runtime check in step 5.
 
 - [ ] **5. Change a setting without a deploy.**
 
-  - Run the **apply** workflow.
+  - Use the successful deployment and confirm repeated product requests produce cache hits.
   - Switch caching off with `aws ssm put-parameter --name /hands-on/06/dev/cache/enabled --value false --overwrite`.
   - Keep making product requests and allow about five minutes for settings to refresh. The `cache read` log lines stop as reads go directly to DynamoDB.
+  - While the parameter is still `false`, run `terraform plan` to confirm it preserves the edited value instead of resetting it to the configured `true`.
   - Set the parameter back to `true` with the same command. After a refresh, the cache log lines and hits return.
-  - Run `terraform plan` to confirm it preserves the edited value.
 
-  **Check:** the "Every cache read, in order" query in [logs-insights.md](./logs-insights.md) shows the lines stop and return without a deploy. `terraform plan` shows no changes because of `ignore_changes`. *New:* changing runtime settings.
+  **Check:** the "Every cache read, in order" query in [logs-insights.md](./logs-insights.md) shows the lines stop and return without a deploy. While the parameter is false, `terraform plan` shows no change to its value because of `ignore_changes`; unrelated resources may still have changes. *New:* changing runtime settings.
+
+  **Runtime progress, 2026-11-05:** the baseline `get_product` Logs Insights results show two misses and six hits across `prod_001` and `prod_002`, with hits around 1.3–1.4 ms. After switching caching off and deleting older logs, the user's next query scanned three records with no `cache read` matches. The supplied Terraform plan shows no SSM parameter changes, so it preserves false as intended. It separately proposes eight Lambda ZIP hash updates and an API Gateway deployment replacement/stage update (1 add, 9 change, 1 destroy); the cause of those differences has not been established, and no apply was requested. HTTP 200 responses and the settings-warning query have not been explicitly confirmed. Next: restore true without applying Terraform and confirm hits return. Step 5 stays unchecked.
 
 - [ ] **6. Notes and clean-up.**
 

@@ -1,6 +1,6 @@
 # Lesson 7 — Runtime settings and implementation status
 
-**Status, 2026-11-05:** Go and startup checks are complete. Apply failed creating the two SSM parameters because the old prefix began with reserved `aws`. The path is corrected to `/hands-on/06/<stage>`. Steps 4a and 4b await a new plan and successful deployment; runtime checks remain pending.
+**Status, 2026-11-05:** Go and startup checks are complete. The user confirmed a successful apply of the corrected parameter names, permissions, Lambda environment and private SSM endpoint. Steps 4a and 4b are checked. Runtime setting-change verification is next.
 
 ## Reading the settings
 
@@ -30,7 +30,7 @@ There is no background timer. Each Lambda environment will have its own `Refresh
 - With Valkey connected and an empty path, `NewStore` passes `settings.Defaults()`: cache enabled and a one-hour product TTL.
 - With Valkey connected and a set path, `NewStore` prepares a client and `Refresher`. The first read loads settings; startup does not fetch values.
 - Insert, update and photo-processing operations write and invalidate copies without fetching settings.
-- Terraform defines `CONFIG_PATH`, the two parameters and scoped SSM access. Creation failed with the old name prefix; deployment must be retried with the corrected path.
+- Terraform defines `CONFIG_PATH`, the two parameters and scoped SSM access. The user confirmed deployment after correcting the reserved name prefix.
 
 ## Objective
 
@@ -52,16 +52,16 @@ The settings code handles defaults for missing or invalid values and product TTL
 | Module 1, step 2: five-minute reuse | Built and unit tested |
 | Module 1, step 3a: repository uses settings | Built and unit tested |
 | Module 1, step 3b: Parameter Store startup wiring | Complete; user confirmed all eight builds on 2026-10-31 |
-| Module 1, step 4a: parameters and permissions | Naming fix written; apply retry pending |
-| Module 1, step 4b: private SSM endpoint | Code written; user plan and deployment pending |
+| Module 1, step 4a: parameters and permissions | Complete; user confirmed apply |
+| Module 1, step 4b: private SSM endpoint | Complete; user confirmed apply |
 | Module 1, step 5: runtime setting changes | Pending |
 | Module 2: retries and deadlines | Planned; not implemented |
 
-`vpc.tf` now defines a private SSM interface endpoint in both private subnets, an endpoint security group accepting HTTPS from the Lambda group, and private DNS. The VPC's DNS hostnames are enabled. This supplies the connection path to Parameter Store; the existing DynamoDB gateway endpoint serves DynamoDB separately. These new network changes still need the user's plan and deployment.
+`vpc.tf` now defines a private SSM interface endpoint in both private subnets, an endpoint security group accepting HTTPS from the Lambda group, and private DNS. The VPC's DNS hostnames are enabled. This supplies the connection path to Parameter Store; the existing DynamoDB gateway endpoint serves DynamoDB separately. The user confirmed applying these network changes. Runtime access still needs verification.
 
 ## Next implementation step
 
-Run validation and a new plan for the corrected parameter names and the endpoint changes. The failed apply may have created other resources, so the remaining plan need not match the earlier endpoint-only estimate. Retry deployment from the corrected commit, then check runtime settings in step 5.
+Establish a baseline with repeated product reads, then complete step 5: change `/hands-on/06/dev/cache/enabled` to false and back to true, allowing about five minutes of requests for each refresh. Confirm cache log behavior and that Terraform preserves the edited value. Apply success alone does not verify these runtime changes.
 
 ## References
 

@@ -73,7 +73,7 @@ The repository's `CacheSettings` interface accepts a plain `Settings` value or a
 - Empty `CONFIG_PATH`: pass `Defaults()`, without creating a Parameter Store client.
 - Set `CONFIG_PATH`: prepare the client and refresher, then pass the refresher to the repository.
 
-The entrypoints pass the path through shared setup. Startup and write operations do not fetch parameter values; product reads trigger loading. Terraform defines the path, parameters and permissions. The parameter prefix is corrected to `/hands-on/06/<stage>` after an AWS reserved-name error; deployment must be retried. The private endpoint is written but still awaits its plan and deployment before runtime checks.
+The entrypoints pass the path through shared setup. Startup and write operations do not fetch parameter values; product reads trigger loading. Terraform defines the path, parameters and permissions. The parameter prefix was corrected to `/hands-on/06/<stage>` after an AWS reserved-name error. The user confirmed applying the corrected configuration and private endpoint without errors. Runtime setting-change checks remain pending.
 
 ## Tests
 

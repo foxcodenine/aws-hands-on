@@ -5,7 +5,7 @@ I'm continuing this AWS learning project in a new session. Read the current cont
 3. In 06-online_store_product_catalog_api/, read README.md and docs/refreshers/07-runtime-settings.md. In docs/plan.md, focus on lesson 7, module 1; use the handover to identify the current step.
 4. Review the settings and repository package READMEs, internal/repository/new_store.go and cmd/get_product/main.go under 06's golang/ directory. Follow the code links in the handover for any details that need checking.
 5. Run git status and git log --oneline -10. Compare the current checkout with the application commit recorded in the handover. Preserve any uncommitted work.
-6. Inspect step 4b's existing changes in 06's terraform/vpc.tf and the completed step 4a configuration in parameters.tf, iam.tf and lambda.tf. Use the handover and Git to distinguish committed code, current edits and checks I have confirmed. Do not recreate existing changes or tick a check just because its code is present.
+6. Inspect the current step's Terraform files and Git changes identified in the handover, including any untracked files. Distinguish implementation already written, changes already committed and checks I have confirmed. Do not recreate existing work or tick a check merely because its code is present.
 
 This initial request is for orientation. Don't edit implementation files or run Terraform, AWS commands or ./build.sh yet. Reading files and checking Git are enough; use the recorded validation results rather than rerunning every test during orientation.
 

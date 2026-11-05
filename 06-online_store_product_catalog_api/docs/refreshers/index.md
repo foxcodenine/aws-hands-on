@@ -11,7 +11,7 @@ The summaries cover lessons 3–6, the CI/CD interlude, and the current progress
 | [Interlude — The CI/CD pipeline](./ci-pipeline.md) | Automated checks, manual deployment and cleanup | Complete; extended by later lessons |
 | [Lesson 5 — Testing and errors](./05-testing-and-errors.md) | Three test tiers, consistent error responses and useful logs | Complete |
 | [Lesson 6 — Photos and caching](./06-photos-and-caching.md) | S3 photos, a Valkey cache and private networking | Complete |
-| [Lesson 7 — Runtime settings](./07-runtime-settings.md) | Settings loading, reuse, permissions and private access | Parameter-name fix written; corrected plan/apply pending |
+| [Lesson 7 — Runtime settings](./07-runtime-settings.md) | Settings loading, reuse, permissions and private access | Applied successfully; runtime setting-change check pending |
 
 Each summary describes the implementation at that stage. Lesson 4 replaced lesson 3's in-memory catalog and placeholder writes in the deployed API. The in-memory repository remains available for tests.
 
@@ -24,11 +24,11 @@ Each summary describes the implementation at that stage. Lesson 4 replaced lesso
 - **DynamoDB** stores the products. **S3** stores the photo files.
 - **GitHub Actions** checks the code and provides manual deployment and cleanup.
 
-Lesson 7's Go and startup checks are complete. The latest apply failed because the parameter prefix began with reserved `aws`; it is corrected to `/hands-on/06/<stage>`. The endpoint code is also written. A new plan and successful apply are needed before runtime settings checks. Lessons 8–12 remain planned work.
+Lesson 7's Go, startup and infrastructure work through step 4b are complete. The user confirmed applying the corrected parameter names and private endpoint without errors. Runtime parameter refresh and cache on/off behavior remain unchecked. Lessons 8–12 remain planned work.
 
 ## Next implementation step
 
-Validate and plan the corrected configuration from the existing state, then retry deployment from the updated code. Progress is recorded in [plan.md](../plan.md).
+Complete lesson 7, module 1, step 5: verify runtime cache-setting changes and confirm that Terraform preserves an edited parameter value. Progress is recorded in [plan.md](../plan.md).
 
 For a new session, read the [session handover](../handover.md) for the implementation history, current APIs and checks still awaiting confirmation.
 

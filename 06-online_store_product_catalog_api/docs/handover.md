@@ -4,17 +4,15 @@ Updated 2026-11-05. Read the root [AGENTS.md](../../AGENTS.md) for working rules
 
 ## Resume here
 
-Go settings code and startup checks through step 3b are complete. The latest apply failed creating both SSM parameters: `AccessDeniedException: No access to reserved parameter name`. The previous parameter prefix began with `aws`, which AWS reserves along with `ssm` (case insensitive). The earlier report of a fresh plan/apply did not confirm successful deployment. Step 4a is reopened; step 4b also remains unchecked.
+**Current work is lesson 7, module 1, step 5 — Change a setting without a deploy.** Steps 0, 1, 2, 3a, 3b, 4a and 4b are checked. The user confirmed that the corrected apply completed without errors on 2026-11-05. Do not repeat the deployment-repair work unless a new error appears.
 
-**Current fix:** `terraform/parameters.tf` now sets `local.config_path = "/hands-on/06/${var.stage}"`. Both parameter names, the Lambda `CONFIG_PATH`, and IAM resource ARNs follow this shared value through existing references. Go code does not hardcode the path and needs no changes. Documentation examples and CLI commands use `/hands-on/06/dev`.
+The deployed configuration uses `/hands-on/06/<stage>`. The old `aws-hands-on` prefix failed because Parameter Store reserves names beginning with `aws` or `ssm`. The shared Terraform local drives parameter names, Lambda `CONFIG_PATH` and IAM ARN references. Keep this corrected prefix.
 
-Step 4b code is also present in [terraform/vpc.tf](../terraform/vpc.tf): VPC DNS hostnames, the shared endpoint security group, TCP 443 ingress from the Lambda group, and the SSM interface endpoint in both private subnets with private DNS. Deployment of those resources is unconfirmed.
+The SSM interface endpoint is defined in both private subnets, with private DNS, VPC DNS hostnames and an endpoint security group allowing TCP 443 from the Lambda group. The user reported a successful apply of these changes. The assistant has not independently inspected AWS or checked runtime setting changes.
 
-The next action is to validate and plan the corrected configuration, then retry deployment through the user's normal workflow. A failed apply can leave some resources created. Use the current Terraform state; do not require a destroy or assume the next plan must be three additions and one update. No resource-level plan or live AWS inspection has been performed by the assistant.
+The implementation is committed in `c61460b`, following `a826765` and `e7868bd`. This update records the user's successful apply in progress documentation only. Inspect Git when resuming and preserve any uncommitted work.
 
-Before these edits, HEAD was `a826765`, after step 4a's code in `e7868bd`. Parameters are already tracked; the earlier handover's untracked descriptions are obsolete. Current edits include the path correction, the endpoint and progress documentation. Check Git again when resuming. If using Actions, the user must commit/push the correction and start a new workflow run on the updated commit; rerunning an old failed run uses its old code.
-
-The user confirmed all eight local builds and reported passing tests after the Go formatting fix. No Go code changed for the parameter naming fix, and tests were not rerun for it. The assistant runs only Terraform formatting; validation, plan, apply and destroy remain with the user. Do not mark steps 4a or 4b complete from source presence or plan totals alone.
+The cache baseline is confirmed by the user's 2026-11-05 Logs Insights screenshot: two misses and six hits across `prod_001` and `prod_002`, with hits around 1.3–1.4 ms. After switching caching off and deleting older logs, the user supplied a query result with three scanned records and no `cache read` matches, then acknowledged this expected behavior. Their Terraform plan has no SSM parameter changes while the value is false; it separately proposes Lambda package and API deployment changes, described below. HTTP 200 responses and the settings-warning query have not been explicitly confirmed. Next: restore true without a Terraform apply and confirm hits return. Allow about five minutes of requests for settings to refresh in each Lambda environment. Step 5 stays unchecked until the remaining checks are confirmed.
 
 ## Why settings were rebuilt
 
@@ -69,7 +67,7 @@ The settings copy is held in Lambda memory. Valkey separately holds cached produ
 - Writers are `insert_product`, `update_product` and `process_image`. Their handlers do not fetch settings. They share startup setup, but preparing an SSM client does not call `GetParameters`.
 - `options` is the eighth Lambda program and needs no repository or settings.
 
-Terraform defines the parameters, `CONFIG_PATH` and SSM permissions using the corrected `/hands-on/06/<stage>` path. The apply has failed and must be retried. The endpoint deployment and runtime settings checks are also unconfirmed.
+Terraform defines the parameters, `CONFIG_PATH` and SSM permissions using the corrected `/hands-on/06/<stage>` path. The user confirmed a successful apply after correcting the prefix. Endpoint deployment is confirmed by that user report; runtime settings checks remain pending.
 
 ## Validation already performed
 
@@ -88,14 +86,15 @@ The implementation session used `GOCACHE=/tmp/aws06-settings-go-cache`. This is 
 
 Settings tests cover names and parsing, independent defaults, TTL limits, first loading, reuse, the five-minute boundary, refresh after six minutes, failure/recovery, the one-second timeout, an earlier parent deadline and warning fields. Repository tests cover cache bypass, configured product TTL, thirty-minute list TTL and invalidation while off followed by enabling caching again.
 
-On 2026-11-05 the user reported passing tests after the Go formatting fix. The assistant verified the formatting check locally. The user later supplied an apply failure for both SSM parameters. No complete deployment, remote CI details or live AWS state was independently verified.
+On 2026-11-05 the user reported passing tests after the Go formatting fix, then supplied an apply error for both parameter names. After the prefix was corrected, the user confirmed applying without errors. No live AWS inspection, remote CI details or runtime setting-change results were independently verified by the assistant.
 
 ## Next implementation work
 
-1. Review the corrected path in `terraform/parameters.tf`. `lambda.tf` and the two IAM parameter ARN references automatically follow it.
-2. The user runs `terraform validate` and `terraform plan` from `terraform/`, using the `developer` profile. Inspect remaining changes after the partial apply; do not insist on the earlier endpoint-only count.
-3. For CI, commit/push the fix and start a new Apply workflow run from updated `main`. The user owns these actions. Keep deployment checks open until successful results are confirmed.
-4. After successful deployment, explain step 5's runtime parameter changes and logs queries before starting that check.
+1. Explain step 5 before starting the runtime check. Use the current API URL from the successful apply, not an old URL from before the destroy.
+2. The baseline is confirmed: the supplied `get_product` screenshot shows two misses and six hits. Reuse the existing cache-read and settings-warning queries in `docs/logs-insights.md` for the remaining checks.
+3. The cache-off query has no `cache read` matches after the user deleted older logs. The user acknowledged this expected result. Explicit confirmation of HTTP 200 responses and the settings-warning query is still pending; do not treat absent cache logs alone as proof of successful requests.
+4. The user supplied the Terraform plan while the parameter was false: no SSM parameter changes, confirming it is preserved. The plan separately proposes eight Lambda ZIP hash updates and an API Gateway deployment replacement/stage update (1 add, 9 change, 1 destroy). The cause of these differences is unconfirmed; do not apply just to test settings. Next: restore the parameter to `true`, continue requests and confirm cache-read lines and hits return after refresh.
+5. Keep step 5 unchecked until results are confirmed. Only move a Logs Insights query from "Queries to try" to "Queries I've used" after the user actually runs it. Notes/cleanup and module 2 follow the runtime check.
 
 Existing Lambda environments may retain defaults from a failed settings load until another refresh is due. Step 5 allows about five minutes of requests for changed parameters to take effect. The settings WARN query in `docs/logs-insights.md` is still unrun; move it to used queries only after the user actually runs and confirms it.
 
@@ -109,7 +108,7 @@ Lessons 8–12 are planned, not implemented. Course study is ahead of coding: co
 - Follow the user's Go style: one action per line, a blank line between a call and its error check, no `if x := ...; condition`, short step comments and `// ----` function dividers. Prefer plain-data test doubles over injected closures.
 - Keep plan instructions as actions to follow. Use short, professional wording in summaries and simple first-person wording in learner notes. Avoid manual line wrapping in Markdown paragraphs and bullets.
 - The user runs `./build.sh` and all Terraform commands in 06; `terraform fmt` and file reads are allowed. Do not run apply or destroy. Do not mark user checks passed without confirmation.
-- Never commit, push or create branches. Propose bare commit messages with files and no attribution trailers. Step 4a is already committed in `e7868bd`; current step 4b edits still need the user commit. Check Git before proposing files.
+- Never commit, push or create branches. Propose bare commit messages with files and no attribution trailers. Step 4a is committed in `e7868bd`; the prefix correction and step 4b are committed in `c61460b`. Check Git before proposing files.
 - Run Go test tiers separately with `unit`, `integration` or `e2e` tags. Plain `go test ./...` runs no tests. Record future module dependency commands in [go-setup.md](./go-setup.md).
 - Keep defaults as a plain settings value. Review changes with the user before starting another redesign.
 

@@ -127,6 +127,8 @@ Each one has been run on 06, with what it's for and when I first used it.
 
 **Every cache read, in order** (11a, all 8 log groups). Shows a miss, then hits, and a miss again after a write deletes the copy:
 
+Reused for lesson 7, module 1, step 5 on 2026-11-05 in the `get_product` group. The baseline screenshot shows two misses and six hits across `prod_001` and `prod_002`; hits took about 1.3–1.4 ms. After switching caching off and deleting older logs, the next screenshot shows three scanned records and no matches, as expected for disabled cache reads. Restoring true and confirming hits return remains pending. Deleting CloudWatch logs removes log history, not cached products in Valkey.
+
 ```
 | fields @timestamp, @log, key, result, ms
 | filter msg = "cache read"
