@@ -1,18 +1,20 @@
 # 06 — Session handover
 
-Updated 2026-11-05. Read the root [AGENTS.md](../../AGENTS.md) for working rules and [plan.md](./plan.md) for the checks. This file records the stopping point and the context needed to resume.
+Updated 2026-11-06. Read the root [AGENTS.md](../../AGENTS.md) for working rules and [plan.md](./plan.md) for the checks. This file records the stopping point and the context needed to resume.
 
 ## Resume here
 
-**Current work is lesson 7, module 1, step 5 — Change a setting without a deploy.** Steps 0, 1, 2, 3a, 3b, 4a and 4b are checked. The user confirmed that the corrected apply completed without errors on 2026-11-05. Do not repeat the deployment-repair work unless a new error appears.
+**Current work is lesson 7, module 1, step 6 — Notes and clean-up.** Steps 0, 1, 2, 3a, 3b, 4a, 4b and 5 are checked. The runtime setting-change test is complete by user confirmation on 2026-11-06. The user approved reviewing the configuration notes; `docs/notes/07-1-configuration.md` is now updated with the no-layers decision, implemented behavior, Terraform value preservation and confirmed runtime results. Next: the README summary, then user-run cleanup. Do not repeat the deployment-repair or settings-toggle work unless a new error appears.
 
 The deployed configuration uses `/hands-on/06/<stage>`. The old `aws-hands-on` prefix failed because Parameter Store reserves names beginning with `aws` or `ssm`. The shared Terraform local drives parameter names, Lambda `CONFIG_PATH` and IAM ARN references. Keep this corrected prefix.
 
-The SSM interface endpoint is defined in both private subnets, with private DNS, VPC DNS hostnames and an endpoint security group allowing TCP 443 from the Lambda group. The user reported a successful apply of these changes. The assistant has not independently inspected AWS or checked runtime setting changes.
+The SSM interface endpoint is defined in both private subnets, with private DNS, VPC DNS hostnames and an endpoint security group allowing TCP 443 from the Lambda group. The user reported a successful apply of these changes. The assistant has not independently inspected AWS; runtime evidence comes from the user's CLI output and logs.
 
-The implementation is committed in `c61460b`, following `a826765` and `e7868bd`. This update records the user's successful apply in progress documentation only. Inspect Git when resuming and preserve any uncommitted work.
+The implementation is committed in `c61460b`, following `a826765` and `e7868bd`. Subsequent progress updates record the user's apply and runtime results in documentation only. Inspect Git when resuming and preserve any uncommitted work.
 
-The cache baseline is confirmed by the user's 2026-11-05 Logs Insights screenshot: two misses and six hits across `prod_001` and `prod_002`, with hits around 1.3–1.4 ms. After switching caching off and deleting older logs, the user supplied a query result with three scanned records and no `cache read` matches, then acknowledged this expected behavior. Their Terraform plan has no SSM parameter changes while the value is false; it separately proposes Lambda package and API deployment changes, described below. HTTP 200 responses and the settings-warning query have not been explicitly confirmed. Next: restore true without a Terraform apply and confirm hits return. Allow about five minutes of requests for settings to refresh in each Lambda environment. Step 5 stays unchecked until the remaining checks are confirmed.
+The cache baseline is confirmed by the user's 2026-11-05 Logs Insights screenshot: two misses and six hits across `prod_001` and `prod_002`, with hits around 1.3–1.4 ms. After switching caching off and deleting older logs, the user supplied a query result with three scanned records and no `cache read` matches, then acknowledged this expected behavior. Their Terraform plan has no SSM parameter changes while the value is false; it separately proposes Lambda package and API deployment changes, described below.
+
+On 2026-11-06 the user restored `/hands-on/06/dev/cache/enabled` to `true` with `put-parameter`, which returned version 8 and Standard tier. `get-parameter` returned `true`. Their subsequent `get_product` results show three hits for `prod_001` at 14:42–14:43 UTC, taking 1.771, 1.592 and 1.606 ms. Cache reads have returned after restoring the setting. The user then ran the settings-refresh warning query for `get_product` over the last hour and reported no rows. Both queries now have line-by-line explanations in `docs/logs-insights.md`, as requested. Finally, the user explicitly confirmed HTTP 200 for both cache settings and supplied two screenshots showing `200 OK` and the `prod_001` JSON. Step 5 is now checked. Do not repeat the toggle or warning check without a reason.
 
 ## Why settings were rebuilt
 
@@ -67,7 +69,7 @@ The settings copy is held in Lambda memory. Valkey separately holds cached produ
 - Writers are `insert_product`, `update_product` and `process_image`. Their handlers do not fetch settings. They share startup setup, but preparing an SSM client does not call `GetParameters`.
 - `options` is the eighth Lambda program and needs no repository or settings.
 
-Terraform defines the parameters, `CONFIG_PATH` and SSM permissions using the corrected `/hands-on/06/<stage>` path. The user confirmed a successful apply after correcting the prefix. Endpoint deployment is confirmed by that user report; runtime settings checks remain pending.
+Terraform defines the parameters, `CONFIG_PATH` and SSM permissions using the corrected `/hands-on/06/<stage>` path. The user confirmed a successful apply after correcting the prefix. Cache reads stopped while disabled and returned after restoring true. The warning query returned no rows for `get_product` in the selected hour, and the user confirmed HTTP 200 for both cache settings. This completes the step 5 runtime check, not a full integration or e2e test run.
 
 ## Validation already performed
 
@@ -90,15 +92,15 @@ On 2026-11-05 the user reported passing tests after the Go formatting fix, then 
 
 ## Next implementation work
 
-1. Explain step 5 before starting the runtime check. Use the current API URL from the successful apply, not an old URL from before the destroy.
-2. The baseline is confirmed: the supplied `get_product` screenshot shows two misses and six hits. Reuse the existing cache-read and settings-warning queries in `docs/logs-insights.md` for the remaining checks.
-3. The cache-off query has no `cache read` matches after the user deleted older logs. The user acknowledged this expected result. Explicit confirmation of HTTP 200 responses and the settings-warning query is still pending; do not treat absent cache logs alone as proof of successful requests.
-4. The user supplied the Terraform plan while the parameter was false: no SSM parameter changes, confirming it is preserved. The plan separately proposes eight Lambda ZIP hash updates and an API Gateway deployment replacement/stage update (1 add, 9 change, 1 destroy). The cause of these differences is unconfirmed; do not apply just to test settings. Next: restore the parameter to `true`, continue requests and confirm cache-read lines and hits return after refresh.
-5. Keep step 5 unchecked until results are confirmed. Only move a Logs Insights query from "Queries to try" to "Queries I've used" after the user actually runs it. Notes/cleanup and module 2 follow the runtime check.
+1. Continue step 6 with the tutorial README summary: what was built, what was tested and what tripped the user up. The existing configuration notes have been reviewed and updated; the README has not been changed in this step. The lesson summary in `docs/refreshers/07-runtime-settings.md` also still describes step 5 as pending; bring that status up to date with the README work.
+2. Step 5 is complete: cache reads stopped while disabled, hits returned after restoring true, the plan preserved the changed parameter, the warning query had no rows, and HTTP 200 was confirmed for both cache settings with screenshots.
+3. The two recent queries are explained line by line in `docs/logs-insights.md`. Both are under "Queries I've used". No further query or HTTP confirmation is pending for step 5.
+4. The Terraform plan while the parameter was false preserved it. The plan separately proposed eight Lambda ZIP hash updates and an API Gateway deployment replacement/stage update (1 add, 9 change, 1 destroy). The cause of those differences remains unconfirmed; do not apply just to test settings.
+5. Leave step 6 unchecked until its documentation and user-run destroy are complete. The stack was last reported deployed; destruction has not been confirmed. Module 2 follows this cleanup.
 
-Existing Lambda environments may retain defaults from a failed settings load until another refresh is due. Step 5 allows about five minutes of requests for changed parameters to take effect. The settings WARN query in `docs/logs-insights.md` is still unrun; move it to used queries only after the user actually runs and confirms it.
+Existing Lambda environments may retain defaults from a failed settings load until another refresh is due. Step 5 allows about five minutes of requests for changed parameters to take effect. The settings WARN query has now been used; no rows means no matching warnings in the selected logs and time range, not proof that all functions refreshed successfully.
 
-Runtime-change checks, deployment and destruction follow those steps. Lesson 7, module 2's SDK retry settings, per-attempt timeout and Lambda deadline work remain planned. Its two-second per-attempt limit is separate from the settings loader's existing one-second limit. The decision remains **no circuit breaker**.
+Runtime-change checks are complete. Documentation and user-run destruction are next. Lesson 7, module 2's SDK retry settings, per-attempt timeout and Lambda deadline work remain planned. Its two-second per-attempt limit is separate from the settings loader's existing one-second limit. The decision remains **no circuit breaker**.
 
 Lessons 8–12 are planned, not implemented. Course study is ahead of coding: courses 7–12 are read and planned, and the next Skill Builder course is 13; implementation still resumes in lesson 7. The scope and deferred choices are in `AGENTS.md` and `plan.md`. The older package review remains in progress: storage, models and db are reviewed; other packages have not all been reviewed. The GitHub Actions workflow review is complete and is not the active task.
 
@@ -118,6 +120,6 @@ Lessons 8–12 are planned, not implemented. Course study is ahead of coding: co
 - [Settings package](../golang/internal/settings/README.md) and [repository package](../golang/internal/repository/README.md).
 - [Configuration notes](./notes/07-1-configuration.md).
 - [Diagram 15: package relationships](./diagrams/15-go-package-relationships.md), [16: startup and reuse](./diagrams/16-lambda-startup-and-reuse.md), and [32: settings refresh](./diagrams/32-cache-settings-refresh.md).
-- [Logs Insights](./logs-insights.md): `settings refresh failed` uses `path` and `err`; its query is still under "Queries to try". Disabled reads do not emit `cache read`, so hit/miss counts only cover the cache path.
+- [Logs Insights](./logs-insights.md): `settings refresh failed` uses `path` and `err`; its query is now under "Queries I've used", with the user's no-rows result and line-by-line explanations. Disabled reads do not emit `cache read`, so hit/miss counts only cover the cache path.
 - [Workflow](../../.github/workflows/06-online_store_product_catalog_api.yaml) and [tutorial README](../README.md). CI uses the shared OIDC roles: a read-only plan role and an apply role restricted to `main`; deployment and destroy remain manual choices.
 - [Reusable new-session prompt](../../handover-prompt.txt).

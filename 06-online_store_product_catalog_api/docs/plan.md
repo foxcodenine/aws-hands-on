@@ -1649,7 +1649,7 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check passed by user confirmation, 2026-11-05:** `vpc.tf` enables DNS hostnames and adds the shared endpoint security group, HTTPS ingress from the Lambda group, and the SSM interface endpoint in both private subnets with private DNS enabled. Formatting passed locally, and I confirmed applying the corrected configuration without errors. Step 4b is complete. Parameter refresh and cache behavior still need the runtime check in step 5.
 
-- [ ] **5. Change a setting without a deploy.**
+- [x] **5. Change a setting without a deploy.**
 
   - Use the successful deployment and confirm repeated product requests produce cache hits.
   - Switch caching off with `aws ssm put-parameter --name /hands-on/06/dev/cache/enabled --value false --overwrite`.
@@ -1659,13 +1659,15 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check:** the "Every cache read, in order" query in [logs-insights.md](./logs-insights.md) shows the lines stop and return without a deploy. While the parameter is false, `terraform plan` shows no change to its value because of `ignore_changes`; unrelated resources may still have changes. *New:* changing runtime settings.
 
-  **Runtime progress, 2026-11-05:** the baseline `get_product` Logs Insights results show two misses and six hits across `prod_001` and `prod_002`, with hits around 1.3–1.4 ms. After switching caching off and deleting older logs, the user's next query scanned three records with no `cache read` matches. The supplied Terraform plan shows no SSM parameter changes, so it preserves false as intended. It separately proposes eight Lambda ZIP hash updates and an API Gateway deployment replacement/stage update (1 add, 9 change, 1 destroy); the cause of those differences has not been established, and no apply was requested. HTTP 200 responses and the settings-warning query have not been explicitly confirmed. Next: restore true without applying Terraform and confirm hits return. Step 5 stays unchecked.
+  **Check passed by user confirmation, 2026-11-06:** the baseline showed cache hits. Switching caching off stopped the `cache read` lines, and my Terraform plan preserved false with no SSM parameter changes. I restored `/hands-on/06/dev/cache/enabled` to `true` through the CLI (version 8), confirmed the stored value, and saw hits return around 1.6–1.8 ms. The settings-refresh warning query for `get_product` returned no rows in the selected hour. I confirmed HTTP 200 for both cache settings and supplied two screenshots showing `200 OK` and the `prod_001` JSON. Both queries and line-by-line explanations are in [logs-insights.md](./logs-insights.md). Step 5 is complete. The earlier plan separately proposed eight Lambda ZIP hash updates and an API Gateway deployment replacement/stage update (1 add, 9 change, 1 destroy); their cause remains unconfirmed, and no apply was requested for this test.
 
 - [ ] **6. Notes and clean-up.**
 
   - Add lesson 7, module 1 to the README: what I built and what tripped me up.
   - Write `docs/notes/07-1-configuration.md`, including why this Go project does not use layers.
   - Run the **destroy** workflow.
+
+  **Progress, 2026-11-06:** I reviewed the existing configuration notes and updated them with the no-layers decision, current Go behavior, private SSM access, Terraform value preservation and confirmed runtime checks. The README update and user-run destroy remain; step 6 stays unchecked.
 
 Left out on purpose:
 

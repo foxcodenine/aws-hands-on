@@ -13,16 +13,25 @@ When I look for help: "CloudWatch Logs Insights query syntax".
 A query is a **pipeline**: each `|` step takes the log lines coming out of the step before and does one thing to them, top to bottom.
 
 ```
-SOURCE "/aws/lambda/aws-hands-on-06-dev-get_product" START=-3600s END=0s   ← which logs, which time
-| fields @timestamp, msg, err                                              ← which columns
-| filter level = "WARN"                                                    ← keep only some lines
-| sort @timestamp desc                                                     ← newest first
-| limit 50                                                                 ← at most 50 rows
+SOURCE logGroups(namePrefix: ["/aws/lambda/aws-hands-on-06-dev-get_product"], class: "STANDARD") START=-1h END=0s
+| fields @timestamp, msg, err
+| filter level = "WARN"
+| sort @timestamp desc
+| limit 50
 ```
 
 - **Which logs and when:** I pick the log groups and the time range at the top of the page. The new editor writes them as `SOURCE …` lines (one per log group, folded under a `>` on line 1). I keep those and write my query below them.
-- **Starting with `|`:** under `SOURCE` lines, every step starts with `|`, including the first. In the classic editor (log groups only in the drop-down), the first line has no `|`. All the queries in this file start with `|`.
+- **Starting with `|`:** under a `SOURCE` line, each following command starts with `|`, meaning "then do this". If my editor selects the logs separately, I leave out `SOURCE` and start with `fields`, without a leading `|`. Some examples below contain only the commands to place after the editor's `SOURCE` line.
 - **06's log groups** are `/aws/lambda/aws-hands-on-06-dev-<lambda>`, one per Lambda. To search them all, I select all 8.
+
+The long `SOURCE` line means:
+
+- `namePrefix: ["/aws/lambda/aws-hands-on-06-dev-get_product"]` — search log groups whose names start with this text. Here, that selects my `get_product` Lambda's logs.
+- `class: "STANDARD"` — search Standard-class log groups. This is a log-storage class, not a severity such as INFO or WARN.
+- `START=-1h` — start one hour ago.
+- `END=0s` — end now. Together, these select the last hour each time I run the query.
+
+Changing `START=-1h` to `START=-15m` searches only the last 15 minutes. I keep the time range wide enough to include the requests I am checking.
 
 The same query in SQL, to see the match:
 
@@ -43,7 +52,7 @@ LIMIT  50;
 | `sort a desc` | order the rows | `ORDER BY` |
 | `limit 50` | at most 50 rows | `LIMIT` |
 
-Without `limit`, the page shows up to 1,000 rows. `limit` can go up to 10,000.
+I use an explicit `limit` to keep the result list manageable. `limit 50` returns at most 50 matching rows; it does not mean "search only 50 log lines". The selected log groups and time range determine what I search. See the [AWS command reference](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL_QuerySyntax.html).
 
 ## Writing a filter
 
@@ -127,7 +136,7 @@ Each one has been run on 06, with what it's for and when I first used it.
 
 **Every cache read, in order** (11a, all 8 log groups). Shows a miss, then hits, and a miss again after a write deletes the copy:
 
-Reused for lesson 7, module 1, step 5 on 2026-11-05 in the `get_product` group. The baseline screenshot shows two misses and six hits across `prod_001` and `prod_002`; hits took about 1.3–1.4 ms. After switching caching off and deleting older logs, the next screenshot shows three scanned records and no matches, as expected for disabled cache reads. Restoring true and confirming hits return remains pending. Deleting CloudWatch logs removes log history, not cached products in Valkey.
+Reused for lesson 7, module 1, step 5 on 2026-11-05 in the `get_product` group. The baseline screenshot shows two misses and six hits across `prod_001` and `prod_002`; hits took about 1.3–1.4 ms. After switching caching off and deleting older logs, the next screenshot shows three scanned records and no matches, as expected for disabled cache reads. Deleting CloudWatch logs removes log history, not cached products in Valkey.
 
 ```
 | fields @timestamp, @log, key, result, ms
@@ -136,18 +145,55 @@ Reused for lesson 7, module 1, step 5 on 2026-11-05 in the `get_product` group. 
 | limit 100
 ```
 
-## Queries to try
-
-Not run yet. When I use one, I check it works and move it up into "Queries I've used".
-
-**Settings that could not refresh** (lesson 7, module 1, step 2; available after AWS setup and deployment with `CONFIG_PATH`). The code keeps the previous values, or defaults if no read has succeeded, and waits five minutes before another attempt:
+On 2026-11-06 I restored the parameter to `true` through the CLI (version 8) and ran this version for `get_product`, with the newest entries first:
 
 ```
-| fields @timestamp, @log, path, err
+SOURCE logGroups(namePrefix: ["/aws/lambda/aws-hands-on-06-dev-get_product"], class: "STANDARD") START=-1h END=0s
+| fields @timestamp, key, result, ms
+| filter msg = "cache read"
+| sort @timestamp desc
+| limit 100
+```
+
+How I read this query, line by line:
+
+1. `SOURCE ...` — choose `get_product` logs from the last hour, as explained above.
+2. `fields @timestamp, key, result, ms` — show when the read happened, its cache key, whether it was a hit or miss, and its measured duration in milliseconds.
+3. `filter msg = "cache read"` — keep only log entries whose message is exactly `cache read`. Other messages are left out of these results.
+4. `sort @timestamp desc` — put the newest entries first. `asc` would put the oldest first.
+5. `limit 100` — show at most 100 matching entries.
+
+For example, `product:prod_001 | hit | 0.807` means a usable cached copy of `prod_001` was found, and that cache read took 0.807 ms. A `miss` means there was no usable cached copy and the repository tried DynamoDB. The `ms` value is not the full HTTP request time, and these rows do not show the HTTP status.
+
+The new entries at 14:42–14:43 UTC show three `prod_001` hits taking 1.771, 1.592 and 1.606 ms. Cache reads have returned after restoring the setting. When caching is disabled, this query has no cache-read rows for those requests: they go directly to DynamoDB. An empty result alone does not prove requests succeeded; I also check the API responses.
+
+**Settings that could not refresh** (lesson 7, module 1, steps 2 and 5). I use this to look for failed attempts to read the settings from Parameter Store. On 2026-11-06 I ran it for `get_product` and got no rows.
+
+```
+SOURCE logGroups(namePrefix: ["/aws/lambda/aws-hands-on-06-dev-get_product"], class: "STANDARD") START=-1h END=0s
+| fields @timestamp, path, err
 | filter level = "WARN" and msg = "settings refresh failed"
 | sort @timestamp desc
 | limit 50
 ```
+
+How I read this query, line by line:
+
+1. `SOURCE ...` — choose the same Lambda's logs from the last hour.
+2. `fields @timestamp, path, err` — show when the failure happened, the parameter prefix such as `/hands-on/06/dev`, and the error text.
+3. `filter level = "WARN" and msg = "settings refresh failed"` — keep only entries that satisfy both conditions: warning severity AND this exact message. It does not list every warning or every error.
+4. `sort @timestamp desc` — show the newest failures first.
+5. `limit 50` — show at most 50 matching failures.
+
+No rows means no matching settings-refresh warnings were found in the selected logs and time range. It does not prove every Lambda refreshed successfully, or that there are no other errors. If a refresh does fail, the code logs this warning, keeps the previous settings (defaults before the first successful load), and waits five minutes before trying again on a later read.
+
+To finish step 5 on 2026-11-06, I also confirmed HTTP 200 for requests with caching off and on, supplying two screenshots of `200 OK` and the `prod_001` JSON. This checks the API response separately from the cache logs.
+
+The message and fields come from [refresh.go](../golang/internal/settings/refresh.go). For the query commands, see AWS's references for [fields](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL_QuerySyntax-Fields.html), [filter](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL_QuerySyntax-Filter.html), [sort](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL_QuerySyntax-Sort.html) and [limit](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL_QuerySyntax-Limit.html).
+
+## Queries to try
+
+Not run yet. When I use one, I check it works and move it up into "Queries I've used".
 
 **Hits and misses, with the average time** (11a):
 
