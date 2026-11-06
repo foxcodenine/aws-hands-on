@@ -11,7 +11,7 @@ The summaries cover lessons 3–6, the CI/CD interlude, and the current progress
 | [Interlude — The CI/CD pipeline](./ci-pipeline.md) | Automated checks, manual deployment and cleanup | Complete; extended by later lessons |
 | [Lesson 5 — Testing and errors](./05-testing-and-errors.md) | Three test tiers, consistent error responses and useful logs | Complete |
 | [Lesson 6 — Photos and caching](./06-photos-and-caching.md) | S3 photos, a Valkey cache and private networking | Complete |
-| [Lesson 7 — Runtime settings](./07-runtime-settings.md) | Settings loading, reuse, permissions and private access | Applied successfully; runtime setting-change check pending |
+| [Lesson 7 — Runtime settings](./07-runtime-settings.md) | Settings loading, reuse, permissions and private access | Module 1 checked through step 5; README wrap-up and cleanup remain |
 
 Each summary describes the implementation at that stage. Lesson 4 replaced lesson 3's in-memory catalog and placeholder writes in the deployed API. The in-memory repository remains available for tests.
 
@@ -24,11 +24,11 @@ Each summary describes the implementation at that stage. Lesson 4 replaced lesso
 - **DynamoDB** stores the products. **S3** stores the photo files.
 - **GitHub Actions** checks the code and provides manual deployment and cleanup.
 
-Lesson 7's Go, startup and infrastructure work through step 4b are complete. The user confirmed applying the corrected parameter names and private endpoint without errors. Runtime parameter refresh and cache on/off behavior remain unchecked. Lessons 8–12 remain planned work.
+Lesson 7, module 1 is implemented and checked through step 5. The user confirmed runtime cache on/off behavior, HTTP 200, no matching settings-refresh warnings in the selected logs, and Terraform preserving the edited parameter. Configuration notes are updated. The README wrap-up and user-run destroy remain under step 6; module 2 and lessons 8–12 remain planned work.
 
 ## Next implementation step
 
-Complete lesson 7, module 1, step 5: verify runtime cache-setting changes and confirm that Terraform preserves an edited parameter value. Progress is recorded in [plan.md](../plan.md).
+Continue lesson 7, module 1, step 6: finish the README wrap-up and have the user destroy the dev stack. Do not repeat step 5's completed checks. Progress is recorded in [plan.md](../plan.md).
 
 For a new session, read the [session handover](../handover.md) for the implementation history, current APIs and checks still awaiting confirmation.
 

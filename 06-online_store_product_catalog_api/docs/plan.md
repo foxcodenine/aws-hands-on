@@ -1667,7 +1667,7 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
   - Write `docs/notes/07-1-configuration.md`, including why this Go project does not use layers.
   - Run the **destroy** workflow.
 
-  **Progress, 2026-11-06:** I reviewed the existing configuration notes and updated them with the no-layers decision, current Go behavior, private SSM access, Terraform value preservation and confirmed runtime checks. The README update and user-run destroy remain; step 6 stays unchecked.
+  **Progress, 2026-11-06:** I reviewed the existing configuration notes and updated them with the no-layers decision, current Go behavior, private SSM access, Terraform value preservation and confirmed runtime checks. Those notes and step 5's results are committed in `5e9a6d4`. The brief README status and lesson summaries were updated for session handoff. The full README lesson wrap-up and user-run destroy remain; step 6 stays unchecked.
 
 Left out on purpose:
 

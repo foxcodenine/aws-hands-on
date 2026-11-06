@@ -10,7 +10,9 @@ The deployed configuration uses `/hands-on/06/<stage>`. The old `aws-hands-on` p
 
 The SSM interface endpoint is defined in both private subnets, with private DNS, VPC DNS hostnames and an endpoint security group allowing TCP 443 from the Lambda group. The user reported a successful apply of these changes. The assistant has not independently inspected AWS; runtime evidence comes from the user's CLI output and logs.
 
-The implementation is committed in `c61460b`, following `a826765` and `e7868bd`. Subsequent progress updates record the user's apply and runtime results in documentation only. Inspect Git when resuming and preserve any uncommitted work.
+The application implementation is committed in `c61460b`, following `a826765` and `e7868bd`. Runtime verification, query explanations and the reviewed configuration notes are committed in `5e9a6d4` (after progress commit `8acfc2e`), confirmed from local Git history on 2026-11-06. The worktree was clean before this final handover update. These latest changes are documentation only and remain uncommitted unless the user commits them. Inspect Git when resuming and preserve any uncommitted work.
+
+The README status and lesson summaries now reflect the completed runtime check. The fuller lesson 7 README wrap-up is deliberately left for the next session. At the user's request, `handover-prompt.txt` was also updated: read current context, distinguish code and documentation commits, avoid repeating completed checks, report cleanup status and wait for instructions before making changes. The stack was last reported deployed; destruction has not been confirmed. Remind the user to run the destroy workflow before ending the session, but never run it on their behalf.
 
 The cache baseline is confirmed by the user's 2026-11-05 Logs Insights screenshot: two misses and six hits across `prod_001` and `prod_002`, with hits around 1.3–1.4 ms. After switching caching off and deleting older logs, the user supplied a query result with three scanned records and no `cache read` matches, then acknowledged this expected behavior. Their Terraform plan has no SSM parameter changes while the value is false; it separately proposes Lambda package and API deployment changes, described below.
 
@@ -92,7 +94,7 @@ On 2026-11-05 the user reported passing tests after the Go formatting fix, then 
 
 ## Next implementation work
 
-1. Continue step 6 with the tutorial README summary: what was built, what was tested and what tripped the user up. The existing configuration notes have been reviewed and updated; the README has not been changed in this step. The lesson summary in `docs/refreshers/07-runtime-settings.md` also still describes step 5 as pending; bring that status up to date with the README work.
+1. Continue step 6 with the full tutorial README wrap-up: what was built and what tripped the user up. The existing configuration notes are reviewed and committed. The README's brief status and both lesson-summary status files have been brought up to date for handoff; the fuller README write-up is still next. Explain the small edit before making it.
 2. Step 5 is complete: cache reads stopped while disabled, hits returned after restoring true, the plan preserved the changed parameter, the warning query had no rows, and HTTP 200 was confirmed for both cache settings with screenshots.
 3. The two recent queries are explained line by line in `docs/logs-insights.md`. Both are under "Queries I've used". No further query or HTTP confirmation is pending for step 5.
 4. The Terraform plan while the parameter was false preserved it. The plan separately proposed eight Lambda ZIP hash updates and an API Gateway deployment replacement/stage update (1 add, 9 change, 1 destroy). The cause of those differences remains unconfirmed; do not apply just to test settings.
