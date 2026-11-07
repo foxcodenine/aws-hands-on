@@ -7,8 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"06-online_store_product_catalog_api/internal/awsconfig"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 )
 
@@ -24,7 +25,7 @@ const (
 // The SDK calls this service ssm, short for Systems Manager.
 func NewClient(ctx context.Context) (*ssm.Client, error) {
 	// Step 1: load the AWS Region and credentials.
-	cfg, err := config.LoadDefaultConfig(ctx)
+	cfg, err := awsconfig.Load(ctx)
 
 	if err != nil {
 		return nil, fmt.Errorf("load AWS config: %w", err)

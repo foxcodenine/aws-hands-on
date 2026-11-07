@@ -1705,7 +1705,7 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
 
 ##### Part A — On my machine only
 
-- [ ] **1a. One place for AWS config.**
+- [x] **1a. One place for AWS config.**
 
   - Create `internal/awsconfig` with `Load(ctx)`, calling `config.LoadDefaultConfig`.
   - Use it in `db.NewClient`, `storage.NewClient` and the settings' Parameter Store client.
@@ -1714,6 +1714,8 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
   **Why:** AWS config supplies the region, credentials, retries and HTTP settings. Steps 1b and 2 can then set retry and timeout behavior in one place for all three clients.
 
   **Check:** from `golang/`, `go build ./...` and `go test -tags unit ./...` pass, with behavior unchanged. *Files:* `awsconfig/awsconfig.go`, `db/client.go`, `storage/client.go`, the settings' client. *New:* shared AWS config.
+
+  **Built and checked, 2026-11-07:** after an explanation, I authorized this step. `awsconfig.Load(ctx)` delegates to the existing SDK loader, and the three client constructors now call it. Existing error handling, SDK defaults and settings refresh behavior are unchanged. `go build ./...` and `go test -tags unit ./...` passed with Go 1.27.3 and `GOCACHE=/tmp/aws06-awsconfig-go-cache`. No dependencies changed; no Terraform, AWS commands or `./build.sh` were run. Review the short function and one caller before step 1b.
 
 - [ ] **1b. Explicit retry settings.**
 

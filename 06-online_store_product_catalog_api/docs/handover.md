@@ -1,18 +1,20 @@
 # 06 — Session handover
 
-Updated 2026-11-06. Read the root [AGENTS.md](../../AGENTS.md) for working rules and [plan.md](./plan.md) for the checks. This file records the stopping point and the context needed to resume.
+Updated 2026-11-07. Read the root [AGENTS.md](../../AGENTS.md) for working rules and [plan.md](./plan.md) for the checks. This file records the stopping point and the context needed to resume.
 
 ## Resume here
 
-**Current work is lesson 7, module 1, step 6 — Notes and clean-up.** Steps 0, 1, 2, 3a, 3b, 4a, 4b and 5 are checked. The runtime setting-change test is complete by user confirmation on 2026-11-06. The user approved reviewing the configuration notes; `docs/notes/07-1-configuration.md` is now updated with the no-layers decision, implemented behavior, Terraform value preservation and confirmed runtime results. Next: the README summary, then user-run cleanup. Do not repeat the deployment-repair or settings-toggle work unless a new error appears.
+**Current work is lesson 7, module 2, step 1a — One place for AWS config.** On 2026-11-07 the user asked about this step, understood its purpose after a short explanation, and authorized implementation with "okay proceed". `internal/awsconfig.Load(ctx)` now calls `config.LoadDefaultConfig(ctx)`, and the DynamoDB, S3 and Parameter Store constructors use it. The existing error handling, SDK defaults and application settings behavior are preserved. No explicit retries or HTTP timeouts have been added yet. Validation results for this step are recorded below.
+
+Module 1's steps through 5 are checked. The user said they thought step 6 was complete in the other session, but the local README and plan still show its wrap-up and cleanup pending. Successful destruction has not been explicitly confirmed. Preserve that distinction: do not tick module 1's step 6 or report the stack destroyed without confirmation. This does not prevent the authorized local Go work. Do not repeat the completed deployment repair or settings-toggle checks.
 
 The deployed configuration uses `/hands-on/06/<stage>`. The old `aws-hands-on` prefix failed because Parameter Store reserves names beginning with `aws` or `ssm`. The shared Terraform local drives parameter names, Lambda `CONFIG_PATH` and IAM ARN references. Keep this corrected prefix.
 
 The SSM interface endpoint is defined in both private subnets, with private DNS, VPC DNS hostnames and an endpoint security group allowing TCP 443 from the Lambda group. The user reported a successful apply of these changes. The assistant has not independently inspected AWS; runtime evidence comes from the user's CLI output and logs.
 
-The application implementation is committed in `c61460b`, following `a826765` and `e7868bd`. Runtime verification, query explanations and the reviewed configuration notes are committed in `5e9a6d4` (after progress commit `8acfc2e`), confirmed from local Git history on 2026-11-06. The worktree was clean before this final handover update. These latest changes are documentation only and remain uncommitted unless the user commits them. Inspect Git when resuming and preserve any uncommitted work.
+At the start of this session, HEAD was `b52a9a1` (`docs(06): update session handover and lesson 7 progress`) and the worktree was clean. The prior application implementation is committed in `c61460b`; runtime verification, query explanations and reviewed notes are in `5e9a6d4`. Step 1a's new Go package, three constructor changes and this progress documentation are uncommitted until the user commits them. Inspect Git when resuming and preserve any uncommitted work.
 
-The README status and lesson summaries now reflect the completed runtime check. The fuller lesson 7 README wrap-up is deliberately left for the next session. At the user's request, `handover-prompt.txt` was also updated: read current context, distinguish code and documentation commits, avoid repeating completed checks, report cleanup status and wait for instructions before making changes. The stack was last reported deployed; destruction has not been confirmed. Remind the user to run the destroy workflow before ending the session, but never run it on their behalf.
+The README status and lesson summaries reflect the completed module 1 runtime check, but their wrap-up status has not been reconciled with the user's tentative step 6 completion report. `handover-prompt.txt` directs new sessions to current context and distinguishes implementation, validation and cleanup. The stack was last explicitly reported deployed; destruction has not been confirmed. The user runs cleanup, never the assistant.
 
 The cache baseline is confirmed by the user's 2026-11-05 Logs Insights screenshot: two misses and six hits across `prod_001` and `prod_002`, with hits around 1.3–1.4 ms. After switching caching off and deleting older logs, the user supplied a query result with three scanned records and no `cache read` matches, then acknowledged this expected behavior. Their Terraform plan has no SSM parameter changes while the value is false; it separately proposes Lambda package and API deployment changes, described below.
 
@@ -37,6 +39,7 @@ The current code uses a plain `Settings` value or a `Refresher`. Keep the direct
 
 | File | Responsibility |
 |---|---|
+| [awsconfig/awsconfig.go](../golang/internal/awsconfig/awsconfig.go) | `Load(ctx)` prepares the AWS SDK configuration used by the DynamoDB, S3 and Parameter Store client constructors. It currently delegates to `config.LoadDefaultConfig` without extra options. |
 | [settings/settings.go](../golang/internal/settings/settings.go) | `Settings` holds `CacheEnabled` and `ProductTTL`. `Defaults()` returns cache enabled and a one-hour product TTL. `Settings.Current(ctx, now)` returns those values directly. |
 | [settings/parameter_store.go](../golang/internal/settings/parameter_store.go) | `NewClient(ctx)` prepares the SDK client. `Load(ctx, client, path)` reads both parameters with `GetParameters` and converts their text values. |
 | [settings/refresh.go](../golang/internal/settings/refresh.go) | `NewRefresher(client, path)` starts with defaults. `Refresher.Current(ctx, now)` reuses values or calls `Load` when due. |
@@ -75,6 +78,8 @@ Terraform defines the parameters, `CONFIG_PATH` and SSM permissions using the co
 
 ## Validation already performed
 
+**Module 2, step 1a, 2026-11-07:** `go build ./...` and `go test -tags unit ./...` passed from `golang/`, using Go 1.27.3 and `GOCACHE=/tmp/aws06-awsconfig-go-cache`. The four changed Go files were formatted. The new function delegates directly to the existing SDK loader; no new tests or dependencies were added. Step 1a is checked in the plan. No integration/e2e tests, `./build.sh`, Terraform commands, AWS calls or remote CI checks were run in this session. The earlier validation below is historical.
+
 These checks passed during the implementation, from `golang/`:
 
 ```bash
@@ -94,15 +99,14 @@ On 2026-11-05 the user reported passing tests after the Go formatting fix, then 
 
 ## Next implementation work
 
-1. Continue step 6 with the full tutorial README wrap-up: what was built and what tripped the user up. The existing configuration notes are reviewed and committed. The README's brief status and both lesson-summary status files have been brought up to date for handoff; the fuller README write-up is still next. Explain the small edit before making it.
-2. Step 5 is complete: cache reads stopped while disabled, hits returned after restoring true, the plan preserved the changed parameter, the warning query had no rows, and HTTP 200 was confirmed for both cache settings with screenshots.
-3. The two recent queries are explained line by line in `docs/logs-insights.md`. Both are under "Queries I've used". No further query or HTTP confirmation is pending for step 5.
-4. The Terraform plan while the parameter was false preserved it. The plan separately proposed eight Lambda ZIP hash updates and an API Gateway deployment replacement/stage update (1 add, 9 change, 1 destroy). The cause of those differences remains unconfirmed; do not apply just to test settings.
-5. Leave step 6 unchecked until its documentation and user-run destroy are complete. The stack was last reported deployed; destruction has not been confirmed. Module 2 follows this cleanup.
+1. Review the small `awsconfig.Load` function and one changed client constructor with the user. Pause for understanding before adding more behavior.
+2. Next is module 2, step 1b: explain standard SDK retries, three total attempts and a maximum one-second wait, then wait for authorization before implementing it. Step 2's two-second HTTP timeout is separate and remains unimplemented.
+3. Reconcile module 1's step 6 when the user confirms what was completed in the other session. Its checkbox remains open, and successful destruction is unconfirmed. Do not repeat its completed runtime checks.
+4. The earlier Terraform plan preserved the manually edited parameter but separately proposed eight Lambda ZIP hash updates and an API Gateway deployment replacement/stage update (1 add, 9 change, 1 destroy). Their cause remains unconfirmed; do not apply just to test settings.
 
 Existing Lambda environments may retain defaults from a failed settings load until another refresh is due. Step 5 allows about five minutes of requests for changed parameters to take effect. The settings WARN query has now been used; no rows means no matching warnings in the selected logs and time range, not proof that all functions refreshed successfully.
 
-Runtime-change checks are complete. Documentation and user-run destruction are next. Lesson 7, module 2's SDK retry settings, per-attempt timeout and Lambda deadline work remain planned. Its two-second per-attempt limit is separate from the settings loader's existing one-second limit. The decision remains **no circuit breaker**.
+Module 1's runtime-change checks are complete. Module 2's shared AWS configuration is implemented; explicit retries, per-attempt timeout and Lambda deadline work remain planned. Its two-second per-attempt limit is separate from the settings loader's existing one-second limit. The decision remains **no circuit breaker**.
 
 Lessons 8–12 are planned, not implemented. Course study is ahead of coding: courses 7–12 are read and planned, and the next Skill Builder course is 13; implementation still resumes in lesson 7. The scope and deferred choices are in `AGENTS.md` and `plan.md`. The older package review remains in progress: storage, models and db are reviewed; other packages have not all been reviewed. The GitHub Actions workflow review is complete and is not the active task.
 
