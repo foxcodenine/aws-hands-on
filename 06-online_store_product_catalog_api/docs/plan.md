@@ -1730,7 +1730,7 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
 
   **Built and checked, 2026-11-07:** `awsconfig.Load` now supplies a fresh standard retryer for each service client, with `MaxAttempts = 3` and `MaxBackoff = time.Second`. The SDK keeps its retry checks, backoff and retry quota. A unit test confirms standard mode, three total attempts, delays within one second and separate retryers, even when environment variables request adaptive mode and seven attempts. `go build ./...` and `go test -tags unit ./...` passed. No dependencies changed, and no AWS or Terraform commands were run. The two-second HTTP timeout remains in step 2.
 
-- [ ] **2. A time limit per attempt.**
+- [x] **2. A time limit per attempt.**
 
   - Set a two-second HTTP client timeout in `internal/awsconfig`.
   - Apply it to the DynamoDB, S3 and Parameter Store clients.
@@ -1738,6 +1738,8 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
   - Keep Parameter Store's one-second read deadline from module 1; the shorter limit takes effect first.
 
   **Check:** from `golang/`, `go build ./...` and `go test -tags unit ./...` pass. *New:* HTTP timeouts.
+
+  **Built and checked, 2026-11-08:** `awsconfig.Load` creates the SDK's HTTP client with `WithTimeout(2 * time.Second)` and supplies it through `config.WithHTTPClient`. All three service constructors already use this configuration. The existing standard retry settings are retained, and Parameter Store's one-second read context still takes precedence. The configuration unit test now also checks the HTTP timeout. Build and unit tests passed using `GOCACHE=/tmp/aws06-awsconfig-go-cache`. No dependencies changed; no Terraform, AWS commands or `./build.sh` were run. The whole-request deadline and timeout-to-503 handling remain in steps 3–4.
 
 - [ ] **3. A deadline for the whole request.**
 

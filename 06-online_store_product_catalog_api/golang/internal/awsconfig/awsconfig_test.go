@@ -9,9 +9,10 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 )
 
-func TestLoadRetrySettings(t *testing.T) {
+func TestLoadConfiguration(t *testing.T) {
 	// Arrange: use local values and keep the machine's AWS files out of this test.
 	directory := t.TempDir()
 	t.Setenv("AWS_CONFIG_FILE", filepath.Join(directory, "config"))
@@ -31,6 +32,16 @@ func TestLoadRetrySettings(t *testing.T) {
 	// Assert: the application chooses standard retries even with other env settings.
 	if err != nil {
 		t.Fatalf("load AWS config: %v", err)
+	}
+
+	client, ok := cfg.HTTPClient.(*awshttp.BuildableClient)
+
+	if !ok {
+		t.Fatalf("HTTP client type = %T, want *awshttp.BuildableClient", cfg.HTTPClient)
+	}
+
+	if client.GetTimeout() != 2*time.Second {
+		t.Errorf("HTTP timeout = %v, want two seconds", client.GetTimeout())
 	}
 
 	if cfg.Retryer == nil {
