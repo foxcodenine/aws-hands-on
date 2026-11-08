@@ -4,7 +4,7 @@ My own build of the online store from the Skill Builder *AWS Developer* learning
 
 ## What I have built so far
 
-Phase 1, lessons 3 to 5, and phase 2's lesson 6 — a product catalog API, one Lambda per route, backed by DynamoDB with a cache in front, and product photos in S3:
+Phase 1, lessons 3 to 5, and phase 2's lessons 6 and 7 so far — a product catalog API, one Lambda per route, backed by DynamoDB with a cache in front, and product photos in S3:
 
 ```text
 API Gateway (REST API, stage: dev)
@@ -33,7 +33,8 @@ S3: aws-hands-on-06-dev-product-images-<account-id> (private, versioned)
 - **Lesson 5:** testing in three tiers, and errors a client can use. Every error answers `{"error": {"code", "message", "request_id"}}`, validation problems come back as a `details` list, and a DynamoDB that is still throttling after the SDK's retries answers 503 instead of 500. Every log line carries the same request id, so one Logs Insights query finds the call a customer complains about. Every Lambda has a 10-second timeout.
 - **Lesson 6, module 1:** product photos. DynamoDB keeps the product, S3 keeps the photo, and the product stores the photo's key. The photo never passes through Lambda: `upload_url` and `image_url` hand out presigned links that last an hour, and the client talks to S3 directly. An upload link only accepts `image/jpeg`. When a photo lands, S3 calls `process_image`, which saves its key, size and time on the product. Old photos move to cheaper storage on their own, and each photo Lambda has its own small role.
 - **Lesson 6, module 2:** a cache. `CachedProductRepository` sits in front of the DynamoDB repository with the same methods: reads look in the cache first (a product for an hour, a list for 30 minutes), and writes delete the copies they make out of date. A cache that fails only costs speed: a WARN, and the answer from DynamoDB. The cache is ElastiCache Serverless for Valkey, inside a VPC; the Lambdas moved in next to it, with a free gateway endpoint back to DynamoDB, and security groups that only let the Lambdas reach the cache. `CACHE_ENDPOINT` switches it on. Measured: about 1.4 ms from the cache against 4 ms from DynamoDB for one product.
-- **Lesson 7, module 1 — runtime check complete:** Parameter Store holds the cache switch and product TTL under `/hands-on/06/<stage>`, reached through a private SSM endpoint. I verified the cache switch without redeploying: cache-read lines stopped while disabled and hits returned after restoring true, with HTTP 200 for both settings and no matching settings-refresh warnings. Terraform preserved the manually edited value. The [configuration notes](./docs/notes/07-1-configuration.md) are updated; the lesson wrap-up and cleanup remain in [step 6](./docs/plan.md).
+- **Lesson 7, module 1 — runtime check complete:** Parameter Store holds the cache switch and product TTL under `/hands-on/06/<stage>`, reached through a private SSM endpoint. I verified the cache switch without redeploying: cache-read lines stopped while disabled and hits returned after restoring true, with HTTP 200 for both settings and no matching settings-refresh warnings. Terraform preserved the manually edited value. The [configuration notes](./docs/notes/07-1-configuration.md) are updated; the fuller README wrap-up remains to be reconciled in [the plan](./docs/plan.md). I confirmed a destroy on 2026-11-08, then recreated the stack for module 2.
+- **Lesson 7, module 2 — recovery check pending:** shared AWS configuration sets standard retries, three total attempts, waits of at most one second and a normal two-second HTTP timeout. Product and photo handlers stop dependency work one second before Lambda's deadline. DynamoDB throttling and timeouts return the existing 503 error response. I verified a real 503 using a temporary one-millisecond timeout. Two seconds is restored locally and unit checked; I still need to commit/push, apply again and confirm HTTP 200 plus green e2e tests. The stack remains deployed with the one-millisecond trial until that recovery apply.
 
 See the [lesson summaries](./docs/refreshers/index.md) for the architecture, implementation and validation covered in each lesson.
 
@@ -42,7 +43,7 @@ For continuing in a new session, the [session handover](./docs/handover.md) reco
 ## Project structure
 
 - `golang/cmd/` — one small entrypoint per Lambda
-- `golang/internal/` — `api` (the handlers and response helpers), `models` (the product, and the input rules), `repository` (DynamoDB, the cached wrapper in front of it, and an in-memory copy for the tests), `cache` (Valkey, plus an in-memory cache for the tests), `settings` (cache options and Parameter Store refresh), `storage` (presigned links for the photos), `db` (the DynamoDB client) and `logging` (copied from 05)
+- `golang/internal/` — `api` (the handlers and response helpers), `models` (the product, and the input rules), `repository` (DynamoDB, the cached wrapper in front of it, and an in-memory copy for the tests), `cache` (Valkey, plus an in-memory cache for the tests), `settings` (cache options and Parameter Store refresh), `awsconfig` (shared SDK configuration, retries and HTTP timeout), `storage` (presigned links for the photos), `db` (the DynamoDB client) and `logging` (copied from 05)
 - `golang/e2e/` — the end-to-end tests, run against the deployed API
 - `golang/build.sh` — compiles every folder in `cmd/` into `build/<name>/bootstrap`
 - `golang/http/products.http` — requests for trying the deployed API by hand
@@ -79,7 +80,7 @@ cd ../terraform && terraform apply
 terraform output -raw api_url    # paste into @baseUrl in products.http
 ```
 
-When I stop for the day: the **destroy** button, or `terraform destroy`. The cache bills by the hour, and with the Lambdas inside the VPC the destroy takes a few minutes; I let it finish.
+When I stop for the day: the **destroy** button, or `terraform destroy`. The cache bills by the hour. Lambda network interfaces can outlast the functions during VPC cleanup, so I let the destroy finish; my 2026-11-08 destroy was still waiting after 18 minutes before it eventually completed.
 
 ## Test the Go code
 

@@ -1,6 +1,6 @@
 # Settings in Parameter Store
 
-**Updated 2026-11-06:** I deployed the parameters, permissions and private SSM endpoint, then verified changing the cache setting without redeploying. Lesson 7, module 1 is tested through step 5. The README update and cleanup are next.
+**Updated 2026-11-08:** I deployed the parameters, permissions and private SSM endpoint, then verified changing the cache setting without redeploying. Module 1's runtime check is complete. I confirmed a destroy on 2026-11-08, then recreated the stack for module 2's timeout trial. The [handover](../handover.md) records the current recovery check and the remaining README write-up status.
 
 ## What I built
 
