@@ -1717,7 +1717,7 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
 
   **Built and checked, 2026-11-07:** after an explanation, I authorized this step. `awsconfig.Load(ctx)` delegates to the existing SDK loader, and the three client constructors now call it. Existing error handling, SDK defaults and settings refresh behavior are unchanged. `go build ./...` and `go test -tags unit ./...` passed with Go 1.27.3 and `GOCACHE=/tmp/aws06-awsconfig-go-cache`. No dependencies changed; no Terraform, AWS commands or `./build.sh` were run. Review the short function and one caller before step 1b.
 
-- [ ] **1b. Explicit retry settings.**
+- [x] **1b. Explicit retry settings.**
 
   - Set retry options in `internal/awsconfig` for all three AWS clients.
   - Use **standard** mode: backoff, jitter and a retry quota to limit repeated calls to a struggling service.
@@ -1727,6 +1727,8 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
   Go's `MaxAttempts` includes the first call. The course's boto3 example counts retries, so the same number there allows one extra call. Keep adaptive mode out of this step; it can delay even the first request.
 
   **Check:** a unit test reads the configured retryer and confirms three total attempts, as in the course demo. *New:* explicit retry settings.
+
+  **Built and checked, 2026-11-07:** `awsconfig.Load` now supplies a fresh standard retryer for each service client, with `MaxAttempts = 3` and `MaxBackoff = time.Second`. The SDK keeps its retry checks, backoff and retry quota. A unit test confirms standard mode, three total attempts, delays within one second and separate retryers, even when environment variables request adaptive mode and seven attempts. `go build ./...` and `go test -tags unit ./...` passed. No dependencies changed, and no AWS or Terraform commands were run. The two-second HTTP timeout remains in step 2.
 
 - [ ] **2. A time limit per attempt.**
 
