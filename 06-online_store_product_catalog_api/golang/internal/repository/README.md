@@ -46,6 +46,10 @@ Duplicate IDs are rejected. Updates require a matching version and increase it b
 
 Product lookups use the table's `id` key. Category queries use the `category-index` global secondary index. List reads do not handle pagination yet.
 
+## Errors
+
+I use `isTemporary` to recognize DynamoDB throttling, expired context deadlines, HTTP/network timeouts and AWS timeout error codes, including inside wrapped errors. All six DynamoDB methods return `ErrUnavailable` for these failures, so API handlers return `503` and the client can try again later. Other unexpected errors remain separate and produce `500`. Duplicate IDs, missing products and version conflicts keep their existing responses.
+
 ## Tests
 
 The three unit test files use in-memory stores/caches or fixed SDK replies, without AWS calls. From 06's `golang/` directory:

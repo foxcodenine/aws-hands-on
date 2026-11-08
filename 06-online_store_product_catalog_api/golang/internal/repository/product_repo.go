@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
@@ -29,7 +30,7 @@ var ErrProductNotFound = errors.New("product not found")
 // The product has changed since the client read it, so the API returns 409 Conflict.
 var ErrVersionConflict = errors.New("product was modified by another user")
 
-// ErrUnavailable means DynamoDB is limiting requests, even after SDK retries.
+// ErrUnavailable means a DynamoDB call was throttled or timed out.
 // The API returns 503 Service Unavailable: the client can try again later.
 var ErrUnavailable = errors.New("service temporarily unavailable")
 
@@ -69,8 +70,8 @@ func (r *ProductRepository) GetProduct(ctx context.Context, id string) (models.P
 	// Step 2: send the request and check for errors.
 	response, err := r.client.GetItem(ctx, input)
 
-	// If DynamoDB still limits requests after SDK retries, return ErrUnavailable.
-	if isThrottled(err) {
+	// Return ErrUnavailable if the call was throttled or timed out.
+	if isTemporary(err) {
 		return models.Product{}, false, fmt.Errorf("%w: get product %s: %v", ErrUnavailable, id, err)
 	}
 
@@ -109,7 +110,7 @@ func (r *ProductRepository) GetAllProducts(ctx context.Context) ([]models.Produc
 	// Step 2: send the request and check for errors.
 	response, err := r.client.Scan(ctx, input)
 
-	if isThrottled(err) {
+	if isTemporary(err) {
 		return nil, fmt.Errorf("%w: scan products: %v", ErrUnavailable, err)
 	}
 
@@ -143,7 +144,7 @@ func (r *ProductRepository) GetProductsByCategory(ctx context.Context, category 
 	// Step 2: send the request and check for errors.
 	response, err := r.client.Query(ctx, input)
 
-	if isThrottled(err) {
+	if isTemporary(err) {
 		return nil, fmt.Errorf("%w: query products in %s: %v", ErrUnavailable, category, err)
 	}
 
@@ -187,8 +188,8 @@ func (r *ProductRepository) InsertProduct(ctx context.Context, product models.Pr
 		return ErrProductExists
 	}
 
-	// Step 5: handle throttling or any other write error.
-	if isThrottled(err) {
+	// Step 5: handle throttling, timeouts or any other write error.
+	if isTemporary(err) {
 		return fmt.Errorf("%w: insert product %s: %v", ErrUnavailable, product.ID, err)
 	}
 
@@ -265,8 +266,8 @@ func (r *ProductRepository) UpdateProduct(ctx context.Context, product models.Pr
 		return models.Product{}, ErrVersionConflict
 	}
 
-	// Step 5: handle throttling or any other update error.
-	if isThrottled(err) {
+	// Step 5: handle throttling, timeouts or any other update error.
+	if isTemporary(err) {
 		return models.Product{}, fmt.Errorf("%w: update product %s: %v", ErrUnavailable, product.ID, err)
 	}
 
@@ -325,8 +326,8 @@ func (r *ProductRepository) SetImage(ctx context.Context, id, key string, size i
 		return ErrProductNotFound
 	}
 
-	// Step 5: handle throttling or any other update error.
-	if isThrottled(err) {
+	// Step 5: handle throttling, timeouts or any other update error.
+	if isTemporary(err) {
 		return fmt.Errorf("%w: set image for product %s: %v", ErrUnavailable, id, err)
 	}
 
@@ -361,22 +362,34 @@ func decodeProducts(items []map[string]types.AttributeValue) ([]models.Product, 
 
 // ---------------------------------------------------------------------
 
-// isThrottled checks whether an error means DynamoDB is limiting requests.
+// isTemporary checks whether a call was throttled or timed out.
 // The SDK handles retries; callers use this result to return ErrUnavailable.
-func isThrottled(err error) bool {
+func isTemporary(err error) bool {
 
-	// Step 1: find an AWS API error, including inside wrapped errors.
-	// No match (including nil) means this is not a throttling error.
+	// Step 1: check whether the request's context deadline expired.
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+
+	// Step 2: check for an HTTP or network timeout, including wrapped errors.
+	var networkErr net.Error
+
+	if errors.As(err, &networkErr) && networkErr.Timeout() {
+		return true
+	}
+
+	// Step 3: find an AWS API error. No match includes nil.
 	var apiErr smithy.APIError
 
 	if !errors.As(err, &apiErr) {
 		return false
 	}
 
-	// Step 2: return true for these DynamoDB request-limit error codes.
-	// smithy.APIError lets us read the code from different AWS error types.
+	// Step 4: check AWS's throttling and timeout error codes.
 	switch apiErr.ErrorCode() {
 	case "ProvisionedThroughputExceededException", "ThrottlingException", "RequestLimitExceeded":
+		return true
+	case "RequestTimeout", "RequestTimeoutException":
 		return true
 	}
 

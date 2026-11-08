@@ -29,7 +29,7 @@ Each product and photo handler prepares one request context and passes it to rep
 
 API error responses contain an `error` object with `code` and `message`. Validation errors also include `details`. When available, `request_id` identifies the Lambda invocation, not the user.
 
-`repository.ErrUnavailable` returns `503`; other repository or signing failures return `500`. Internal error details stay in the logs, not the response.
+The DynamoDB repository returns `ErrUnavailable` for throttling and timeouts, including an expired request deadline. The handler answers `503` with `service_unavailable`, the existing try-again-later message and the request ID. Other repository or signing failures return `500`. Internal error details stay in the logs, not the response.
 
 ## Tests
 

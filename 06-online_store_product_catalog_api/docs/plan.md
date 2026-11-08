@@ -1765,7 +1765,7 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
 
   **Built and checked, 2026-11-08:** all seven repository-using handlers call `requestContext` once and defer its cancel function. Their existing repository and signer calls use the returned context. `ProcessImage` shares one context across the whole event; `options` has no dependency calls and needs no change. A tagged unit test uses plain structs to record contexts across all handlers, both query branches and two S3 records. It checks the deadline is exactly one second earlier, the request ID is preserved, the context is shared and canceled on return, and Lambda's original context stays active. Build and the full unit suite passed with `GOCACHE=/tmp/aws06-awsconfig-go-cache`. Existing tests without deadlines still pass. No dependencies, Terraform or AWS changes; timeout-to-503 handling remains in step 4.
 
-- [ ] **4. Return 503 for timeouts.**
+- [x] **4. Return 503 for timeouts.**
 
   - Rename `isThrottled` from lesson 5 to `isTemporary`.
   - Recognize both throttling and timeout errors.
@@ -1773,6 +1773,8 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
   - Keep other unexpected errors as 500 responses.
 
   **Check:** unit tests map throttling and timeout errors to `ErrUnavailable`, but leave another AWS error unmapped. A handler with an expired deadline returns 503 without waiting. *Seen in lesson 5.*
+
+  **Built and checked, 2026-11-08:** `isTemporary` replaces `isThrottled` in all six DynamoDB repository methods. It recognizes wrapped context deadlines, HTTP/network timeouts and AWS timeout codes alongside the existing throttling codes. Other errors, including cancellation without a timeout, are not classified as temporary. Unit tests check classification and all six methods' mapping, plus the real GET handler/repository/SDK path with fixed HTTP errors. Both a timed-out attempt and an expired request deadline return the existing 503 response with `service_unavailable` and `request_id`; an expired request makes no HTTP attempt. Build and the full unit suite passed with `GOCACHE=/tmp/aws06-awsconfig-go-cache`. No dependencies, Terraform or AWS changes. The live timeout check remains in step 5.
 
 ##### Part B — Deploy, check, and write it down
 

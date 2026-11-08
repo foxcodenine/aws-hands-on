@@ -10,12 +10,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambdacontext"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 )
 
 // ---------------------------------------------------------------------
@@ -103,6 +106,24 @@ func (s brokenStore) UpdateProduct(ctx context.Context, product models.Product) 
 
 func (s brokenStore) SetImage(ctx context.Context, id, key string, size int64, uploadedAt string) error {
 	return s.Err
+}
+
+// ---------------------------------------------------------------------
+
+// timeoutHTTPClient records attempts and returns a fixed error without AWS access.
+type timeoutHTTPClient struct {
+	Calls int
+	Err   error
+}
+
+func (c *timeoutHTTPClient) Do(request *http.Request) (*http.Response, error) {
+	c.Calls++
+
+	if c.Err != nil {
+		return nil, c.Err
+	}
+
+	return nil, errors.New("unexpected HTTP attempt")
 }
 
 // ---------------------------------------------------------------------
@@ -739,6 +760,69 @@ func TestFailReturns503WhenUnavailable(t *testing.T) {
 
 			if c.resp.Body != want {
 				t.Errorf("Body = %s, want %s", c.resp.Body, want)
+			}
+		})
+	}
+}
+
+// ---------------------------------------------------------------------
+
+func TestGetReturns503ForTimeouts(t *testing.T) {
+	cases := []struct {
+		name             string
+		requestExpired   bool
+		httpError        error
+		wantHTTPAttempts int
+	}{
+		{name: "request deadline", requestExpired: true, wantHTTPAttempts: 0},
+		{name: "HTTP attempt timeout", httpError: os.ErrDeadlineExceeded, wantHTTPAttempts: 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange: use the real repository and SDK with a fixed HTTP error.
+			transport := &timeoutHTTPClient{Err: tc.httpError}
+			client := dynamodb.New(dynamodb.Options{
+				Region:           "eu-west-1",
+				Credentials:      aws.AnonymousCredentials{},
+				HTTPClient:       transport,
+				RetryMaxAttempts: 1,
+			})
+			repo := repository.NewProductRepository(client, "test-products")
+			h := NewProductHandler(repo)
+			deadline := time.Now().Add(10 * time.Second)
+
+			if tc.requestExpired {
+				// Less than a second remains, so requestContext expires immediately.
+				deadline = time.Now().Add(500 * time.Millisecond)
+			}
+
+			ctx, cancel := context.WithDeadline(context.Background(), deadline)
+			defer cancel()
+			ctx = lambdacontext.NewContext(ctx, &lambdacontext.LambdaContext{
+				AwsRequestID: "timeout-test",
+			})
+
+			// Act
+			response, err := h.Get(ctx, getEvent("prod_001"))
+
+			// Assert: the client gets a usable error response with its request ID.
+			if err != nil {
+				t.Fatalf("handler failed: %v", err)
+			}
+
+			if response.StatusCode != http.StatusServiceUnavailable {
+				t.Fatalf("status = %d, want 503", response.StatusCode)
+			}
+
+			want := `{"error":{"code":"service_unavailable","message":"Service temporarily unavailable. Please try again later.","request_id":"timeout-test"}}`
+
+			if response.Body != want {
+				t.Errorf("body = %s, want %s", response.Body, want)
+			}
+
+			if transport.Calls != tc.wantHTTPAttempts {
+				t.Errorf("HTTP attempts = %d, want %d", transport.Calls, tc.wantHTTPAttempts)
 			}
 		})
 	}
