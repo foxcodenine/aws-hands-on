@@ -1741,16 +1741,27 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
 
   **Built and checked, 2026-11-08:** `awsconfig.Load` creates the SDK's HTTP client with `WithTimeout(2 * time.Second)` and supplies it through `config.WithHTTPClient`. All three service constructors already use this configuration. The existing standard retry settings are retained, and Parameter Store's one-second read context still takes precedence. The configuration unit test now also checks the HTTP timeout. Build and unit tests passed using `GOCACHE=/tmp/aws06-awsconfig-go-cache`. No dependencies changed; no Terraform, AWS commands or `./build.sh` were run. The whole-request deadline and timeout-to-503 handling remain in steps 3–4.
 
-- [ ] **3. A deadline for the whole request.**
+- [x] **3a. Prepare a request context.**
 
+  - Add a shared `requestContext` helper in `internal/api`.
   - Read the deadline from the context Lambda gives the handler.
   - Set a request deadline one second earlier.
-  - Pass that context through the request's calls so they stop when its deadline expires.
   - Leave contexts without a deadline unchanged, including the usual unit test contexts.
+  - Return a cancel function so handlers can release the timer when they finish.
 
-  This leaves time to return an API response before Lambda's timeout. Step 4 maps timeout errors to 503.
+  This leaves time to return an API response before Lambda's timeout. Build and commit the helper before wiring the handlers in 3b. Step 4 maps timeout errors to 503.
 
-  **Check:** unit tests confirm that an expired deadline stops work promptly and that contexts without a deadline stay unchanged. *New:* request deadlines.
+  **Check:** unit tests confirm the earlier deadline, immediate cancellation when that deadline has already passed, preserved request IDs and unchanged contexts without a deadline. *Files:* `api/request_context.go` and its tagged unit test. *New:* request deadlines.
+
+  **Built and checked, 2026-11-08:** step 3 was split before implementation into the helper (3a) and handler wiring (3b), to keep each change small. `requestContext(ctx)` returns a context whose deadline is one second before the supplied deadline, plus its cancel function. Without a deadline, it returns the same context and a cancel function that does nothing. Tagged unit tests cover the deadline, immediate expiry when less than one second remains, preserved request IDs and cancellation without canceling the parent. Build and the full unit suite passed. The helper is not called by handlers yet; review and commit 3a before 3b. No dependencies, Terraform or AWS changes.
+
+- [ ] **3b. Pass the request context through the handlers.**
+
+  - Call `requestContext` at the start of the product and photo handlers, including `ProcessImage`.
+  - Defer the cancel function until the handler returns.
+  - Pass the returned context through repository and signing calls so they stop when its deadline expires.
+
+  **Check:** build and unit tests pass; handler tests confirm repository and signer calls receive the earlier deadline. *Files:* `api/product_handler.go`, `api/image_handler.go` and their tests (the same wiring in each handler). *Recap:* 3a's request context.
 
 - [ ] **4. Return 503 for timeouts.**
 

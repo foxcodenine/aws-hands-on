@@ -4,7 +4,9 @@ Updated 2026-11-08. Read the root [AGENTS.md](../../AGENTS.md) for working rules
 
 ## Resume here
 
-**Current work is lesson 7, module 2, completed through step 2 — A time limit per attempt.** The user authorized this step with "proceed" after an explanation on 2026-11-08. `internal/awsconfig.Load(ctx)` now supplies the SDK HTTP client with a two-second timeout, alongside the standard retryer with three total attempts and maximum one-second backoff. The DynamoDB, S3 and Parameter Store constructors use this configuration. Parameter Store keeps its one-second overall read context, which can end work sooner. Build and unit checks passed. The whole-request deadline and timeout-to-503 handling remain unimplemented. Pause for understanding before step 3.
+**Current work is lesson 7, module 2, completed through step 3a — Prepare a request context.** The user authorized step 3 with "okay procedd" on 2026-11-08. Before editing, step 3 was split into 3a (helper and tests) and 3b (handler wiring) to keep the changes small and separately reviewable. `api/request_context.go` now defines `requestContext(ctx)`, which returns a child context with a deadline one second earlier and a cancel function. Without a deadline it returns the original context and a cancel function that does nothing. Build and unit tests passed. The helper is not used by handlers yet. Pause for review and the user's 3a commit before implementing 3b. Timeout-to-503 handling is still step 4.
+
+Steps 1a–2 are complete: `internal/awsconfig.Load(ctx)` configures a two-second HTTP timeout, standard retries, three total attempts and a maximum one-second backoff for DynamoDB, S3 and Parameter Store. Parameter Store keeps its one-second overall read context, which can end work sooner.
 
 Module 1's steps through 5 are checked. The user said they thought step 6 was complete in the other session, but the local README and plan still show its wrap-up and cleanup pending. Successful destruction has not been explicitly confirmed. Preserve that distinction: do not tick module 1's step 6 or report the stack destroyed without confirmation. This does not prevent the authorized local Go work. Do not repeat the completed deployment repair or settings-toggle checks.
 
@@ -12,7 +14,7 @@ The deployed configuration uses `/hands-on/06/<stage>`. The old `aws-hands-on` p
 
 The SSM interface endpoint is defined in both private subnets, with private DNS, VPC DNS hostnames and an endpoint security group allowing TCP 443 from the Lambda group. The user reported a successful apply of these changes. The assistant has not independently inspected AWS; runtime evidence comes from the user's CLI output and logs.
 
-Step 1a is committed in `3508397` and step 1b in `cf04c58` (`feat(06): configure standard AWS retries with three total attempts`). Before step 2, Git showed a clean worktree, with the branch two commits ahead of `origin/main`. Step 2's HTTP timeout, updated configuration test and progress documentation remain uncommitted until the user commits them. The prior application implementation is in `c61460b`; runtime verification and reviewed notes are in `5e9a6d4`. Inspect Git when resuming and preserve any uncommitted work.
+Step 1a is committed in `3508397`, step 1b in `cf04c58`, and step 2 in `d3f3860` (`feat(06): limit AWS HTTP attempts to two seconds`). Before 3a, Git showed a clean worktree, with the branch three commits ahead of `origin/main`. Step 3a's helper, tagged unit test and progress documentation remain uncommitted until the user commits them. The prior application implementation is in `c61460b`; runtime verification and reviewed notes are in `5e9a6d4`. Inspect Git when resuming and preserve any uncommitted work.
 
 The README status and lesson summaries reflect the completed module 1 runtime check, but their wrap-up status has not been reconciled with the user's tentative step 6 completion report. `handover-prompt.txt` directs new sessions to current context and distinguishes implementation, validation and cleanup. The stack was last explicitly reported deployed; destruction has not been confirmed. The user runs cleanup, never the assistant.
 
@@ -39,6 +41,7 @@ The current code uses a plain `Settings` value or a `Refresher`. Keep the direct
 
 | File | Responsibility |
 |---|---|
+| [api/request_context.go](../golang/internal/api/request_context.go) | `requestContext(ctx)` reserves one second before the parent deadline. It preserves contexts without deadlines. Tested, but handler wiring remains in step 3b. |
 | [awsconfig/awsconfig.go](../golang/internal/awsconfig/awsconfig.go) | `Load(ctx)` prepares SDK configuration for DynamoDB, S3 and Parameter Store. The SDK HTTP client has a two-second timeout. `config.WithRetryer` supplies a new `retry.Standard` per client, with `MaxAttempts = 3` and `MaxBackoff = time.Second`. |
 | [settings/settings.go](../golang/internal/settings/settings.go) | `Settings` holds `CacheEnabled` and `ProductTTL`. `Defaults()` returns cache enabled and a one-hour product TTL. `Settings.Current(ctx, now)` returns those values directly. |
 | [settings/parameter_store.go](../golang/internal/settings/parameter_store.go) | `NewClient(ctx)` prepares the SDK client. `Load(ctx, client, path)` reads both parameters with `GetParameters` and converts their text values. |
@@ -78,6 +81,8 @@ Terraform defines the parameters, `CONFIG_PATH` and SSM permissions using the co
 
 ## Validation already performed
 
+**Module 2, step 3a, 2026-11-08:** `go build ./...` and `go test -tags unit ./...` passed using `GOCACHE=/tmp/aws06-awsconfig-go-cache`. Three tests in `api/request_context_test.go` cover subtracting one second, preserving Lambda request IDs, cancellation of the child without canceling the parent, immediate expiry when the remaining budget is less than one second, and unchanged contexts without deadlines. No sleeps or AWS calls are needed. Only the helper is tested here; handler propagation tests belong to 3b. No dependencies, Terraform, AWS commands, `./build.sh`, integration/e2e tests or remote CI checks were added or run.
+
 **Module 2, step 2, 2026-11-08:** `go build ./...` and `go test -tags unit ./...` passed using `GOCACHE=/tmp/aws06-awsconfig-go-cache`. `TestLoadConfiguration` now checks the HTTP client's two-second timeout as well as the existing retry assertions. The settings unit tests, including the one-second refresh deadline and earlier parent deadline, passed too. Files were formatted and no dependencies changed. No live AWS calls, Terraform commands, `./build.sh`, integration/e2e tests or remote CI checks were run. These checks verify local configuration and existing unit behavior; deployed timeout verification remains in module 2's step 5.
 
 **Module 2, step 1b, 2026-11-07:** `go build ./...` and `go test -tags unit ./...` passed, using the same Go version and cache recorded for step 1a below. `awsconfig_test.go` has the `unit` tag and Arrange / Act / Assert comments. It isolates local AWS files and supplies test credentials without making service requests. The test checks standard mode, three total attempts, delays within one second and fresh retryers for separate clients, despite conflicting retry environment variables. No new dependencies, AWS calls, Terraform commands, integration/e2e tests or `./build.sh` runs were needed.
@@ -103,14 +108,14 @@ On 2026-11-05 the user reported passing tests after the Go formatting fix, then 
 
 ## Next implementation work
 
-1. Review step 2's two HTTP-client setup lines and the `config.WithHTTPClient` option with the user. Pause for understanding before adding more behavior.
-2. Next is module 2, step 3: explain a request context deadline one second before Lambda's deadline, then wait for authorization before implementing it. Contexts without a deadline stay unchanged. Step 4's timeout-to-503 mapping is separate and remains unimplemented.
+1. Review the short `requestContext` helper and its return values with the user. The cancel function releases the child's timer; when no deadline exists it does nothing. The user commits 3a before the next part.
+2. Next is module 2, step 3b: explain calling the helper once at the start of each product/photo handler, deferring cancel and passing the returned context to all repository and signer calls. Include `ProcessImage`; `options` has no repository or signer work. Add handler propagation tests using simple data structs. Wait for authorization before implementing this wiring. Step 4's timeout-to-503 mapping remains separate and unimplemented.
 3. Reconcile module 1's step 6 when the user confirms what was completed in the other session. Its checkbox remains open, and successful destruction is unconfirmed. Do not repeat its completed runtime checks.
 4. The earlier Terraform plan preserved the manually edited parameter but separately proposed eight Lambda ZIP hash updates and an API Gateway deployment replacement/stage update (1 add, 9 change, 1 destroy). Their cause remains unconfirmed; do not apply just to test settings.
 
 Existing Lambda environments may retain defaults from a failed settings load until another refresh is due. Step 5 allows about five minutes of requests for changed parameters to take effect. The settings WARN query has now been used; no rows means no matching warnings in the selected logs and time range, not proof that all functions refreshed successfully.
 
-Module 1's runtime-change checks are complete. Module 2's shared AWS configuration, explicit retries and two-second HTTP timeout are implemented and unit checked; the Lambda request deadline and timeout responses remain planned. The two-second per-attempt limit is separate from the settings loader's existing one-second limit. The decision remains **no circuit breaker**.
+Module 1's runtime-change checks are complete. Module 2's shared AWS configuration, explicit retries and two-second HTTP timeout are implemented and unit checked. The request deadline helper is tested but unused until 3b; timeout responses remain planned. The two-second per-attempt limit is separate from the settings loader's existing one-second limit. The decision remains **no circuit breaker**.
 
 Lessons 8–12 are planned, not implemented. Course study is ahead of coding: courses 7–12 are read and planned, and the next Skill Builder course is 13; implementation still resumes in lesson 7. The scope and deferred choices are in `AGENTS.md` and `plan.md`. The older package review remains in progress: storage, models and db are reviewed; other packages have not all been reviewed. The GitHub Actions workflow review is complete and is not the active task.
 
