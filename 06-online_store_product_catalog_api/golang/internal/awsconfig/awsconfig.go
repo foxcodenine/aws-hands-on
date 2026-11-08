@@ -13,9 +13,10 @@ import (
 // Load prepares the AWS SDK configuration shared by the service clients.
 func Load(ctx context.Context) (aws.Config, error) {
 
-	// Step 1: limit each HTTP attempt to two seconds.
+	// Step 1: use one millisecond to test timeout responses in AWS.
+	// Restore two seconds after this check.
 	client := awshttp.NewBuildableClient()
-	client = client.WithTimeout(2 * time.Second)
+	client = client.WithTimeout(time.Millisecond)
 
 	// Step 2: load AWS config with this HTTP client and retry settings.
 	return config.LoadDefaultConfig(ctx,

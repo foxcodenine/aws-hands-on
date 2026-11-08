@@ -1791,6 +1791,8 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
 
   **Check:** the deliberately short timeout returns 503. After restoring it, `GET /products/prod_001` returns 200 and end-to-end tests are green. *New:* checking a deployed timeout.
 
+  **In progress, 2026-11-08:** I authorized preparing the deliberate timeout test. `awsconfig.go` now temporarily uses `time.Millisecond`; its configuration unit test expects the same temporary value so the CI test job can pass. Build and unit tests passed locally. The workflow is unchanged: I still commit/push and run **apply** on `main`. After Terraform applies, its end-to-end tests may fail because the timeout is deliberately too short; that failure does not by itself mean the deployment failed. No deployment or live 503 result has been confirmed yet. After the 503 check, restore both the source timeout and test expectation to two seconds, then redeploy and confirm normal reads and green e2e tests. This checkbox stays unticked until the full check passes.
+
 - [ ] **6. Write down the decisions and clean up.**
 
   - Add a short resilience table to the README, following the course's advice to make trade-offs explicit.

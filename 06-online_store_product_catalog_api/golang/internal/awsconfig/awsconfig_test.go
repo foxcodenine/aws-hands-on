@@ -40,8 +40,9 @@ func TestLoadConfiguration(t *testing.T) {
 		t.Fatalf("HTTP client type = %T, want *awshttp.BuildableClient", cfg.HTTPClient)
 	}
 
-	if client.GetTimeout() != 2*time.Second {
-		t.Errorf("HTTP timeout = %v, want two seconds", client.GetTimeout())
+	// Temporary for the deployed timeout check; restore two seconds afterward.
+	if client.GetTimeout() != time.Millisecond {
+		t.Errorf("HTTP timeout = %v, want one millisecond for the deployed timeout check", client.GetTimeout())
 	}
 
 	if cfg.Retryer == nil {
