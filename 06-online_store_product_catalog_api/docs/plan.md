@@ -1755,13 +1755,15 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
 
   **Built and checked, 2026-11-08:** step 3 was split before implementation into the helper (3a) and handler wiring (3b), to keep each change small. `requestContext(ctx)` returns a context whose deadline is one second before the supplied deadline, plus its cancel function. Without a deadline, it returns the same context and a cancel function that does nothing. Tagged unit tests cover the deadline, immediate expiry when less than one second remains, preserved request IDs and cancellation without canceling the parent. Build and the full unit suite passed. The helper is not called by handlers yet; review and commit 3a before 3b. No dependencies, Terraform or AWS changes.
 
-- [ ] **3b. Pass the request context through the handlers.**
+- [x] **3b. Pass the request context through the handlers.**
 
   - Call `requestContext` at the start of the product and photo handlers, including `ProcessImage`.
   - Defer the cancel function until the handler returns.
   - Pass the returned context through repository and signing calls so they stop when its deadline expires.
 
-  **Check:** build and unit tests pass; handler tests confirm repository and signer calls receive the earlier deadline. *Files:* `api/product_handler.go`, `api/image_handler.go` and their tests (the same wiring in each handler). *Recap:* 3a's request context.
+  **Check:** build and unit tests pass; handler tests confirm repository and signer calls receive the earlier deadline. *Files:* `api/product_handler.go`, `api/image_handler.go`, `api/handler_context_test.go` (the same wiring in each handler). *Recap:* 3a's request context.
+
+  **Built and checked, 2026-11-08:** all seven repository-using handlers call `requestContext` once and defer its cancel function. Their existing repository and signer calls use the returned context. `ProcessImage` shares one context across the whole event; `options` has no dependency calls and needs no change. A tagged unit test uses plain structs to record contexts across all handlers, both query branches and two S3 records. It checks the deadline is exactly one second earlier, the request ID is preserved, the context is shared and canceled on return, and Lambda's original context stays active. Build and the full unit suite passed with `GOCACHE=/tmp/aws06-awsconfig-go-cache`. Existing tests without deadlines still pass. No dependencies, Terraform or AWS changes; timeout-to-503 handling remains in step 4.
 
 - [ ] **4. Return 503 for timeouts.**
 

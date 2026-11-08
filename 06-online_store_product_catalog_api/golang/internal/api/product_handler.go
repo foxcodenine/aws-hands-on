@@ -62,6 +62,12 @@ func NewProductHandler(repo ProductStore) ProductHandler {
 
 // Get serves GET /products/{id}, returning one product as JSON.
 func (h *ProductHandler) Get(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+
+	// requestContext returns a context that expires one second before Lambda times out.
+	// This leaves time to return the response.
+	ctx, cancel := requestContext(ctx)
+	defer cancel()
+
 	// Step 1: read the product ID from the URL's {id} path parameter.
 	productID := req.PathParameters["id"]
 
@@ -90,6 +96,12 @@ func (h *ProductHandler) Get(ctx context.Context, req events.APIGatewayProxyRequ
 // Query serves GET /products and returns a product list as JSON.
 // Adding ?category=Electronics requests only that category's products.
 func (h *ProductHandler) Query(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+
+	// requestContext returns a context that expires one second before Lambda times out.
+	// This leaves time to return the response.
+	ctx, cancel := requestContext(ctx)
+	defer cancel()
+
 	// Step 1: read the optional category. Missing or empty means no filter.
 	category := req.QueryStringParameters["category"]
 
@@ -116,6 +128,12 @@ func (h *ProductHandler) Query(ctx context.Context, req events.APIGatewayProxyRe
 
 // Insert serves POST /products, validates the input and creates a new product.
 func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+
+	// requestContext returns a context that expires one second before Lambda times out.
+	// This leaves time to return the response.
+	ctx, cancel := requestContext(ctx)
+	defer cancel()
+
 	// Step 1: decode JSON into a map to check which fields the client sent.
 	var body map[string]any
 	err := json.Unmarshal([]byte(req.Body), &body)
@@ -184,6 +202,12 @@ func (h *ProductHandler) Insert(ctx context.Context, req events.APIGatewayProxyR
 
 // Update serves PUT /products/{id} and updates an existing product.
 func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+
+	// requestContext returns a context that expires one second before Lambda times out.
+	// This leaves time to return the response.
+	ctx, cancel := requestContext(ctx)
+	defer cancel()
+
 	// Step 1: read the product ID from the URL, not the request body.
 	productID := req.PathParameters["id"]
 
@@ -248,6 +272,12 @@ func (h *ProductHandler) Update(ctx context.Context, req events.APIGatewayProxyR
 // It saves each product photo's key, size and upload time.
 // Returning a save error lets Lambda retry the event.
 func (h *ProductHandler) ProcessImage(ctx context.Context, event events.S3Event) error {
+
+	// requestContext returns a context that expires one second before Lambda times out.
+	// This leaves time to return success or an error for the event.
+	ctx, cancel := requestContext(ctx)
+	defer cancel()
+
 	for _, record := range event.Records {
 		// Step 1: decode S3's object key; in the event, "+" represents a space.
 		// If decoding fails, skip this record; retrying cannot fix its key.

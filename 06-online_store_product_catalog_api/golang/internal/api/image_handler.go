@@ -52,6 +52,11 @@ type uploadURLResponse struct {
 // makes the link; the photo itself never goes through Lambda.
 func (h *ImageHandler) UploadURL(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 
+	// requestContext returns a context that expires one second before Lambda times out.
+	// This leaves time to return the response.
+	ctx, cancel := requestContext(ctx)
+	defer cancel()
+
 	// Step 1: read the product ID from the URL.
 	productID := req.PathParameters["id"]
 
@@ -106,6 +111,11 @@ type downloadURLResponse struct {
 // It returns a temporary link to the product's photo in the private S3 bucket.
 // The client downloads the photo directly from S3, not through Lambda.
 func (h *ImageHandler) DownloadURL(ctx context.Context, req events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+
+	// requestContext returns a context that expires one second before Lambda times out.
+	// This leaves time to return the response.
+	ctx, cancel := requestContext(ctx)
+	defer cancel()
 
 	// Step 1: read the product ID from the URL.
 	productID := req.PathParameters["id"]

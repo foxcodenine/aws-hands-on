@@ -5,6 +5,7 @@ I use this package to handle product API requests and S3 photo-upload events. It
 ## Files
 
 - [response.go](./response.go) — shared JSON responses, CORS headers, error messages and Lambda request IDs.
+- [request_context.go](./request_context.go) — reserves one second before Lambda's deadline for returning a result.
 - [options.go](./options.go) — answers the browser's CORS preflight check with an empty `200` response.
 - [product_handler.go](./product_handler.go) — reads, lists, creates and updates products. `ProcessImage` also saves uploaded photo details.
 - [image_handler.go](./image_handler.go) — returns temporary S3 upload and download links.
@@ -14,6 +15,8 @@ I use this package to handle product API requests and S3 photo-upload events. It
 The Lambda entrypoints in [cmd/](../../cmd/) create the handlers with a repository and signer. `ProductStore` and `ImageSigner` list the methods needed, letting unit tests use simple replacements.
 
 The [repository package](../repository/README.md) handles product storage and caching. The [storage package](../storage/README.md) creates the S3 links.
+
+Each product and photo handler prepares one request context and passes it to repository and signing calls. Its deadline is one second before Lambda's, and the handler releases its timer when it returns. `ProcessImage` shares that context across the whole event. Contexts without deadlines stay unchanged for local calls and tests.
 
 ## Products and photos
 
@@ -30,7 +33,7 @@ API error responses contain an `error` object with `code` and `message`. Validat
 
 ## Tests
 
-The four unit test files cover responses, CORS, product requests and photo handling. They use an in-memory repository and fixed URLs or errors, without AWS calls.
+The unit tests cover responses, CORS, product requests, photo handling and request deadlines. They use an in-memory repository and plain structs with fixed data or recorded contexts, without AWS calls.
 
 From 06's `golang/` directory:
 
