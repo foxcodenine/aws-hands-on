@@ -1,6 +1,6 @@
 # Lesson 7 — Runtime settings and resilience
 
-**Status, 2026-11-10:** module 1's runtime checks are complete and its configuration notes are reviewed; its fuller README wrap-up remains to be reconciled. Module 2's steps through 5 are built and checked, including the live 503 and recovery HTTP 200/e2e pass. The normal two-second timeout is committed in `1ad90d8`. Step 6's README decision table and first-person resilience notes are written. Final user-run cleanup remains unconfirmed; the stack is deployed and step 6 stays unchecked.
+**Status, 2026-11-10:** module 1's runtime checks are complete and its configuration notes are reviewed; its fuller README wrap-up remains to be reconciled. Module 2's steps through 5 are built and checked, including the live 503 and recovery HTTP 200/e2e pass. The normal two-second timeout is committed in `1ad90d8`. Step 6's README decision table and first-person resilience notes are written. Step 6 is complete with cleanup explicitly deferred on 2026-11-10 so the user can reuse the deployed stack for the next lesson.
 
 ## Reading the settings
 
@@ -62,7 +62,7 @@ The settings code handles defaults for missing or invalid values and product TTL
 | Module 2, steps 3a–3b: request deadlines | Helper and handler wiring built and checked; committed in `8171f10` and `060d921` |
 | Module 2, step 4: timeout-to-503 mapping | Built and checked; committed in `f2abeae` |
 | Module 2, step 5: deployed timeout test | Complete; live 503, restoration in `1ad90d8`, recovery HTTP 200 and e2e pass confirmed |
-| Module 2, step 6: decisions and cleanup | Decision table and notes written; final user-run destroy pending |
+| Module 2, step 6: decisions and cleanup | Complete; decision table/notes written, cleanup explicitly deferred for continuation |
 
 `vpc.tf` defines a private SSM interface endpoint in both private subnets, an endpoint security group accepting HTTPS from the Lambda group, and private DNS. The VPC's DNS hostnames are enabled. This supplies the connection path to Parameter Store; the existing DynamoDB gateway endpoint serves DynamoDB separately. The user confirmed applying these network changes and completing the runtime cache-switch check.
 
@@ -88,9 +88,9 @@ Unit tests check configuration, deadline behavior, context propagation and error
 
 ## Next step
 
-Finish module 2, step 6. The [README table](../../README.md#resilience-decisions) and [resilience notes](../notes/07-2-resilience.md) are written and cover all five required services/flows. The user can read them and run the destroy workflow. Keep step 6 unchecked until cleanup is confirmed. The current API and detailed evidence are in [handover.md](../handover.md).
+Explain and agree lesson 8's proposed queue steps. The [README table](../../README.md#resilience-decisions) and [resilience notes](../notes/07-2-resilience.md) are written and cover all five required services/flows. Module 2 step 6 is checked; the user chose to defer cleanup and reuse the stack. Do not require destroy before continuing. The current API and detailed evidence are in [handover.md](../handover.md).
 
-The stack is deployed with recovery checks complete and documentation written. Final cleanup is pending. The previous long destroy completed; it is not an active blocker. Any future Terraform dependency hardening needs a separate explanation and authorization.
+The stack is deployed with recovery checks complete and documentation written. Cleanup is intentionally deferred for the next lesson. The previous long destroy completed; it is not an active blocker. Any future Terraform dependency hardening needs a separate explanation and authorization.
 
 ## References
 

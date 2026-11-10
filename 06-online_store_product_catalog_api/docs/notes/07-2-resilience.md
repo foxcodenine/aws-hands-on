@@ -103,4 +103,4 @@ For the live check, I temporarily changed the HTTP timeout to one millisecond an
 
 I restored two seconds in both the source and configuration test, committed it in `1ad90d8`, and deployed again. On 2026-11-10, `GET /products/prod_001` returned HTTP 200 with the expected product, and I confirmed the recovery e2e tests passed. Step 5 is complete; I do not need to repeat the failure trial.
 
-My final cleanup is still pending until I run the destroy workflow and confirm it finishes. The [handover](../handover.md) records the current API and stack status.
+On 2026-11-10 I chose to defer cleanup and reuse the deployed infrastructure for the next lesson. Destroying between lessons is not required; the cache and SSM interface endpoint continue to incur charges while I keep them. The [handover](../handover.md) records the current API and stack status.

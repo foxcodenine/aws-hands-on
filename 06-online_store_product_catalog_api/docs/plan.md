@@ -1795,20 +1795,20 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
 
   **Recovery check passed by user confirmation, 2026-11-10:** `GET https://yusqgys9tg.execute-api.eu-west-1.amazonaws.com/dev/products/prod_001` returned HTTP 200 and the expected Wireless Headphones JSON at 18:43 UTC. I also confirmed the recovery workflow's e2e tests passed. An initial 403 came from a duplicated `/dev/dev` path; the corrected path worked. Both halves of step 5 are complete. Next is step 6's decision table, notes and user-run cleanup; do not repeat the deployments or timeout trial.
 
-- [ ] **6. Write down the decisions and clean up.**
+- [x] **6. Write down the decisions (cleanup deferred).**
 
   - Add a short resilience table to the README, following the course's advice to make trade-offs explicit.
   - Include rows for DynamoDB, the cache, Parameter Store, S3 presigning and the S3 trigger.
   - Record each one's protection, the reason for it and the lesson or step that added it.
   - Note that presigning does not call S3, while the S3 trigger runs asynchronously with two Lambda retries and a DLQ deferred under "After the course".
   - Write `docs/notes/07-2-resilience.md` in first person, explaining how the decisions apply to 06 in Go.
-  - Run the **destroy** workflow.
+  - Cleanup is deferred by my 2026-11-10 decision: keep the deployed stack for the next lesson and run the **destroy** workflow when I finish using it.
 
   *Recap:* cache protections come from lesson 6; settings protections come from module 1.
 
   **Check:** every listed service or flow has a row with its protections and reasons.
 
-  **Documentation written, 2026-11-10:** the README now has all five service/flow rows, with protections, reasons and lesson/step references. `docs/notes/07-2-resilience.md` explains timeouts, SDK retries, backoff/jitter, request deadlines, 503 errors, fallback, the circuit-breaker decision, isolation and the asynchronous trigger's separate retries and deferred DLQ. The table was checked against the current code and AWS's documented defaults. This is documentation only; no Go, Terraform or AWS checks were rerun. The current stack is still deployed. Final user-run destroy is unconfirmed, so step 6 stays unchecked.
+  **Documentation written, 2026-11-10:** the README now has all five service/flow rows, with protections, reasons and lesson/step references. `docs/notes/07-2-resilience.md` explains timeouts, SDK retries, backoff/jitter, request deadlines, 503 errors, fallback, the circuit-breaker decision, isolation and the asynchronous trigger's separate retries and deferred DLQ. The table was checked against the current code and AWS's documented defaults. This is documentation only; no Go, Terraform or AWS checks were rerun. The current stack is still deployed. I then chose to keep the existing infrastructure for the next lesson rather than destroy and recreate it. The documentation check passes, so step 6 is complete with cleanup explicitly deferred. The stack is still deployed; idle charges continue. Lesson 8's proposed steps still need agreement before implementation.
 
 **Not built, and why** (decided 2026-10-03):
 
