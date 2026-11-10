@@ -1,7 +1,7 @@
 # Keep failed upload notifications for 14 days so I can inspect them.
 resource "aws_sqs_queue" "image_uploads_dlq" {
   name                      = "${local.name}-image-uploads-dlq"
-  message_retention_seconds = 1209600
+  message_retention_seconds = 1209600  // 14 days
 }
 
 resource "aws_sqs_queue" "image_uploads" {

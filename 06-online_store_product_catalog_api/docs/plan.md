@@ -1851,7 +1851,7 @@ The direct trigger from lesson 6 has no DLQ: after Lambda's two retries of a fun
 
 ##### Part A — Terraform
 
-- [ ] **1. The queue and dead-letter queue.**
+- [x] **1. The queue and dead-letter queue.**
 
   - Create `aws-hands-on-06-dev-image-uploads-dlq` first.
   - Set its message retention to 14 days, the SQS maximum.
@@ -1865,7 +1865,7 @@ The direct trigger from lesson 6 has no DLQ: after Lambda's two retries of a fun
 
   **Check:** `terraform plan` shows the two queues and the redrive policy. *New:* SQS.
 
-  **Written, 2026-11-10:** I authorized step 1 with "doit" after the explanation. `terraform/sqs.tf` defines both standard queues using `local.name`, a 14-day DLQ retention period, a 60-second main-queue visibility timeout and an inline redrive policy with `maxReceiveCount = 5`. The DLQ ARN reference makes Terraform create it before the main queue. S3 notifications and Lambda wiring stay as they are until their own steps. The user-run validation and plan are pending, so step 1 stays unchecked; these queues are not confirmed deployed. I am keeping the existing stack for continuation.
+  **Written, 2026-11-10:** I authorized step 1 with "doit" after the explanation. `terraform/sqs.tf` defines both standard queues using `local.name`, a 14-day DLQ retention period, a 60-second main-queue visibility timeout and an inline redrive policy with `maxReceiveCount = 5`. The DLQ ARN reference makes Terraform create it before the main queue. S3 notifications and Lambda wiring stay as they are until their own steps. The user supplied the GitHub Actions plan on 2026-11-10: both queues are planned with the expected names, 60-second main visibility timeout and 14-day DLQ retention. The redrive policy is computed until the referenced DLQ ARN exists; source sets `maxReceiveCount = 5`. The plan check passes and step 1 is checked; deployment is still unconfirmed. The total is 3 additions, 1 change and 1 destruction because the API Gateway deployment snapshot is also replaced and the stage updated. Its redeployment hash changed; the reason that hash changed is not established by the excerpt. No API, Lambda, VPC or subnet replacement is shown. I am keeping the existing stack for continuation.
 
 - [ ] **2. Send S3 notifications to the queue.**
 
