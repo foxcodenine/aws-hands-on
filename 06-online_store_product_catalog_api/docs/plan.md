@@ -1830,7 +1830,7 @@ Course reference: [Adding Asynchronous Processing](../../aws-skill-builder/train
 
 #### Module 1 — Queues and topics
 
-**Scope agreed 2026-10-04; the steps below are proposed, not agreed yet.**
+**Scope agreed 2026-10-04; step 1 agreed 2026-11-10. The remaining steps are proposed, not agreed yet.**
 
 The two messaging services have different jobs:
 
@@ -1864,6 +1864,8 @@ The direct trigger from lesson 6 has no DLQ: after Lambda's two retries of a fun
   Sixty seconds is six times Lambda's ten-second timeout. AWS recommends this minimum and at least five receives before moving a message to the DLQ, allowing several retry attempts. See [AWS's SQS configuration guidance](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html).
 
   **Check:** `terraform plan` shows the two queues and the redrive policy. *New:* SQS.
+
+  **Written, 2026-11-10:** I authorized step 1 with "doit" after the explanation. `terraform/sqs.tf` defines both standard queues using `local.name`, a 14-day DLQ retention period, a 60-second main-queue visibility timeout and an inline redrive policy with `maxReceiveCount = 5`. The DLQ ARN reference makes Terraform create it before the main queue. S3 notifications and Lambda wiring stay as they are until their own steps. The user-run validation and plan are pending, so step 1 stays unchecked; these queues are not confirmed deployed. I am keeping the existing stack for continuation.
 
 - [ ] **2. Send S3 notifications to the queue.**
 
