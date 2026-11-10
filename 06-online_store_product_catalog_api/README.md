@@ -34,7 +34,7 @@ S3: aws-hands-on-06-dev-product-images-<account-id> (private, versioned)
 - **Lesson 6, module 1:** product photos. DynamoDB keeps the product, S3 keeps the photo, and the product stores the photo's key. The photo never passes through Lambda: `upload_url` and `image_url` hand out presigned links that last an hour, and the client talks to S3 directly. An upload link only accepts `image/jpeg`. When a photo lands, S3 calls `process_image`, which saves its key, size and time on the product. Old photos move to cheaper storage on their own, and each photo Lambda has its own small role.
 - **Lesson 6, module 2:** a cache. `CachedProductRepository` sits in front of the DynamoDB repository with the same methods: reads look in the cache first (a product for an hour, a list for 30 minutes), and writes delete the copies they make out of date. A cache that fails only costs speed: a WARN, and the answer from DynamoDB. The cache is ElastiCache Serverless for Valkey, inside a VPC; the Lambdas moved in next to it, with a free gateway endpoint back to DynamoDB, and security groups that only let the Lambdas reach the cache. `CACHE_ENDPOINT` switches it on. Measured: about 1.4 ms from the cache against 4 ms from DynamoDB for one product.
 - **Lesson 7, module 1 — runtime check complete:** Parameter Store holds the cache switch and product TTL under `/hands-on/06/<stage>`, reached through a private SSM endpoint. I verified the cache switch without redeploying: cache-read lines stopped while disabled and hits returned after restoring true, with HTTP 200 for both settings and no matching settings-refresh warnings. Terraform preserved the manually edited value. The [configuration notes](./docs/notes/07-1-configuration.md) are updated; the fuller README wrap-up remains to be reconciled in [the plan](./docs/plan.md). I confirmed a destroy on 2026-11-08, then recreated the stack for module 2.
-- **Lesson 7, module 2 — recovery check pending:** shared AWS configuration sets standard retries, three total attempts, waits of at most one second and a normal two-second HTTP timeout. Product and photo handlers stop dependency work one second before Lambda's deadline. DynamoDB throttling and timeouts return the existing 503 error response. I verified a real 503 using a temporary one-millisecond timeout. Two seconds is restored locally and unit checked; I still need to commit/push, apply again and confirm HTTP 200 plus green e2e tests. The stack remains deployed with the one-millisecond trial until that recovery apply.
+- **Lesson 7, module 2 — deployed checks complete:** shared AWS configuration sets standard retries, three total attempts, waits of at most one second and a two-second HTTP timeout. Product and photo handlers stop dependency work one second before Lambda's deadline. DynamoDB throttling and timeouts return the existing 503 error response. I verified a real 503 with a temporary one-millisecond timeout, then restored two seconds and confirmed HTTP 200 plus green e2e tests on 2026-11-10. My decisions are below and in the [resilience notes](./docs/notes/07-2-resilience.md). Final cleanup remains in step 6; the stack is still deployed.
 
 See the [lesson summaries](./docs/refreshers/index.md) for the architecture, implementation and validation covered in each lesson.
 
@@ -103,6 +103,20 @@ cd golang
 API_URL=$(terraform -chdir=../terraform output -raw api_url) go test -tags e2e ./... -v
 ```
 
+## Resilience decisions
+
+I give each dependency a time limit and decide what the API can still do if it fails. All product and photo handlers share a request deadline one second before Lambda's ten-second timeout. That deadline can stop work before the individual limits below.
+
+| Service or flow | Protection | Why I chose it | Added in |
+|---|---|---|---|
+| DynamoDB | Standard SDK retries: at most three attempts, waits capped at one second and a two-second HTTP timeout per attempt. Throttling and timeouts become 503. | Product data is required; I return a clear temporary failure when the call cannot finish. | 5, steps 19–21; 7.2, steps 1a–4 |
+| Valkey cache | One-second connection limit, 500 ms per command, WARN and DynamoDB fallback. Failed saves or invalidations only log warnings. | The cache speeds up reads. Its failure should allow a successful database result through; failed invalidation can leave old copies until expiry. | 6.2, steps 2c and 5b |
+| Parameter Store | One-second limit for the whole load, five-minute reuse, last good settings or defaults on failure. SDK retries fit inside that deadline. | A slow configuration read should not stop product requests from using remembered settings. | 7.1, steps 1–2; 7.2, steps 1a–3b |
+| S3 presigning | Creates the link locally with the request context; links expire after an hour. A signing failure returns 500. | No upload or download passes through Lambda. Presigning makes no S3 request to retry; the client transfers the photo separately. | 6.1, step 3; 7.2, step 3b |
+| S3 photo trigger | The whole event shares the request deadline; DynamoDB calls use the SDK limits. Returned function errors get two additional asynchronous Lambda attempts by default. No DLQ yet. | I give a failed photo update another chance without holding an API request open. Failed events have no durable failure destination yet. | 6.1 photo trigger; 7.2, steps 1a–3b; defaults documented in 7.2, step 6 |
+
+I kept the SDK's retry logic and left out a circuit breaker. The photo trigger's default [asynchronous retries](https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html) retry the whole event, separately from SDK retries of one DynamoDB call. Its DLQ is tracked under "After the course" and proposed through SQS in lesson 8. The [resilience notes](./docs/notes/07-2-resilience.md) explain these choices and the remaining limits.
+
 ## What tripped me up
 
 - **Lambda names are capped at 64 characters.** Naming everything after the folder made `...-query_products` too long, so names use a short base: `aws-hands-on-06-dev-<function>`.
@@ -143,3 +157,10 @@ Lesson 6, module 2:
 - **Moving Lambdas into a VPC is slow.** AWS makes their network interfaces first, which took minutes on the apply.
 - **Green tests didn't prove the cache was used.** A cache that fails only logs a WARN and falls back to DynamoDB, so I checked the logs too.
 - **Security groups only made sense as a picture:** a bouncer on each door, letting only the Lambdas in to the cache.
+
+Lesson 7:
+
+- **AWS SDK configuration and application settings have different jobs.** `awsconfig` controls retries and HTTP timeouts for the AWS clients. `settings` controls the cache switch, product TTL and Parameter Store refresh.
+- **The deliberate failure makes normal e2e tests fail too.** With a one-millisecond timeout, I got the expected structured 503. After restoring two seconds and deploying again, I confirmed 200 and green e2e tests.
+- **A repeated stage name breaks the route.** `/dev/dev/products/prod_001` returned "Missing Authentication Token"; `/dev/products/prod_001` returned 200.
+- **A VPC destroy can outlast the functions.** My earlier destroy waited beyond 18 minutes for Lambda's network interfaces before completing. The early role deletion was a possible cleanup risk, not a proven cause of that delay.

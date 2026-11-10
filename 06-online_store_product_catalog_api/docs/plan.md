@@ -1778,7 +1778,7 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
 
 ##### Part B — Deploy, check, and write it down
 
-- [ ] **5. Check a real timeout response.**
+- [x] **5. Check a real timeout response.**
 
   - Temporarily set the per-attempt timeout to one millisecond.
   - Deploy with the **apply** workflow, as with the interlude's deliberate failure check.
@@ -1791,9 +1791,9 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
 
   **Check:** the deliberately short timeout returns 503. After restoring it, `GET /products/prod_001` returns 200 and end-to-end tests are green. *New:* checking a deployed timeout.
 
-  **In progress, 2026-11-08:** the one-millisecond trial is committed in `140cf1d`. After a destroy that I confirmed completed, I applied again and supplied the new API URL. The workflow reached its e2e step, where GET and POST failed with 503 as expected during this trial. My fresh-ID request returned HTTP 503, `service_unavailable`, the existing try-again-later message and request ID `cd48b0c5-e8f8-44e0-a7a2-b71c775fd73a` at 19:41 UTC. The deliberate failure half is confirmed. The assistant restored the source timeout and configuration-test expectation to two seconds and removed the temporary comments; build and unit tests passed locally. I still need to commit/push the restoration and run **apply** against the existing stack, then confirm `GET /products/prod_001` returns 200 and e2e tests pass. No destroy is needed between these deployments. This checkbox stays unticked until recovery is confirmed.
+  **Failure check passed, 2026-11-08:** the one-millisecond trial is committed in `140cf1d`. The workflow's e2e step failed with the expected 503s. My fresh-ID request returned HTTP 503, `service_unavailable`, the existing try-again-later message and request ID `cd48b0c5-e8f8-44e0-a7a2-b71c775fd73a` at 19:41 UTC. The assistant restored the source and test to two seconds and passed local build/unit checks. The restoration is committed in `1ad90d8`.
 
-  **Next session:** read [handover.md](./handover.md), carry the uncommitted two-second source/test restoration to the other computer through my Git commits, then continue the recovery apply. AWS still has the one-millisecond trial until that deployment. Do not repeat the confirmed failure check or mark recovery passed from the local tests alone.
+  **Recovery check passed by user confirmation, 2026-11-10:** `GET https://yusqgys9tg.execute-api.eu-west-1.amazonaws.com/dev/products/prod_001` returned HTTP 200 and the expected Wireless Headphones JSON at 18:43 UTC. I also confirmed the recovery workflow's e2e tests passed. An initial 403 came from a duplicated `/dev/dev` path; the corrected path worked. Both halves of step 5 are complete. Next is step 6's decision table, notes and user-run cleanup; do not repeat the deployments or timeout trial.
 
 - [ ] **6. Write down the decisions and clean up.**
 
@@ -1807,6 +1807,8 @@ Add DynamoDB time limits so a slow call leaves time for the handler to return an
   *Recap:* cache protections come from lesson 6; settings protections come from module 1.
 
   **Check:** every listed service or flow has a row with its protections and reasons.
+
+  **Documentation written, 2026-11-10:** the README now has all five service/flow rows, with protections, reasons and lesson/step references. `docs/notes/07-2-resilience.md` explains timeouts, SDK retries, backoff/jitter, request deadlines, 503 errors, fallback, the circuit-breaker decision, isolation and the asynchronous trigger's separate retries and deferred DLQ. The table was checked against the current code and AWS's documented defaults. This is documentation only; no Go, Terraform or AWS checks were rerun. The current stack is still deployed. Final user-run destroy is unconfirmed, so step 6 stays unchecked.
 
 **Not built, and why** (decided 2026-10-03):
 
