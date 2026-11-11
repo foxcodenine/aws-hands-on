@@ -58,8 +58,8 @@ func run() error {
 	// No S3 client or bucket setting is needed; photo details come from the event.
 	handler := api.NewProductHandler(repo)
 
-	// Step 5: start Lambda's event loop, using handler.ProcessImage for each invocation.
-	lambda.Start(handler.ProcessImage)
+	// Step 5: receive SQS batches containing S3 upload notifications.
+	lambda.Start(handler.ProcessImageQueue)
 
 	return nil
 }

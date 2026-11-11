@@ -1830,7 +1830,7 @@ Course reference: [Adding Asynchronous Processing](../../aws-skill-builder/train
 
 #### Module 1 — Queues and topics
 
-**Scope agreed 2026-10-04; steps 1–2 agreed 2026-11-10. The remaining steps are proposed, not agreed yet.**
+**Scope agreed 2026-10-04; steps 1–2 agreed 2026-11-10; step 3 agreed 2026-11-11. The remaining steps are proposed, not agreed yet.**
 
 The two messaging services have different jobs:
 
@@ -1867,7 +1867,7 @@ The direct trigger from lesson 6 has no DLQ: after Lambda's two retries of a fun
 
   **Written, 2026-11-10:** I authorized step 1 with "doit" after the explanation. `terraform/sqs.tf` defines both standard queues using `local.name`, a 14-day DLQ retention period, a 60-second main-queue visibility timeout and an inline redrive policy with `maxReceiveCount = 5`. The DLQ ARN reference makes Terraform create it before the main queue. S3 notifications and Lambda wiring stay as they are until their own steps. The user supplied the GitHub Actions plan on 2026-11-10: both queues are planned with the expected names, 60-second main visibility timeout and 14-day DLQ retention. The redrive policy is computed until the referenced DLQ ARN exists; source sets `maxReceiveCount = 5`. The plan check passes and step 1 is checked; deployment is still unconfirmed. The total is 3 additions, 1 change and 1 destruction because the API Gateway deployment snapshot is also replaced and the stage updated. Its redeployment hash changed; the reason that hash changed is not established by the excerpt. No API, Lambda, VPC or subnet replacement is shown. I am keeping the existing stack for continuation.
 
-- [ ] **2. Send S3 notifications to the queue.**
+- [x] **2. Send S3 notifications to the queue.**
 
   - Change lesson 6's bucket notification to target the main queue, keeping the `products/` prefix and `.jpg` suffix.
   - Add a **queue policy** allowing S3 to call `sqs:SendMessage`, restricted to this bucket's ARN.
@@ -1878,11 +1878,13 @@ The direct trigger from lesson 6 has no DLQ: after Lambda's two retries of a fun
 
   **Check:** `terraform plan` shows the notification changing, the queue policy added and the old Lambda permission removed. *New:* queue policies.
 
-  **Written, 2026-11-10:** I authorized step 2 with "do it" after the explanation. `terraform/sqs.tf` now attaches a policy allowing the S3 service to send to the main queue, restricted to the product-images bucket ARN and my account ID. `terraform/s3.tf` changes the existing notification to a queue destination with the same object-created events and `products/` / `.jpg` filters. It waits for the queue policy; the direct S3-to-Lambda permission is removed. Terraform formatting and whitespace checks pass. My GitHub Actions validation/plan check is pending, so step 2 stays unchecked. No apply is confirmed. I will deploy after the queue handler and event source mapping are ready in steps 3–4; applying this intermediate configuration would route notifications to a queue with no consumer yet.
+  **Written, 2026-11-10:** I authorized step 2 with "do it" after the explanation. `terraform/sqs.tf` now attaches a policy allowing the S3 service to send to the main queue, restricted to the product-images bucket ARN and my account ID. `terraform/s3.tf` changes the existing notification to a queue destination with the same object-created events and `products/` / `.jpg` filters. It waits for the queue policy; the direct S3-to-Lambda permission is removed. Terraform formatting and whitespace checks pass. The intermediate change was intended for planning only until steps 3–4 were ready. On 2026-11-11 I supplied a workflow screenshot showing the test and plan jobs green and the apply and seed steps successful, so step 2 is now checked and deployed. The overall apply job is red because the subsequent photo e2e test failed. `TestProductAPI` passed (6.29s); `TestProductPhotoFlow` failed (19.91s), with no `image_key` after 15 tries. The source now routes S3 notifications to SQS, but the Lambda still accepts direct S3 events and has no queue event source mapping. This explains the incomplete photo flow. Queue contents have not been independently inspected. Next: explain and agree step 3, then add the mapping/permissions in step 4 and deploy together; do not hide the failure by changing or skipping the test.
 
 ##### Part B — The Lambda reads the queue
 
-- [ ] **3. Process a batch of queue messages.**
+- [x] **3. Process a batch of queue messages.**
+
+  **Implementation agreed, 2026-11-11:** keep this to three Go files: add `api/image_queue_handler.go`, its tagged unit test, and switch `cmd/process_image/main.go` to the new `ProcessImageQueue` method. The queue handler reuses the existing `ProcessImage` method to save each decoded S3 event, preserving its deadline, key handling and metadata logic. The two new ideas are decoding the message body and returning a partial batch response. No new dependencies or Terraform connection in this step. Update log field documentation alongside the queue error log.
 
   - Change `process_image` to receive an SQS event with up to ten messages.
   - Decode each message's body as an S3 event, then process its records using lesson 6's `SetImage`.
@@ -1893,6 +1895,8 @@ The direct trigger from lesson 6 has no DLQ: after Lambda's two retries of a fun
   A standard queue can deliver a message more than once. Reprocessing the same photo event writes the same key and metadata again, so duplicate delivery is safe.
 
   **Check:** unit tests cover a successful batch, a batch reporting only its one failed message, and an S3 test message skipped without error. *New:* SQS events and partial batch responses.
+
+  **Built and checked, 2026-11-11:** `ProcessImageQueue` loops over the SQS batch, decodes each body, skips `s3:TestEvent` and calls the existing `ProcessImage` method for its S3 records. A failed decode, empty notification or save adds that SQS message ID to `BatchItemFailures`; later messages still run. The handler returns the response with a nil error so one failure does not fail the whole batch. `cmd/process_image/main.go` now registers this queue handler. Six tagged unit tests cover multiple messages/records, mixed successes and failures, S3 test messages, invalid payloads, repository errors and the same earlier deadline/request ID across messages. `go build ./...` and `go test -tags unit ./...` passed with `GOCACHE=/tmp/aws06-awsconfig-go-cache`. Formatting and whitespace checks pass. The new `message_id` error field and the existing all-errors query are documented in `logs-insights.md`; no query was run. No new dependencies, Terraform changes, AWS calls or deployed e2e checks in this step. The source is not confirmed deployed; step 4 must still connect polling, permissions and `ReportBatchItemFailures` before the photo flow can recover.
 
 - [ ] **4. Connect the queue to Lambda.**
 

@@ -101,6 +101,7 @@ Two `filter` lines one after the other mean "and"; I use that to keep each line 
 | `request_id` | everything a request logs (lesson 5), the same id the error answer shows |
 | `op`, `id` | ERROR lines and 503 WARNs: which operation, which product |
 | `err` | every failure: the error text |
+| `message_id` | `image queue message failed`: the SQS message that could not be decoded or processed (lesson 8, module 1, step 3); it is also returned in the batch failure list |
 | `status`, `code` | WARNs for 4xx answers, e.g. `404`, `not_found` |
 | `problems` | the validation WARN: what was wrong with the input |
 | `key` | cache lines (the cache key) and photo lines (the S3 key) |
@@ -221,7 +222,7 @@ Not run yet. When I use one, I check it works and move it up into "Queries I've 
 **Every error, newest first:**
 
 ```
-| fields @timestamp, @log, msg, op, id, err, request_id
+| fields @timestamp, @log, msg, op, id, message_id, err, request_id
 | filter level = "ERROR"
 | sort @timestamp desc
 | limit 50
