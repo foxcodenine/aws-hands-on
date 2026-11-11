@@ -1830,7 +1830,7 @@ Course reference: [Adding Asynchronous Processing](../../aws-skill-builder/train
 
 #### Module 1 — Queues and topics
 
-**Scope agreed 2026-10-04; steps 1–2 agreed 2026-11-10; step 3 agreed 2026-11-11. The remaining steps are proposed, not agreed yet.**
+**Scope agreed 2026-10-04; steps 1–2 agreed 2026-11-10; steps 3–4 agreed 2026-11-11. The remaining steps are proposed, not agreed yet.**
 
 The two messaging services have different jobs:
 
@@ -1901,13 +1901,15 @@ The direct trigger from lesson 6 has no DLQ: after Lambda's two retries of a fun
 - [ ] **4. Connect the queue to Lambda.**
 
   - Add an **event source mapping** from the queue to `process_image`.
-  - Set the batch size to ten.
+  - Set the batch size to ten and the batch window to zero seconds, as agreed on 2026-11-11. Ten is a maximum; the poller can invoke Lambda with fewer messages.
   - Enable `ReportBatchItemFailures` so Lambda uses the failed-message IDs returned in step 3.
   - Grant the Lambda role `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:GetQueueAttributes` on this queue only.
 
   Lambda manages polling and calls the handler with each batch. Without `ReportBatchItemFailures`, a normally returned failure list is ignored and Lambda can delete the whole batch as successful, as shown in the course demo.
 
   **Check:** `terraform plan` shows the mapping with `ReportBatchItemFailures` and the permissions scoped to this queue. *New:* SQS event source mappings.
+
+  **Written, 2026-11-11:** after discussing batch size and the zero-second window, I authorized step 4 with "okay proceed to 4". `terraform/iam.tf` adds `image_uploads_consume` with the three queue actions, restricted to the main queue ARN, and attaches it only to the process-image role as `process_image_queue`. `terraform/lambda.tf` adds the `image_uploads` event source mapping, with `batch_size = 10`, `maximum_batching_window_in_seconds = 0` and `function_response_types = ["ReportBatchItemFailures"]`. The mapping references the Lambda resource so it waits for its code update and explicitly waits for the queue-policy attachment to the role. Terraform formatting and whitespace checks pass. No Go or dependency changes, and no unit rerun was needed. My validation/plan check is pending, so step 4 stays unchecked. Expect a new IAM policy, role attachment and event source mapping, plus Lambda ZIP updates for the still-undeployed step 3 code and any other genuine pending changes. After reviewing the plan I can run apply to deploy the SQS handler and connection together, then check photo recovery and the DLQ in step 5. No new apply or e2e result is confirmed yet.
 
 ##### Part C — Deploy and check
 

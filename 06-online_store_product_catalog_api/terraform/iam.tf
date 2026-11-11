@@ -134,6 +134,26 @@ resource "aws_iam_policy" "products_set_image" {
   })
 }
 
+# Allow the process-image role to receive and remove messages from this queue.
+resource "aws_iam_policy" "image_uploads_consume" {
+  name = "${local.name}-image-uploads-consume"
+
+  policy = jsonencode({
+    "Version" : "2012-10-17",
+    "Statement" : [
+      {
+        "Effect" : "Allow",
+        "Action" : [
+          "sqs:ReceiveMessage",
+          "sqs:DeleteMessage",
+          "sqs:GetQueueAttributes"
+        ],
+        "Resource" : aws_sqs_queue.image_uploads.arn
+      }
+    ]
+  })
+}
+
 # Read only the two cache settings used by product reads.
 resource "aws_iam_policy" "settings_read" {
   name = "${local.name}-settings-read"
@@ -287,6 +307,12 @@ resource "aws_iam_role_policy_attachment" "process_image_basic_execution" {
 resource "aws_iam_role_policy_attachment" "process_image_set_image" {
   role       = aws_iam_role.process_image.name
   policy_arn = aws_iam_policy.products_set_image.arn
+}
+
+# Attach image_uploads_consume so this role can read and remove messages from the queue.
+resource "aws_iam_role_policy_attachment" "process_image_queue" {
+  role       = aws_iam_role.process_image.name
+  policy_arn = aws_iam_policy.image_uploads_consume.arn
 }
 
 # --- VPC permissions for all roles ----------------------------------------------------------------

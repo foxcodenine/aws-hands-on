@@ -106,3 +106,21 @@ resource "aws_lambda_function" "functions" {
     aws_iam_role_policy_attachment.settings_read,
   ]
 }
+
+# --- Photo queue trigger -------------------------------------------------------------------------
+
+# Lambda polls this queue and passes each received batch to process_image.
+resource "aws_lambda_event_source_mapping" "image_uploads" {
+  event_source_arn = aws_sqs_queue.image_uploads.arn
+  function_name    = aws_lambda_function.functions["process_image"].arn
+
+  # Receive up to ten messages without waiting to collect a larger batch.
+  batch_size                         = 10
+  maximum_batching_window_in_seconds = 0
+
+  # Retry only the message IDs returned in the handler's failure list.
+  function_response_types = ["ReportBatchItemFailures"]
+
+  # Give the role queue access before Lambda starts polling.
+  depends_on = [aws_iam_role_policy_attachment.process_image_queue]
+}
