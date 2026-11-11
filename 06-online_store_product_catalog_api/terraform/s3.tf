@@ -71,26 +71,17 @@ resource "aws_s3_bucket_lifecycle_configuration" "product_images" {
 
 # --- Photo trigger --------------------------------------------------------------------------------
 
-# Allow S3 events from this bucket to call process_image.
-resource "aws_lambda_permission" "s3_process_image" {
-  statement_id  = "AllowExecutionFromS3"
-  action        = "lambda:InvokeFunction"
-  function_name = aws_lambda_function.functions["process_image"].function_name
-  principal     = "s3.amazonaws.com"
-  source_arn    = aws_s3_bucket.product_images.arn
-}
-
-# When a .jpg is uploaded to products/, S3 calls the process_image Lambda.
+# When a .jpg is uploaded to products/, S3 sends its notification to the queue.
 resource "aws_s3_bucket_notification" "product_images" {
   bucket = aws_s3_bucket.product_images.id
 
-  lambda_function {
-    lambda_function_arn = aws_lambda_function.functions["process_image"].arn
-    events              = ["s3:ObjectCreated:*"]
-    filter_prefix       = "products/"
-    filter_suffix       = ".jpg"
+  queue {
+    queue_arn     = aws_sqs_queue.image_uploads.arn
+    events        = ["s3:ObjectCreated:*"]
+    filter_prefix = "products/"
+    filter_suffix = ".jpg"
   }
 
   # S3 checks this permission when the notification is created.
-  depends_on = [aws_lambda_permission.s3_process_image]
+  depends_on = [aws_sqs_queue_policy.image_uploads]
 }

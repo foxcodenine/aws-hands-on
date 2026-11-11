@@ -1830,7 +1830,7 @@ Course reference: [Adding Asynchronous Processing](../../aws-skill-builder/train
 
 #### Module 1 — Queues and topics
 
-**Scope agreed 2026-10-04; step 1 agreed 2026-11-10. The remaining steps are proposed, not agreed yet.**
+**Scope agreed 2026-10-04; steps 1–2 agreed 2026-11-10. The remaining steps are proposed, not agreed yet.**
 
 The two messaging services have different jobs:
 
@@ -1877,6 +1877,8 @@ The direct trigger from lesson 6 has no DLQ: after Lambda's two retries of a fun
   *Recap from lesson 6:* a resource policy says who may use a resource. The queue policy allows S3 to send messages, as `aws_lambda_permission` previously allowed S3 to invoke the Lambda.
 
   **Check:** `terraform plan` shows the notification changing, the queue policy added and the old Lambda permission removed. *New:* queue policies.
+
+  **Written, 2026-11-10:** I authorized step 2 with "do it" after the explanation. `terraform/sqs.tf` now attaches a policy allowing the S3 service to send to the main queue, restricted to the product-images bucket ARN and my account ID. `terraform/s3.tf` changes the existing notification to a queue destination with the same object-created events and `products/` / `.jpg` filters. It waits for the queue policy; the direct S3-to-Lambda permission is removed. Terraform formatting and whitespace checks pass. My GitHub Actions validation/plan check is pending, so step 2 stays unchecked. No apply is confirmed. I will deploy after the queue handler and event source mapping are ready in steps 3–4; applying this intermediate configuration would route notifications to a queue with no consumer yet.
 
 ##### Part B — The Lambda reads the queue
 
