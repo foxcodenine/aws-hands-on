@@ -42,3 +42,9 @@ resource "aws_sqs_queue_policy" "image_uploads" {
     }]
   })
 }
+
+# Create a separate DLQ to keep failed Pipe records for 14 days.
+resource "aws_sqs_queue" "catalog_pipe_dlq" {
+  name                      = "${local.name}-catalog-pipe-dlq"
+  message_retention_seconds = 1209600 // 14 days
+}

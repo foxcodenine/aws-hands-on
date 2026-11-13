@@ -1951,7 +1951,7 @@ Not built, and why (decided 2026-10-04):
 
 #### Module 2 — Event-driven architecture
 
-**Scope agreed 2026-10-04; steps 1–2 agreed 2026-11-13. The remaining steps are proposed, not agreed yet.**
+**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Explain and agree each sub-step before writing its implementation. Steps 4–7 remain proposed.**
 
 An **event** announces that something happened. Use EventBridge rules to match its contents and send it to the relevant targets.
 
@@ -2000,17 +2000,54 @@ The course publishes from its API handlers after saving. A save can succeed whil
 
   **Plan check passed, 2026-11-13:** my supplied plan shows all five new resources: the named catalog bus, catch-all rule using `source` exists, `/aws/events/aws-hands-on-06-dev-catalog` with seven-day retention, log-write resource policy and target connecting the rule to the group. The target ARN and policy document are computed until the log group exists; local source scopes writes to that group and makes the target wait for its permission, following [AWS's CloudWatch Logs permissions example](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-use-resource-based.html#eb-cloudwatchlogs-permissions). The excerpt also includes step 1's pending in-place stream update and the eight previously seen Lambda package-hash updates; their cause remains unconfirmed. Formatting and whitespace checks pass. Step 2 is checked, but no apply or live log delivery is confirmed. The assistant ran no Go tests, builds, Terraform init/validation/plan or AWS commands. Product changes will reach the bus after the Pipe is connected in step 3.
 
-- [ ] **3. The Pipe.**
+**Step 3 is split into 3a–3d.** Build, check and commit each part before moving on. Deploy the connection in 3d, once all its pieces are ready.
 
-  - Create an EventBridge Pipe from the table's stream to the custom bus.
-  - Set each emitted event's `source` to `catalog.products` and `detail-type` to `Product Changed`.
-  - Give the Pipe its own role, scoped to reading this stream and calling `events:PutEvents` on this bus.
-  - Configure retries and a dead-letter queue for failed deliveries.
-  - Allow the Pipe's role to call `sqs:SendMessage` on that DLQ only.
+- [x] **3a. A DLQ for the Pipe.**
 
-  *Recap from module 1:* a DLQ records failed deliveries for inspection after retries are exhausted.
+  - Add `aws-hands-on-06-dev-catalog-pipe-dlq` in `terraform/sqs.tf`.
+  - Use a standard queue with 14-day retention, following module 1's DLQ.
+  - Keep it separate from the photo-upload DLQ so I can tell which part failed.
 
-  **Check:** review `terraform plan`, then run the **apply** workflow. A `PUT` produces a `Product Changed` event in the catch-all log. *New:* EventBridge Pipes.
+  **Why:** keep stream records that exhaust the Pipe's configured processing attempts for investigation.
+
+  **Check:** my `terraform plan` includes the new DLQ with the expected name and retention. It is not connected to a Pipe yet. *Seen in module 1:* SQS DLQs.
+
+  **Plan check passed, 2026-11-13:** my supplied plan shows `aws_sqs_queue.catalog_pipe_dlq` with the expected name, `fifo_queue = false` and `message_retention_seconds = 1209600` (14 days). The total is 6 to add, 9 to change and 0 to destroy: step 2's five resources plus this queue, the pending table stream update and the eight previously seen Lambda package-hash updates. Formatting and whitespace checks pass. Step 3a is checked; no apply or Pipe connection is confirmed. The assistant ran no Terraform init/validation/plan or AWS commands.
+
+- [ ] **3b. The Pipe's IAM role and permissions.**
+
+  - Add a role in `terraform/iam.tf` that EventBridge Pipes can assume.
+  - Allow it to read this Products stream.
+  - Allow `events:PutEvents` on the catalog bus only.
+  - Allow `sqs:SendMessage` on the new Pipe DLQ only.
+  - Follow the existing role, policy and attachment layout.
+
+  **Why:** the Pipe needs permission to read changes, forward them and preserve failed records.
+
+  **Check:** review the source and my `terraform plan` for the Pipes trust policy and permissions scoped to the stream, bus and DLQ. ARNs for resources not yet created may be computed until apply. *Seen earlier:* IAM trust and permission policies; *New:* the Pipe's execution role.
+
+- [ ] **3c. Connect the stream to the bus.**
+
+  - Add an EventBridge Pipe in `terraform/pipes.tf` using the Products stream, catalog bus and role from the earlier parts.
+  - Set emitted events' `source` to `catalog.products` and `detail-type` to `Product Changed`.
+  - Explain and set the stream starting position, batch size and retry limits explicitly.
+  - Configure the source's dead-letter settings to use 3a's DLQ after processing retries are exhausted.
+  - Make the Pipe wait for its role's permissions.
+
+  **Why:** this is the managed connector that reads database changes and sends events to our bus.
+
+  **Check:** my `terraform plan` shows the Pipe with the expected source, target, role, event labels, retry settings and DLQ. Deployment waits for 3d. *New:* EventBridge Pipes and stream starting position.
+
+- [ ] **3d. Deploy and check one product change.**
+
+  - Review the combined plan, then run the **apply** workflow to deploy the stream, bus, logging and Pipe together.
+  - Update a product with `PUT` and inspect the catch-all log group.
+  - Match the event using the product ID; seed writes can also produce events.
+  - Check `source = catalog.products`, `detail-type = Product Changed` and the product's before/after values in the change record.
+
+  **Why:** the plan checks the resources; this checks that a real database change reaches the log.
+
+  **Check:** I confirm deployment and a `PUT` produces the expected product-change event in the catch-all log. Email comes in steps 4–6. Cleanup remains explicitly deferred. *New:* checking the stream-to-bus flow.
 
 ##### Part B — The listener: an email
 
