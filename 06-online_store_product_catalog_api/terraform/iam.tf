@@ -8,6 +8,7 @@
 #
 # lambda.tf assigns these roles to the functions.
 # Logging and VPC permissions are also attached below.
+# The catalog Pipe has its own role at the end of this file.
 
 # --- Shared trust policy --------------------------------------------------------------------------
 
@@ -315,7 +316,7 @@ resource "aws_iam_role_policy_attachment" "process_image_queue" {
   policy_arn = aws_iam_policy.image_uploads_consume.arn
 }
 
-# --- VPC permissions for all roles ----------------------------------------------------------------
+# --- VPC permissions for Lambda roles -------------------------------------------------------------
 
 # Lambda uses network interfaces (ENIs) to connect our functions to the VPC.
 # Attach the policy that allows it to create and manage them to all five roles.
@@ -333,4 +334,80 @@ resource "aws_iam_role_policy_attachment" "vpc_access" {
 
   # AWS-managed policy for managing network interfaces and writing CloudWatch logs.
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+}
+
+# --- Catalog Pipe role ---------------------------------------------------------------------------
+
+# Create a role that EventBridge Pipes can use to forward product changes.
+resource "aws_iam_role" "catalog_pipe" {
+  name = "${local.name}-catalog-pipe-role"
+
+  # Trust policy: allow EventBridge Pipes in my AWS account to use this role.
+  assume_role_policy = jsonencode({
+    "Version" : "2012-10-17",
+    "Statement" : [{
+      "Effect" : "Allow",
+      "Principal" : {
+        "Service" : "pipes.amazonaws.com"
+      },
+      "Action" : "sts:AssumeRole",
+      "Condition" : {
+        "StringEquals" : {
+          "aws:SourceAccount" : data.aws_caller_identity.current.account_id
+        }
+      }
+    }]
+  })
+}
+
+# Allow the Pipe to read product changes, publish them and save failed records.
+resource "aws_iam_policy" "catalog_pipe" {
+  name = "${local.name}-catalog-pipe"
+
+  policy = jsonencode({
+    "Version" : "2012-10-17",
+    "Statement" : [
+      {
+        # Allow the Pipe to find and read product changes in the products table’s stream.
+        "Effect" : "Allow",
+        "Action" : [
+          # Read stream details, including its sections (called shards).
+          "dynamodb:DescribeStream",
+          # Read a batch of change records.
+          "dynamodb:GetRecords",
+          # Get a starting position for reading records in a shard.
+          "dynamodb:GetShardIterator"
+        ],
+        # Limit these permissions to the Products table's stream.
+        "Resource" : aws_dynamodb_table.products.stream_arn
+      },
+      {
+        # Allow the Pipe to list the available DynamoDB streams.
+        "Effect" : "Allow",
+        "Action" : "dynamodb:ListStreams",
+        # AWS requires * for listing; reading records is restricted above.
+        "Resource" : "*"
+      },
+      {
+        # Allow the Pipe to send product change events to EventBridge (catalog bus).
+        "Effect" : "Allow",
+        "Action" : "events:PutEvents",
+        # Use only our catalog event bus.
+        "Resource" : aws_cloudwatch_event_bus.catalog.arn
+      },
+      {
+        # Allow the Pipe to send failed records to its DLQ.
+        "Effect" : "Allow",
+        "Action" : "sqs:SendMessage",
+        # Use only the DLQ created for this Pipe.
+        "Resource" : aws_sqs_queue.catalog_pipe_dlq.arn
+      }
+    ]
+  })
+}
+
+# Attach these permissions to the Pipe's role.
+resource "aws_iam_role_policy_attachment" "catalog_pipe" {
+  role       = aws_iam_role.catalog_pipe.name
+  policy_arn = aws_iam_policy.catalog_pipe.arn
 }

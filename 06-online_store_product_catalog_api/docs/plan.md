@@ -2014,10 +2014,11 @@ The course publishes from its API handlers after saving. A save can succeed whil
 
   **Plan check passed, 2026-11-13:** my supplied plan shows `aws_sqs_queue.catalog_pipe_dlq` with the expected name, `fifo_queue = false` and `message_retention_seconds = 1209600` (14 days). The total is 6 to add, 9 to change and 0 to destroy: step 2's five resources plus this queue, the pending table stream update and the eight previously seen Lambda package-hash updates. Formatting and whitespace checks pass. Step 3a is checked; no apply or Pipe connection is confirmed. The assistant ran no Terraform init/validation/plan or AWS commands.
 
-- [ ] **3b. The Pipe's IAM role and permissions.**
+- [x] **3b. The Pipe's IAM role and permissions.**
 
   - Add a role in `terraform/iam.tf` that EventBridge Pipes can assume.
   - Allow it to read this Products stream.
+  - Give `dynamodb:ListStreams` a separate `Resource = "*"` statement because that discovery action does not support a stream ARN. Keep record reads restricted to the Products stream.
   - Allow `events:PutEvents` on the catalog bus only.
   - Allow `sqs:SendMessage` on the new Pipe DLQ only.
   - Follow the existing role, policy and attachment layout.
@@ -2025,6 +2026,8 @@ The course publishes from its API handlers after saving. A save can succeed whil
   **Why:** the Pipe needs permission to read changes, forward them and preserve failed records.
 
   **Check:** review the source and my `terraform plan` for the Pipes trust policy and permissions scoped to the stream, bus and DLQ. ARNs for resources not yet created may be computed until apply. *Seen earlier:* IAM trust and permission policies; *New:* the Pipe's execution role.
+
+  **Source and plan check passed, 2026-11-13:** I reviewed and clarified the policy comments with the assistant, then supplied a plan showing the `catalog_pipe` role, permissions policy and attachment being created. The trust policy names `pipes.amazonaws.com` and restricts `aws:SourceAccount` to my account. The permissions document is computed until its resource ARNs exist; local source was checked for record reads restricted to the Products stream, publishing restricted to the catalog bus and sends restricted to the Pipe DLQ. Only `ListStreams` uses a wildcard resource, following the [DynamoDB permission reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_dynamodb.html#amazondynamodb-ListStreams) and [Pipes permissions guidance](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-permissions.html). The excerpt also includes the previously checked resources and pending stream/Lambda updates. Formatting and whitespace checks pass. Step 3b is checked; no apply or Pipe connection is confirmed. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
 - [ ] **3c. Connect the stream to the bus.**
 
