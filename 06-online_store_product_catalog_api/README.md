@@ -4,7 +4,7 @@ My own build of the online store from the Skill Builder *AWS Developer* learning
 
 ## What I have built so far
 
-Phase 1, lessons 3 to 5, and phase 2's lessons 6 and 7 so far — a product catalog API, one Lambda per route, backed by DynamoDB with a cache in front, and product photos in S3:
+Phase 1, lessons 3 to 5, phase 2's lessons 6 and 7, and lesson 8, module 1's queue flow — a product catalog API, one Lambda per route, backed by DynamoDB with a cache in front, and product photos in S3:
 
 ```text
 API Gateway (REST API, stage: dev)
@@ -25,16 +25,19 @@ ElastiCache Serverless for Valkey: aws-hands-on-06-dev-cache   ← reads look he
 DynamoDB: aws-hands-on-06-dev-products (id key, category-index GSI)
 
 S3: aws-hands-on-06-dev-product-images-<account-id> (private, versioned)
-  └─ a new products/{id}/main.jpg → process_image → saves the photo's key on the product
+  └─ a new products/{id}/main.jpg → SQS: aws-hands-on-06-dev-image-uploads
+                                    ├─ Lambda polls → process_image → saves photo metadata on the product
+                                    └─ after five unsuccessful receives → aws-hands-on-06-dev-image-uploads-dlq
 ```
 
 - **Lesson 3:** the routes, CORS, and the response helpers, on an in-memory catalog.
 - **Lesson 4:** the real table. Writes are validated against the course's rules, `POST` can never overwrite a product, `PUT` can never create one, and every product has a `version` so two updates can't silently overwrite each other. The read Lambdas run as a read-only role; only `insert_product` and `update_product` can write.
 - **Lesson 5:** testing in three tiers, and errors a client can use. Every error answers `{"error": {"code", "message", "request_id"}}`, validation problems come back as a `details` list, and a DynamoDB that is still throttling after the SDK's retries answers 503 instead of 500. Every log line carries the same request id, so one Logs Insights query finds the call a customer complains about. Every Lambda has a 10-second timeout.
-- **Lesson 6, module 1:** product photos. DynamoDB keeps the product, S3 keeps the photo, and the product stores the photo's key. The photo never passes through Lambda: `upload_url` and `image_url` hand out presigned links that last an hour, and the client talks to S3 directly. An upload link only accepts `image/jpeg`. When a photo lands, S3 calls `process_image`, which saves its key, size and time on the product. Old photos move to cheaper storage on their own, and each photo Lambda has its own small role.
+- **Lesson 6, module 1:** product photos. DynamoDB keeps the product, S3 keeps the photo, and the product stores the photo's key. The photo never passes through Lambda: `upload_url` and `image_url` hand out presigned links that last an hour, and the client talks to S3 directly. An upload link only accepts `image/jpeg`. The original S3 trigger called `process_image` to save the photo's key, size and time; lesson 8 now puts a queue in that path. Old photos move to cheaper storage on their own, and each photo Lambda has its own small role.
 - **Lesson 6, module 2:** a cache. `CachedProductRepository` sits in front of the DynamoDB repository with the same methods: reads look in the cache first (a product for an hour, a list for 30 minutes), and writes delete the copies they make out of date. A cache that fails only costs speed: a WARN, and the answer from DynamoDB. The cache is ElastiCache Serverless for Valkey, inside a VPC; the Lambdas moved in next to it, with a free gateway endpoint back to DynamoDB, and security groups that only let the Lambdas reach the cache. `CACHE_ENDPOINT` switches it on. Measured: about 1.4 ms from the cache against 4 ms from DynamoDB for one product.
 - **Lesson 7, module 1 — runtime check complete:** Parameter Store holds the cache switch and product TTL under `/hands-on/06/<stage>`, reached through a private SSM endpoint. I verified the cache switch without redeploying: cache-read lines stopped while disabled and hits returned after restoring true, with HTTP 200 for both settings and no matching settings-refresh warnings. Terraform preserved the manually edited value. The [configuration notes](./docs/notes/07-1-configuration.md) are updated; the fuller README wrap-up remains to be reconciled in [the plan](./docs/plan.md). I confirmed a destroy on 2026-11-08, then recreated the stack for module 2.
 - **Lesson 7, module 2 — deployed checks complete:** shared AWS configuration sets standard retries, three total attempts, waits of at most one second and a two-second HTTP timeout. Product and photo handlers stop dependency work one second before Lambda's deadline. DynamoDB throttling and timeouts return the existing 503 error response. I verified a real 503 with a temporary one-millisecond timeout, then restored two seconds and confirmed HTTP 200 plus green e2e tests on 2026-11-10. My decisions are below and in the [resilience notes](./docs/notes/07-2-resilience.md). Module 2 is complete; I deferred cleanup on 2026-11-10 to reuse the deployed stack for the next lesson.
+- **Lesson 8, module 1 — complete:** S3 sends upload notifications to SQS; the photos stay in S3. Lambda polls batches of up to ten messages with a zero-second batch window. My Go queue handler reuses the photo-saving method and returns failed message IDs, with `ReportBatchItemFailures` enabled in Terraform. The main queue has a 60-second visibility timeout and moves repeatedly failing messages to a DLQ with 14-day retention after five receives. The good-photo e2e test passed. For a missing product, I saw five failed attempts roughly a minute apart, then found the same message in the DLQ with the main queue empty. My [asynchronous processing notes](./docs/notes/08-1-async.md) explain the module and its Go implementation; cleanup remains deferred.
 
 See the [lesson summaries](./docs/refreshers/index.md) for the architecture, implementation and validation covered in each lesson.
 
@@ -47,7 +50,7 @@ For continuing in a new session, the [session handover](./docs/handover.md) reco
 - `golang/e2e/` — the end-to-end tests, run against the deployed API
 - `golang/build.sh` — compiles every folder in `cmd/` into `build/<name>/bootstrap`
 - `golang/http/products.http` — requests for trying the deployed API by hand
-- `terraform/` — the table, the photos bucket and its trigger, the VPC and the cache, a role per kind of Lambda, the Lambdas, and the API Gateway wiring
+- `terraform/` — the table, the photos bucket, the upload queue and DLQ, the queue-to-Lambda mapping, the VPC and the cache, a role per kind of Lambda, the Lambdas, and the API Gateway wiring
 - `scripts/seed-products.sh` — puts the course's three products into the table
 - `docs/` — [`plan.md`](./docs/plan.md), [`go-setup.md`](./docs/go-setup.md), [`logs-insights.md`](./docs/logs-insights.md) (the CloudWatch log queries I use), and `notes/` for what I learn along the way ([testing](./docs/notes/05-1-testing.md), [error handling](./docs/notes/05-2-error-handling.md), a [checklist](./docs/notes/05-3-checklist.md) of both for a new project, [S3](./docs/notes/06-1-s3.md), the [VPC](./docs/notes/06-2-vpc.md), [security groups](./docs/notes/06-2-security-groups.md), and [caching](./docs/notes/06-2-caching.md)), each named after its lesson and module
 
@@ -113,9 +116,9 @@ I give each dependency a time limit and decide what the API can still do if it f
 | Valkey cache | One-second connection limit, 500 ms per command, WARN and DynamoDB fallback. Failed saves or invalidations only log warnings. | The cache speeds up reads. Its failure should allow a successful database result through; failed invalidation can leave old copies until expiry. | 6.2, steps 2c and 5b |
 | Parameter Store | One-second limit for the whole load, five-minute reuse, last good settings or defaults on failure. SDK retries fit inside that deadline. | A slow configuration read should not stop product requests from using remembered settings. | 7.1, steps 1–2; 7.2, steps 1a–3b |
 | S3 presigning | Creates the link locally with the request context; links expire after an hour. A signing failure returns 500. | No upload or download passes through Lambda. Presigning makes no S3 request to retry; the client transfers the photo separately. | 6.1, step 3; 7.2, step 3b |
-| S3 photo trigger | The whole event shares the request deadline; DynamoDB calls use the SDK limits. Returned function errors get two additional asynchronous Lambda attempts by default. No DLQ yet. | I give a failed photo update another chance without holding an API request open. Failed events have no durable failure destination yet. | 6.1 photo trigger; 7.2, steps 1a–3b; defaults documented in 7.2, step 6 |
+| S3 → SQS → photo Lambda | Each message's S3 notification uses the earlier request deadline; DynamoDB calls use the SDK limits. Partial batch responses report failed messages for retry after the 60-second visibility timeout. Five unsuccessful receives lead to the SQS DLQ, with 14-day retention. | I keep failed notifications for inspection and avoid retrying successful messages just because another message in the batch failed. | 6.1 photo trigger; 7.2, steps 1a–3b; 8.1, steps 1–5 |
 
-I kept the SDK's retry logic and left out a circuit breaker. The photo trigger's default [asynchronous retries](https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html) retry the whole event, separately from SDK retries of one DynamoDB call. Its DLQ is tracked under "After the course" and proposed through SQS in lesson 8. The [resilience notes](./docs/notes/07-2-resilience.md) explain these choices and the remaining limits.
+I kept the SDK's retry logic and left out a circuit breaker. Queue retries are separate from SDK retries of one DynamoDB call. The [SQS mapping](https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html) polls the queue and invokes Lambda synchronously; my [partial batch response](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-errorhandling.html) identifies which messages failed. Duplicate delivery is still possible. The [lesson 7 resilience notes](./docs/notes/07-2-resilience.md) record the earlier direct S3 trigger; the table above reflects the queue flow added in lesson 8.
 
 ## What tripped me up
 
@@ -164,3 +167,9 @@ Lesson 7:
 - **The deliberate failure makes normal e2e tests fail too.** With a one-millisecond timeout, I got the expected structured 503. After restoring two seconds and deploying again, I confirmed 200 and green e2e tests.
 - **A repeated stage name breaks the route.** `/dev/dev/products/prod_001` returned "Missing Authentication Token"; `/dev/products/prod_001` returned 200.
 - **A VPC destroy can outlast the functions.** My earlier destroy waited beyond 18 minutes for Lambda's network interfaces before completing. The early role deletion was a possible cleanup risk, not a proven cause of that delay.
+
+Lesson 8, module 1:
+
+- **A queue needs a consumer.** I deployed S3-to-SQS routing before the queue handler and Lambda mapping were ready. The photo e2e test failed because nothing saved `image_key`; it passed after the consumer was connected.
+- **The filename has two checks.** S3's filter accepts `.jpg`, so my `.jpeg` upload never entered the queue flow. `red_fox.jpg` reached Lambda but was skipped with a warning because the handler expects `products/{id}/main.jpg`. Using `products/not-a-product/main.jpg` reached the database and produced the intended missing-product error.
+- **Partial batch handling needs code and configuration.** My Go handler returns failed SQS message IDs with a nil function error, and the mapping enables `ReportBatchItemFailures`. The failure list lets successful messages finish while failed messages retry.

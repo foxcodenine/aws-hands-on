@@ -1830,7 +1830,7 @@ Course reference: [Adding Asynchronous Processing](../../aws-skill-builder/train
 
 #### Module 1 — Queues and topics
 
-**Scope agreed 2026-10-04; steps 1–2 agreed 2026-11-10; steps 3–4 agreed 2026-11-11. The remaining steps are proposed, not agreed yet.**
+**Scope agreed 2026-10-04; steps 1–2 agreed 2026-11-10; steps 3–4 agreed 2026-11-11; steps 5–6 agreed 2026-11-13.**
 
 The two messaging services have different jobs:
 
@@ -1845,7 +1845,7 @@ Follow the course's advice: stay synchronous when the caller needs an immediate 
 - Retry failed messages after their visibility timeout.
 - Move messages that still fail after five receives to a **dead-letter queue (DLQ)** for inspection.
 
-The direct trigger from lesson 6 has no DLQ: after Lambda's two retries of a function error, the failed event is discarded. This module addresses the "DLQ for the S3 trigger" item under "After the course".
+The original direct trigger from lesson 6 had no DLQ: after Lambda's two retries of a function error, the failed event could be discarded. This module closes that gap with the checked S3 → SQS → Lambda flow and SQS DLQ.
 
 **Keep SNS for module 2** (decision agreed 2026-10-04). Publishing from the API handler risks saving the product but losing the notification if the send fails. Module 2 proposes publishing from DynamoDB's change records, with an SNS email notification.
 
@@ -1913,31 +1913,33 @@ The direct trigger from lesson 6 has no DLQ: after Lambda's two retries of a fun
 
 ##### Part C — Deploy and check
 
-- [ ] **5. Check a good photo and a failing message.**
+- [x] **5. Check a good photo and a failing message.**
 
   - Run the **apply** workflow.
   - Upload a photo for an existing product and check that `image_key` appears on it.
   - Upload `products/not-a-product/main.jpg`, for a product that does not exist.
   - Watch that notification fail repeatedly and move to the DLQ after five receives, allowing about five minutes with the 60-second visibility timeout.
-  - Inspect the DLQ message with `aws sqs receive-message --queue-url <dlq-url>`.
+  - Inspect the DLQ message in the SQS console or with `aws sqs receive-message --queue-url <dlq-url>`.
 
   A message that repeatedly fails is a **poison message**. Here, the missing product makes the photo update fail each time.
 
   **Check:** the valid photo's metadata is saved, the failing notification reaches the DLQ after about five minutes, and the main queue is empty. *New:* checking retries and DLQ delivery.
 
-  **Partial check passed, 2026-11-11:** after the queue connection was deployed, I explicitly confirmed the apply workflow's e2e tests passed, including `TestProductPhotoFlow`. This confirms the good-photo path and resolves the previous missing-`image_key` failure. The deliberately missing-product upload, repeated processing failures, message arrival in the DLQ and main-queue-empty check have not yet been confirmed. Step 5 stays unchecked until those are done. Do not repeat deployment or the good-photo check without a reason.
+  **Check passed, 2026-11-13:** I previously confirmed the apply workflow's e2e tests passed, including `TestProductPhotoFlow`, on 2026-11-11. I then uploaded `products/not-a-product/main.jpg` directly to S3. My logs show five failed attempts for message `04c5dd53-8c9b-4803-92ee-0d3e916ee276`, from 09:24:57 to 09:28:57 UTC, roughly 60 seconds apart, each reporting `product not found`. My console screenshots show that same message in `aws-hands-on-06-dev-image-uploads-dlq` and the main queue with zero available messages and zero in flight. This completes both parts of step 5; no repeat apply or good-photo check is needed. The evidence comes from my logs and screenshots, not independent AWS/CI inspection by the assistant. No new Logs Insights query was run. Cleanup remains deferred.
 
   *Proposed follow-up from course 12, to agree before implementation:* automate this case as an end-to-end test that checks the message actually reaches the DLQ. Allow roughly five minutes for the test, or agree on a shorter visibility timeout for dev.
 
-- [ ] **6. Notes and clean-up.**
+- [x] **6. Notes and clean-up (cleanup deferred).**
 
-  - Run lesson 6's `TestProductPhotoFlow` to check the full photo flow through the queue.
+  - Run lesson 6's `TestProductPhotoFlow` to check the full photo flow through the queue. **Passed by my confirmation on 2026-11-11; no repeat run needed for these docs.**
   - Add lesson 8, module 1 to the README: what I built and what tripped me up.
   - Write `docs/notes/08-1-async.md` in first person, explaining how each point applies to 06 in Go.
   - Remove the completed "DLQ for the S3 trigger" row from "After the course" once its check passes.
-  - Run the **destroy** workflow.
+  - Run the **destroy** workflow unless the explicit continuation exception applies. **Cleanup remains deferred under my 2026-11-10 decision to reuse the stack.**
 
-  **Check:** the existing photo end-to-end test passes through the queue before cleanup.
+  **Check:** the README and lesson notes are written, the completed DLQ follow-up is removed, the existing photo end-to-end test passes through the queue, and cleanup is confirmed or explicitly deferred.
+
+  **Check passed, 2026-11-13:** the README describes the deployed flow and what tripped me up. My [lesson notes](./notes/08-1-async.md) cover queues and topics, synchronous and asynchronous work, polling, time limits, partial batch responses, permissions, duplicates, monitoring, SNS filtering and delivery, the course's compensation workflow, and the live failure check, with each idea applied to 06. The completed DLQ row is removed from "After the course". The docs were checked against the saved module 1 samples, Go/Terraform source, my live evidence and official AWS documentation. The photo e2e pass was already confirmed on 2026-11-11, and the failing-message/DLQ check passed on 2026-11-13. No Go tests, builds, Terraform or AWS commands were rerun for these docs. Step 6 and module 1 are complete with cleanup explicitly deferred; the stack is not confirmed destroyed.
 
 Not built, and why (decided 2026-10-04):
 
@@ -3962,7 +3964,6 @@ Keep course ideas here when they are outside the current build. Before implement
 | Follow-up | Where it came up | When to revisit it |
 |---|---|---|
 | **API keys and usage plans** | Phase 1's course description; no implementation lesson | Review after the course for client identification and usage limits. Keep authentication and authorization in Cognito or another authorizer; [API keys do not replace them](https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-api-usage-plans.html). |
-| **A DLQ for photo processing** | Lesson 5's DLQ discussion and lesson 6's S3 trigger | Already proposed in lesson 8, module 1: S3 → SQS → Lambda, with an SQS DLQ. Track implementation there. |
 | **Upload size limits** | Lesson 6's security discussion | Agree limits and an upload approach. A presigned POST can enforce a size range through its [POST policy](https://docs.aws.amazon.com/AmazonS3/latest/developerguide/sigv4-HTTPPOSTConstructPolicy.html); lesson 6 currently uses PUT. |
 | **Virus scanning of uploads** | Lesson 6 mentions it as a consideration | Agree whether the showcase needs it and plan the processing flow separately. |
 | **IAM authentication on the cache** | Lesson 6's production guidance | Revisit with security work. The current security group restricts network access; it does not provide IAM authentication. |
