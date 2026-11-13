@@ -1,21 +1,11 @@
-I'm continuing tutorial 06 of this AWS learning project in a new session. Read the current context before choosing the next step:
+I'm continuing tutorial 06 of this AWS learning project in a new session. Orient yourself before choosing the next step:
 
-1. Read AGENTS.md in full, especially the 06 rules, "Working with me" and "Where I left off".
-2. Read 06-online_store_product_catalog_api/docs/handover.md for the stopping point, current code, completed checks, remaining work and last reported stack status. Treat it as the current context rather than resuming from older chat messages.
-3. In 06-online_store_product_catalog_api/, read README.md and the relevant section of docs/plan.md. Let the handover identify the current lesson and step; do not assume an earlier pending check is still open.
-4. Read the lesson summary, notes and query explanations linked from the handover as needed for that step. If only documentation or cleanup remains, do not restart a Go or Terraform review. Inspect source files only when needed to resolve a specific question.
-5. Run git status and git log --oneline -10. Distinguish the application commit from later documentation commits recorded in the handover. Preserve any uncommitted or untracked work.
-6. Separate what is implemented, what is committed and what I have confirmed. Do not recreate existing work, repeat a completed runtime check or tick a check merely because its code is present. A stack last reported deployed is not confirmed destroyed.
-7. Compare the timeout in golang/internal/awsconfig/awsconfig.go and its unit test with the deployed timeout recorded in the handover. Local changes only reach AWS after I commit/push and run apply. Follow the latest handover rather than restoring the deliberate failure setting from an older commit.
+1. Read AGENTS.md for working rules and 06-online_store_product_catalog_api/docs/handover.md for the current stopping point, deployment status and outstanding checks.
+2. Read the relevant section of 06-online_store_product_catalog_api/docs/plan.md. Use the README, notes and source only as needed for the current step; don't restart a completed review.
+3. Run git status and git log --oneline -10. Preserve uncommitted work. Distinguish implementation commits, documentation changes and the last deployment I confirmed; inspect relevant source if needed to establish a difference.
+4. Don't recreate existing work, repeat completed checks or tick user-owned checks without my confirmation. A stack last reported deployed is not confirmed destroyed.
+5. Follow the documentation cadence in AGENTS.md: ordinary orientation and questions need no progress-document update.
 
-This initial request is for orientation only. Don't edit files or run tests, Terraform, AWS commands or ./build.sh yet. Reading files and checking Git are enough. Use the recorded validation results, and keep unconfirmed integration/e2e runs separate from completed manual checks.
+This request is for orientation only. Don't edit files or run tests, Terraform, AWS commands or ./build.sh yet. Reading files and checking Git are enough.
 
-Tell me in a few short points:
-
-- Where the implementation stands, including what is written, tested and still awaiting my confirmation.
-- The next small step and any check I need to complete first.
-- Whether cleanup is confirmed or the dev stack was last reported deployed.
-- Whether local source and the last confirmed deployment differ, and which files still need my commit/push before I switch computers.
-- The rules you'll follow for code style, explanations, Git and Terraform.
-
-Then wait for my instruction. Keep the explanation short and easy to follow. The current facts belong in docs/handover.md and plan.md; don't resume an older lesson just because it appears in earlier Git history.
+Tell me briefly where the implementation stands, the next small step, any outstanding confirmation, the last reported cleanup status and any local changes that need my commit/push before switching computers. Identify any uncertainty about local source versus the confirmed deployment. Then wait for my instruction.
