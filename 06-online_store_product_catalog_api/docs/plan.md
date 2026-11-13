@@ -1951,7 +1951,7 @@ Not built, and why (decided 2026-10-04):
 
 #### Module 2 — Event-driven architecture
 
-**Scope agreed 2026-10-04; the steps below are proposed, not agreed yet.**
+**Scope agreed 2026-10-04; step 1 agreed 2026-11-13. The remaining steps are proposed, not agreed yet.**
 
 An **event** announces that something happened. Use EventBridge rules to match its contents and send it to the relevant targets.
 
@@ -1975,7 +1975,7 @@ The course publishes from its API handlers after saving. A save can succeed whil
 
 ##### Part A — Terraform: from the save to the bus
 
-- [ ] **1. A stream on the Products table.**
+- [x] **1. A stream on the Products table.**
 
   - Set `stream_enabled = true` on the Products table.
   - Set `stream_view_type = "NEW_AND_OLD_IMAGES"` to include product values before and after updates.
@@ -1984,6 +1984,8 @@ The course publishes from its API handlers after saving. A save can succeed whil
   Seed writes also produce change records, so seeding after an apply can generate events.
 
   **Check:** `terraform plan` updates the existing table in place without replacing it. *New:* DynamoDB Streams.
+
+  **Plan check passed, 2026-11-13:** `terraform/dynamodb.tf` enables the stream with `NEW_AND_OLD_IMAGES`. My supplied plan shows the existing Products table updated in place, `stream_enabled` changing from false to true and the stream ARN computed after apply. The total is 0 to add, 9 to change and 0 to destroy: one table update and eight Lambda package-hash updates. This step changed no Go source; the reason for those hash differences is not established by the plan. Formatting and whitespace checks pass. Step 1 is checked, but no apply or deployed stream is confirmed. The assistant ran no Go tests, builds, Terraform init/validation/plan or AWS commands.
 
 - [ ] **2. The event bus and its log.**
 

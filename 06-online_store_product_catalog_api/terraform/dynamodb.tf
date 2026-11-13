@@ -12,6 +12,10 @@ resource "aws_dynamodb_table" "products" {
   # It matches the dynamodbav:"id" tag on models.Product.
   hash_key = "id"
 
+  # Record product changes with the values before and after each change.
+  stream_enabled   = true
+  stream_view_type = "NEW_AND_OLD_IMAGES"
+
   # Declare only the key fields: id for the table, category for the index.
   # Other fields, such as title and price, need no declaration here.
   # S means string.
