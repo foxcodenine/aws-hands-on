@@ -1,44 +1,51 @@
 # 06 — Session handover
 
-Updated 2026-11-13. Read [AGENTS.md](../../AGENTS.md) for working rules and [plan.md](./plan.md) for step checks and their evidence. This is the current snapshot; earlier implementation and validation details stay in the plan and Git history.
+Updated 2026-11-15. Read [AGENTS.md](../../AGENTS.md) for working rules and [plan.md](./plan.md) for step checks and evidence. This is the current snapshot; earlier implementation and validation details stay in the plan and Git history.
 
 ## Resume here
 
-**Lesson 8, module 1 is complete: all six steps are checked, with cleanup explicitly deferred. Next is module 2, step 1, after explanation and agreement.**
+**Lesson 8, module 2: steps 1, 2 and 3a–3c are written, committed and checked against my supplied Terraform plans. Next is 3d: deploy and check one real product-change event. No module 2 apply or live event delivery is confirmed.**
 
-I confirmed the deployed queue mapping and green e2e tests, including `TestProductPhotoFlow`, on 2026-11-11. On 2026-11-13 I supplied logs showing five failed attempts for `products/not-a-product/main.jpg`, roughly a minute apart, all with message ID `04c5dd53-8c9b-4803-92ee-0d3e916ee276`. My screenshots show that same message in the DLQ and zero available messages and zero in flight in the main queue. Step 5 is complete; do not repeat the upload, apply, photo test or DLQ trial.
+Explain 3d first and guide me one part at a time. The planned deployment is the manual **apply** workflow on `main`, which builds the Go binaries before applying Terraform. After I confirm deployment, I update a product with `PUT` and inspect `/aws/events/aws-hands-on-06-dev-catalog`. Match the product ID and check `source = catalog.products`, `detail-type = Product Changed` and the before/after values. Seed writes can also create events. Keep 3d unchecked until I confirm both deployment and the real event.
 
-The README wrap-up and [module 1 notes](./notes/08-1-async.md) are written, and the completed DLQ follow-up is removed from "After the course". Step 6 is complete with cleanup deferred. The notes cover the course's queues, topics and compensation ideas, how each applies to 06, the Go implementation and the live check.
+The SNS topic, email subscription, matching email rule and transformer are later steps 4–7, still proposed. Do not start them or repeat the completed module 1 photo/DLQ trial during orientation.
 
-**Next small step:** explain and agree lesson 8, module 2, step 1: enable DynamoDB Streams on the Products table with `NEW_AND_OLD_IMAGES`. The overall scope is agreed, but its implementation steps are still proposed. Read that plan section before editing; do not start implementation during orientation. The proposed flow is DynamoDB Streams → EventBridge Pipes → a custom bus → a rule → SNS email. Module 2 is not built yet.
+## What is ready
 
-## Git and deployed stack
+| Part | Source and decisions |
+|---|---|
+| Step 1: stream | `terraform/dynamodb.tf` enables `NEW_AND_OLD_IMAGES` on the existing Products table. My plan shows an in-place update. |
+| Step 2: bus and log | `terraform/eventbridge.tf` defines the catalog bus, catch-all rule, log group with seven-day retention, resource policy and target. We reviewed the five resources individually and clarified their comments. |
+| 3a: Pipe DLQ | `terraform/sqs.tf` adds `catalog_pipe_dlq`, a separate standard queue with 14-day retention. |
+| 3b: Pipe role | `terraform/iam.tf` adds the role, policy and attachment. Trust is limited to `pipes.amazonaws.com` from my account. Record reads, publishing and failed-record sends are restricted to the Products stream, catalog bus and Pipe DLQ. Only `ListStreams` has `Resource = "*"`, as required for stream discovery. |
+| 3c: Pipe | `terraform/pipes.tf` connects those resources. It uses `TRIM_HORIZON`, batches of one, zero batching delay, three customer-error retries and a 3600-second record-age limit. It waits for the IAM attachment and logging target. `RUNNING` is the desired state in configuration, not a confirmed live state. |
 
-- HEAD checked on 2026-11-13: `7e28189`, which commits the explicit handover workflow and earlier deployment confirmations. The queue-to-Lambda implementation is in `3440742`; the SQS handler is in `8023513`.
-- Four documentation files need my commit/push: `README.md`, `docs/plan.md`, new `docs/notes/08-1-async.md` and this handover, all under `06-online_store_product_catalog_api/`. Recheck actual Git status when resuming.
-- There are no uncommitted implementation or test changes. Go, Terraform and the workflow also have no changes between implementation commit `3440742` and HEAD. No local source difference from the last confirmed deployment is known; live AWS state has not been independently checked.
-- Last runtime evidence, 2026-11-13: the deployed photo consumer retried the deliberately failing notification and it reached the DLQ. Last full product/photo e2e confirmation is 2026-11-11. The assistant has not independently inspected AWS or the latest CI logs. The test message was last seen in the DLQ; no subsequent deletion or redrive has been confirmed.
-- Current API: `https://yusqgys9tg.execute-api.eu-west-1.amazonaws.com/dev`. Use `/dev` once; older trial URLs are superseded.
+The oldest available records are included to avoid missing startup changes. The one-hour age limit leaves time before stream expiry; records already older than that can go straight to the DLQ. AWS internal errors have separate retry handling from the configured customer-error retry count. The plan records the official references and explanations.
+
+## Git, plan and deployed stack
+
+- HEAD checked on 2026-11-15: `97707dc`, which commits 3c, the expected log fields and its passed plan check. Earlier commits contain the stream, bus/logging, Pipe DLQ and role. Git was clean before this handover update; local tracking showed `main` aligned with `origin/main`.
+- After this preparation, this handover and `docs/notes/08-1-async.md` need my commit/push. The notes edit replaces an outdated statement that the whole module 2 design is still only proposed. Recheck actual Git status when resuming.
+- Local Terraform differs from the last confirmed deployment through five files: `dynamodb.tf`, `eventbridge.tf`, `sqs.tf`, `iam.tf` and `pipes.tf`. Go source and the workflow have no changes between the deployed module 1 implementation commit `3440742` and HEAD.
+- My latest plan, supplied on 2026-11-15, shows **10 to add, 9 to change, 0 to destroy**. The updates are the table's stream and eight Lambda package hashes. The cause of the hash differences remains unconfirmed; do not present them as proof of Go source changes.
+- Last confirmed deployment/e2e state is module 1, with product and photo e2e tests passed by my confirmation on 2026-11-11. My 2026-11-13 logs/screenshots confirm the deployed photo consumer's five failed attempts, the same notification reaching its DLQ, and an empty main queue. The assistant has not independently queried AWS or the latest CI run.
+- Current API: `https://yusqgys9tg.execute-api.eu-west-1.amazonaws.com/dev`. Use `/dev` once. The module 1 test message was last seen in its DLQ; no subsequent deletion or redrive is confirmed.
 - **Cleanup remains explicitly deferred**, as agreed on 2026-11-10, so I can reuse the stack. The cache and SSM interface endpoint continue to incur charges. Do not require destruction between lessons or record the current stack as destroyed.
 
-## Context to preserve
+## Checks and documentation
 
-- The photo flow is S3 → SQS → Lambda, with a separate SQS DLQ and partial batch responses. The mapping uses up to ten messages, a zero-second batch window and `ReportBatchItemFailures`. `ProcessImageQueue` decodes notifications, skips S3 test messages, reuses `ProcessImage` and returns failed SQS message IDs while continuing the batch. There is no SNS topic in module 1.
-- S3's filter accepts `.jpg`; the handler requires `products/{id}/main.jpg`. My `.jpeg` upload did not match the filter, and `red_fox.jpg` was skipped with a warning. Only `main.jpg` reached the intended missing-product error. These were filename issues, not a broken consumer.
-- The step 3 Go build and full unit tier passed locally. Step 4's Terraform formatting and whitespace checks passed; deployment and good-photo e2e evidence came from me. Integration results were not separately inspected by the assistant. Detailed results are in the lesson 8 plan section.
-- Lesson 7, module 2 is complete, including the deliberate 503, recovery HTTP 200/e2e pass, README resilience table and [resilience notes](./notes/07-2-resilience.md). Keep the normal two-second SDK HTTP timeout, three total attempts, maximum one-second backoff, shared earlier handler deadline and no-circuit-breaker decision. Do not repeat the old failure trial.
-- Keep Parameter Store under `/hands-on/06/<stage>` and settings defaults as a plain `Settings` value. Startup and writers do not fetch settings; reads refresh them at most once every five minutes. Do not restore the removed settings API from `6fa708c`. See the [settings README](../golang/internal/settings/README.md) and [configuration notes](./notes/07-1-configuration.md).
-- Check [logs-insights.md](./logs-insights.md) whenever a query or log-field change comes up. The queue handler's `message_id` field is documented there. No new Logs Insights query was run for the queue implementation or confirmation.
+Terraform formatting and whitespace checks passed locally. I supplied the plans; the assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands for module 2. A standalone validation result was not separately supplied. Deployment and live delivery remain the user-owned 3d check.
 
-## Other outstanding work
+[logs-insights.md](./logs-insights.md) documents the expected catalog-event fields, pending live confirmation. The Pipe places the DynamoDB record under `detail`; the product ID is expected at `detail.dynamodb.Keys.id.S`. The top-level EventBridge `id` identifies the event. No catalog-event Logs Insights query has been run. Check the query reference before proposing or running a query, and record one only when actually used.
 
-- Lesson 7, module 1 step 6: reconcile the README wrap-up with my earlier session before checking the whole step. Its runtime checks and prior destroy are confirmed. That destroy was followed by a new deployment; it does not establish cleanup of the current stack.
-- The earlier destroy delay is resolved. Lambda ENIs delayed network deletion; preserving role permissions longer is only a possible future change, not an implemented fix or a confirmed cause. No manual ENI detach/delete was suggested or run.
-- Package reviews are paused: `internal/storage`, `internal/models` and `internal/db` are reviewed and have package READMEs. The workflow review is complete. Older-tutorial revision is also paused: 01, 02a and 02b are done.
-- Courses 7–12 are read and planned; next on Skill Builder is course 13. Continue building in lesson order. Lesson 8, module 2 and lessons 9–12 are not implemented. Agreement status, future choices and the later frontend idea live in [plan.md](./plan.md); read the relevant section when that lesson starts.
+Module 1 is complete, including its [README wrap-up](../README.md) and [notes](./notes/08-1-async.md). Its filename lesson is recorded there: S3 accepts `.jpg`, while the handler requires `products/{id}/main.jpg`. Module 2's full README/notes wrap-up belongs to its later step 7.
 
-## This session's checks
+## Other context to preserve
 
-The assistant changed documentation only, checked the saved course samples and source, verified official AWS behavior, and checked local links and whitespace. I performed the live upload, log inspection and SQS inspection recorded above. No Go tests, builds, Terraform commands or AWS commands were run by the assistant. The starter prompt still points to the current rules, handover and plan; no rewrite is needed. Follow `AGENTS.md` for the explicit-only handover workflow.
+- Lesson 7, module 2 is complete. Keep the two-second SDK HTTP timeout, three total SDK attempts, maximum one-second backoff, earlier handler deadline and no-circuit-breaker decision. Do not repeat its completed failure/recovery checks.
+- Keep Parameter Store under `/hands-on/06/<stage>` and defaults as a plain `Settings` value. Do not restore the removed settings API from `6fa708c`. Details are in the [settings README](../golang/internal/settings/README.md) and [configuration notes](./notes/07-1-configuration.md).
+- Lesson 7, module 1 step 6's README reconciliation remains separately open. Its runtime checks and prior destroy are confirmed; that earlier destroy does not establish cleanup of the current stack. The old ENI delay is resolved; retaining permissions longer is only a possible future change, not an implemented fix or a confirmed cause.
+- Package reviews are paused: storage, models and db are reviewed; the workflow review is complete. Older-tutorial revision is paused after 01, 02a and 02b.
+- Courses 7–12 are read and planned; next on Skill Builder is course 13. Continue building in lesson order. Lessons 9–12 are not implemented; their agreement status and future choices remain in the plan.
 
-Useful entry points: [tutorial README](../README.md), [lesson summaries](./refreshers/index.md), [workflow](../../.github/workflows/06-online_store_product_catalog_api.yaml) and [new-session prompt](../../handover-prompt.txt).
+The [starter prompt](../../handover-prompt.txt) still points to the current rules, handover and plan. Follow `AGENTS.md` for the explicit-only handover workflow.

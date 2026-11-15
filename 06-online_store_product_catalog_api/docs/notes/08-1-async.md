@@ -141,7 +141,7 @@ The publisher can supply different text for delivery protocols, such as a detail
 
 The samples pass topic ARNs through Lambda environment variables. When I build module 2, Terraform will manage those references, publishing permissions, subscriptions and any Lambda invoke permission needed. Permission to invoke a Lambda and a subscription connecting it to the topic are separate things.
 
-I keep SNS out of this module. Saving a product and then publishing from the API handler could save the data but lose the notification if publishing fails. Module 2 proposes using DynamoDB change records instead. That work is still proposed, not implemented.
+I keep SNS out of this module. Saving a product and then publishing from the API handler could save the data but lose the notification if publishing fails. Module 2's design uses DynamoDB change records instead; the [plan](../plan.md) tracks its implementation and deployment checks.
 
 ## Workflow failures and rollback
 
