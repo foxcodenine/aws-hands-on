@@ -113,6 +113,23 @@ Two `filter` lines one after the other mean "and"; I use that to keep each line 
 
 When caching is off, reads go straight to DynamoDB and do not emit `cache read`. The hit/miss queries below count reads that used the cache path.
 
+### Catalog event log group (lesson 8, module 2)
+
+`/aws/events/aws-hands-on-06-dev-catalog` will hold full EventBridge events. The Pipe sends the DynamoDB change record as the event's `detail`; the bus adds the event envelope. These are the expected fields from step 3c's configuration; live delivery still needs the step 3d check. See [EventBridge bus target behavior](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html).
+
+| Field | Meaning in a catalog event |
+|---|---|
+| `source` | `catalog.products`, the label set by the Pipe |
+| `detail-type` | `Product Changed`, also set by the Pipe |
+| `id` | The EventBridge event ID; the product ID is nested below |
+| `detail.eventID` | The DynamoDB stream record's ID |
+| `detail.eventName` | The table change: `INSERT`, `MODIFY` or `REMOVE` |
+| `detail.dynamodb.Keys.id.S` | The product ID, in DynamoDB's string-attribute format |
+| `detail.dynamodb.NewImage` | The product after a create or update, with DynamoDB attribute types |
+| `detail.dynamodb.OldImage` | The product before an update or deletion, with DynamoDB attribute types |
+
+I will match these events by product ID when checking delivery. The Lambda queries below search the Lambda fields described above. No catalog-event query has been run yet.
+
 ## Queries I've used
 
 Each one has been run on 06, with what it's for and when I first used it.

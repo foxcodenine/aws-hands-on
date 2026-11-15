@@ -2029,17 +2029,20 @@ The course publishes from its API handlers after saving. A save can succeed whil
 
   **Source and plan check passed, 2026-11-13:** I reviewed and clarified the policy comments with the assistant, then supplied a plan showing the `catalog_pipe` role, permissions policy and attachment being created. The trust policy names `pipes.amazonaws.com` and restricts `aws:SourceAccount` to my account. The permissions document is computed until its resource ARNs exist; local source was checked for record reads restricted to the Products stream, publishing restricted to the catalog bus and sends restricted to the Pipe DLQ. Only `ListStreams` uses a wildcard resource, following the [DynamoDB permission reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_dynamodb.html#amazondynamodb-ListStreams) and [Pipes permissions guidance](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-permissions.html). The excerpt also includes the previously checked resources and pending stream/Lambda updates. Formatting and whitespace checks pass. Step 3b is checked; no apply or Pipe connection is confirmed. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
-- [ ] **3c. Connect the stream to the bus.**
+- [x] **3c. Connect the stream to the bus.**
 
   - Add an EventBridge Pipe in `terraform/pipes.tf` using the Products stream, catalog bus and role from the earlier parts.
   - Set emitted events' `source` to `catalog.products` and `detail-type` to `Product Changed`.
-  - Explain and set the stream starting position, batch size and retry limits explicitly.
-  - Configure the source's dead-letter settings to use 3a's DLQ after processing retries are exhausted.
-  - Make the Pipe wait for its role's permissions.
+  - Start at `TRIM_HORIZON` (the oldest available record), with `batch_size = 1` and a zero-second batching window, so startup changes are included and each batch is easy to inspect.
+  - Set `maximum_retry_attempts = 3` for customer invocation errors and `maximum_record_age_in_seconds = 3600` (one hour). The retry count is in addition to the initial attempt; AWS internal errors have separate retry handling.
+  - Configure the source's dead-letter settings to use 3a's DLQ when retry or age limits are reached. Records already over the age limit can go straight to the DLQ without a processing attempt. One hour leaves time before DynamoDB's 24-hour stream expiry.
+  - Make the Pipe wait for its role's permissions and the catch-all logging target.
 
   **Why:** this is the managed connector that reads database changes and sends events to our bus.
 
   **Check:** my `terraform plan` shows the Pipe with the expected source, target, role, event labels, retry settings and DLQ. Deployment waits for 3d. *New:* EventBridge Pipes and stream starting position.
+
+  **Plan check passed, 2026-11-15:** my supplied plan shows `aws_pipes_pipe.catalog` with `RUNNING`, `TRIM_HORIZON`, batch size one, zero batching delay, three retries, a 3600-second record-age limit, a DLQ and the agreed event labels. The role, source, target and DLQ ARNs are computed until apply; their references were checked in local source against the earlier resources. The total is 10 to add, 9 to change and 0 to destroy, including the pending table update and eight previously seen Lambda package-hash updates whose cause remains unconfirmed. The configuration was written on 2026-11-13 following AWS's [starting-position guidance](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-dynamodb.html) and [retry/DLQ behavior](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-error-troubleshooting.html). Formatting and whitespace checks pass. Expected event fields are documented in `logs-insights.md`; no query or live delivery check has been run. Step 3c is checked; deployment and the product-change check remain in 3d. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
 - [ ] **3d. Deploy and check one product change.**
 
