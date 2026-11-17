@@ -1661,13 +1661,15 @@ If a layer is needed later, define it with `aws_lambda_layer_version` and attach
 
   **Check passed by user confirmation, 2026-11-06:** the baseline showed cache hits. Switching caching off stopped the `cache read` lines, and my Terraform plan preserved false with no SSM parameter changes. I restored `/hands-on/06/dev/cache/enabled` to `true` through the CLI (version 8), confirmed the stored value, and saw hits return around 1.6–1.8 ms. The settings-refresh warning query for `get_product` returned no rows in the selected hour. I confirmed HTTP 200 for both cache settings and supplied two screenshots showing `200 OK` and the `prod_001` JSON. Both queries and line-by-line explanations are in [logs-insights.md](./logs-insights.md). Step 5 is complete. The earlier plan separately proposed eight Lambda ZIP hash updates and an API Gateway deployment replacement/stage update (1 add, 9 change, 1 destroy); their cause remains unconfirmed, and no apply was requested for this test.
 
-- [ ] **6. Notes and clean-up.**
+- [x] **6. Notes and clean-up.**
 
   - Add lesson 7, module 1 to the README: what I built and what tripped me up.
   - Write `docs/notes/07-1-configuration.md`, including why this Go project does not use layers.
   - Run the **destroy** workflow.
 
   **Progress, 2026-11-06:** I reviewed the existing configuration notes and updated them with the no-layers decision, current Go behavior, private SSM access, Terraform value preservation and confirmed runtime checks. Those notes and step 5's results are committed in `5e9a6d4`. The brief README status and lesson summaries were updated for session handoff. The full README lesson wrap-up and user-run destroy remain; step 6 stays unchecked.
+
+  **Documentation check passed, 2026-11-17:** I reconciled the README with the completed configuration notes: Parameter Store settings and refresh behavior, Go packages instead of layers, private SSM access, `ignore_changes`, the reserved-prefix naming issue and the confirmed cache-switch check. The notes are complete. The README and configuration notes already record my confirmed destroy on 2026-11-08, followed by recreation for module 2. Step 6 is complete using that earlier cleanup confirmation; no new destroy or runtime check was run. Cleanup of the current stack remains explicitly deferred.
 
 Left out on purpose:
 
@@ -1951,7 +1953,7 @@ Not built, and why (decided 2026-10-04):
 
 #### Module 2 — Event-driven architecture
 
-**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Explain and agree each sub-step before writing its implementation. Steps 4–7 remain proposed.**
+**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Step 4's split into 4a–4b was proposed on 2026-11-17; 4a is agreed, and 4b remains proposed. Explain and agree each sub-step before writing its implementation. Steps 5–7 remain proposed.**
 
 An **event** announces that something happened. Use EventBridge rules to match its contents and send it to the relevant targets.
 
@@ -1960,10 +1962,22 @@ An **event** announces that something happened. Use EventBridge rules to match i
 
 **Build a "Product Changed" event and an email notification.** An EventBridge rule sends matching events to SNS, which emails me. This is the SNS work planned in module 1, following the course's rule-to-topic example.
 
+```text
+Product update in the Products table
+    ↓
+DynamoDB stream
+    ↓
+EventBridge Pipe
+    ↓
+Catalog event bus
+    ├─ Catch-all rule → CloudWatch Logs          (deployed and checked)
+    │
+    └─ Product-change rule → SNS topic → my email (planned)
 ```
-Products table ──► DynamoDB Stream ──► EventBridge Pipe ──► event bus ──► rule ──► SNS topic ──► my email
-  (the save)       (list of changes)     (connector, no code)  (router)
-```
+
+Both rules can receive the same event; the email branch extends the existing flow.
+
+The [product-change events diagram](./diagrams/33-product-change-events.md) shows both branches in Mermaid, with the deployed and planned parts labelled.
 
 **Publish from database changes** (decision agreed 2026-10-04):
 
@@ -2059,18 +2073,29 @@ The course publishes from its API handlers after saving. A save can succeed whil
 
 ##### Part B — The listener: an email
 
-- [ ] **4. The SNS topic and email subscription.**
+**Step 4 is split into 4a–4b.** Build, check and commit each part before moving on.
 
-  - Create `aws-hands-on-06-dev-product-changes`.
+- [x] **4a. The SNS topic and publish permission.**
+
+  - Create the standard topic `aws-hands-on-06-dev-product-changes` in `terraform/sns.tf`.
   - Add a topic policy allowing EventBridge to call `sns:Publish` on this topic.
-  - Add an email subscription using a Terraform variable for the address.
-  - Supply the address through an environment variable locally and a GitHub Actions variable in CI; keep it out of the repo.
-
-  AWS sends a subscription-confirmation email after deployment. Click its link before expecting event notifications.
 
   *Recap from module 1:* the topic policy is a resource policy, like the queue policy allowing S3 to send messages.
 
-  **Check:** `terraform plan` shows the topic, policy and email subscription. *New:* SNS.
+  **Check:** my `terraform plan` shows the named topic and its policy, with `events.amazonaws.com` allowed to publish to this topic only. The rule and target come in step 5. *File:* `terraform/sns.tf`. *New:* SNS topics.
+
+  **Source and plan check passed, 2026-11-17:** my supplied plan shows `aws_sns_topic.product_changes` being created as `aws-hands-on-06-dev-product-changes` in `eu-west-1`, with `fifo_topic = false`, and `aws_sns_topic_policy.product_changes` being created. The policy is computed until the topic ARN exists; local source confirms that it allows `events.amazonaws.com` to call `sns:Publish` on this topic only, following [AWS's SNS permissions example](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-use-resource-based.html#eb-sns-permissions). The excerpt also shows eight Lambda package-hash updates, as seen in earlier plans; their cause remains unconfirmed, and the final plan summary was not supplied. Formatting and whitespace checks pass. Step 4a is checked; no deployment is confirmed for these additions. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
+
+- [ ] **4b. The email subscription and address configuration.**
+
+  - Add an email-address variable in `terraform/variables.tf`.
+  - Add the topic's email subscription in `terraform/sns.tf`, using that variable for its address.
+  - Supply the address through `TF_VAR_<variable_name>` locally and a GitHub Actions variable in CI; keep it out of the repo.
+  - Pass that variable to the workflow's Terraform plan, apply and destroy jobs.
+
+  AWS sends a subscription-confirmation email after deployment. Click its link before expecting event notifications.
+
+  **Check:** my Terraform plan shows an email subscription to 4a's topic with the intended address, and the workflow supplies the variable to each Terraform job. Confirmation and live email checks remain in step 6. *Files:* `terraform/variables.tf`, `terraform/sns.tf`, `.github/workflows/06-online_store_product_catalog_api.yaml`. *New:* SNS email subscriptions; *Seen earlier:* Terraform and GitHub Actions variables.
 
 - [ ] **5. The rule and readable message.**
 

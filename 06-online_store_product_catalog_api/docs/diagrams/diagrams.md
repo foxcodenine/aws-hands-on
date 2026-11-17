@@ -127,6 +127,10 @@ where needed rather than repeating those details in every diagram.
 
     Loading, refresh, repository support and startup wiring are implemented. The diagram shows the refresher itself; the local build script check and AWS infrastructure remain pending.
 
+## Product-change events
+
+33. **[Product-change events](./33-product-change-events.md) — flowchart.** DynamoDB stream → Pipe → catalog bus, branching to the catch-all rule and CloudWatch Logs, and the planned product-change rule → SNS → email. The logging branch is deployed and checked; the email branch is planned.
+
 ## Where I want to start
 
 Start with **1 → 5 → 3 → 15**, then work through the eight Lambda diagrams, **7–14**.
