@@ -1,6 +1,6 @@
 # The URL changes every time the API is recreated. After each terraform apply,
 # paste the new one from: terraform output -raw api_url
-@baseUrl = https://nflj3745sh.execute-api.eu-west-1.amazonaws.com/dev
+@baseUrl = https://yusqgys9tg.execute-api.eu-west-1.amazonaws.com/dev
 
 # ----------------------------------------------------------------------------------------------------------------------
 ### List all products - expect 200 and all three
@@ -170,3 +170,18 @@ GET {{baseUrl}}/products/prod_002/image-url
 # ----------------------------------------------------------------------------------------------------------------------
 ### A product that doesn't exist - expect 404 "Product not found"
 GET {{baseUrl}}/products/prod_999/image-url
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+
+###
+PUT {{baseUrl}}/products/prod_001
+Content-Type: application/json
+
+{
+    "title": "Wireless Headphones",
+    "category": "Electronics",
+    "description": "Over-ear headphones with active noise cancellation",
+    "price": 189.99,
+    "version": 1
+}

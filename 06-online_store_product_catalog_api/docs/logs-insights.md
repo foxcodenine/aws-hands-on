@@ -115,7 +115,7 @@ When caching is off, reads go straight to DynamoDB and do not emit `cache read`.
 
 ### Catalog event log group (lesson 8, module 2)
 
-`/aws/events/aws-hands-on-06-dev-catalog` will hold full EventBridge events. The Pipe sends the DynamoDB change record as the event's `detail`; the bus adds the event envelope. These are the expected fields from step 3c's configuration; live delivery still needs the step 3d check. See [EventBridge bus target behavior](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html).
+`/aws/events/aws-hands-on-06-dev-catalog` holds full EventBridge events. The Pipe sends the DynamoDB change record as the event's `detail`; the bus adds the event envelope. I confirmed this structure with a live product-update event in step 3d on 2026-11-17. See [EventBridge bus target behavior](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-event-target.html).
 
 | Field | Meaning in a catalog event |
 |---|---|
@@ -128,7 +128,7 @@ When caching is off, reads go straight to DynamoDB and do not emit `cache read`.
 | `detail.dynamodb.NewImage` | The product after a create or update, with DynamoDB attribute types |
 | `detail.dynamodb.OldImage` | The product before an update or deletion, with DynamoDB attribute types |
 
-I will match these events by product ID when checking delivery. The Lambda queries below search the Lambda fields described above. No catalog-event query has been run yet.
+I matched the event at `2026-11-17T08:52:01Z` using `detail.dynamodb.Keys.id.S = prod_001`. It has `source = catalog.products`, `detail-type = Product Changed` and `detail.eventName = MODIFY`. The old price is 199.99 with version 1; the new price is 189.99 with version 2, matching my successful `PUT`. The numeric attributes appear as strings under DynamoDB's `N` key. I inspected the supplied log event without running a Logs Insights query. The Lambda queries below search the Lambda fields described above; no catalog-event query has been run yet.
 
 ## Queries I've used
 

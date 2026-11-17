@@ -2044,7 +2044,7 @@ The course publishes from its API handlers after saving. A save can succeed whil
 
   **Plan check passed, 2026-11-15:** my supplied plan shows `aws_pipes_pipe.catalog` with `RUNNING`, `TRIM_HORIZON`, batch size one, zero batching delay, three retries, a 3600-second record-age limit, a DLQ and the agreed event labels. The role, source, target and DLQ ARNs are computed until apply; their references were checked in local source against the earlier resources. The total is 10 to add, 9 to change and 0 to destroy, including the pending table update and eight previously seen Lambda package-hash updates whose cause remains unconfirmed. The configuration was written on 2026-11-13 following AWS's [starting-position guidance](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-dynamodb.html) and [retry/DLQ behavior](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-error-troubleshooting.html). Formatting and whitespace checks pass. Expected event fields are documented in `logs-insights.md`; no query or live delivery check has been run. Step 3c is checked; deployment and the product-change check remain in 3d. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
-- [ ] **3d. Deploy and check one product change.**
+- [x] **3d. Deploy and check one product change.**
 
   - Review the combined plan, then run the **apply** workflow to deploy the stream, bus, logging and Pipe together.
   - Update a product with `PUT` and inspect the catch-all log group.
@@ -2054,6 +2054,8 @@ The course publishes from its API handlers after saving. A save can succeed whil
   **Why:** the plan checks the resources; this checks that a real database change reaches the log.
 
   **Check:** I confirm deployment and a `PUT` produces the expected product-change event in the catch-all log. Email comes in steps 4–6. Cleanup remains explicitly deferred. *New:* checking the stream-to-bus flow.
+
+  **Deployment and live check passed, 2026-11-17:** I confirmed the GitHub Actions apply succeeded. My `PUT /products/prod_001` returned price 189.99, version 2 and `updated_at = 2026-11-17T08:52:00Z`. I then supplied the matching event from `/aws/events/aws-hands-on-06-dev-catalog`, timestamped `2026-11-17T08:52:01Z`: `source = catalog.products`, `detail-type = Product Changed`, `detail.eventName = MODIFY` and `detail.dynamodb.Keys.id.S = prod_001`. Its `OldImage` has price 199.99 and version 1; its `NewImage` has price 189.99 and version 2. This confirms the stream-to-bus-to-log flow. The deployed commit was not separately supplied, and the earlier Lambda package-hash differences remain unexplained. No catalog-event Logs Insights query was run. Cleanup remains explicitly deferred; no destruction is confirmed.
 
 ##### Part B — The listener: an email
 
