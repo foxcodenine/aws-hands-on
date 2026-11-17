@@ -1953,7 +1953,7 @@ Not built, and why (decided 2026-10-04):
 
 #### Module 2 — Event-driven architecture
 
-**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Step 4's split into 4a–4b and both sub-steps are agreed as of 2026-11-17. Step 5's split into 5a–5c and implementation of 5a are agreed on 2026-11-17. Explain and agree each sub-step before writing its implementation. Steps 6–7 remain proposed.**
+**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Step 4's split into 4a–4b and both sub-steps are agreed as of 2026-11-17. Step 5's split into 5a–5c and implementation of 5a–5b are agreed on 2026-11-17. Explain and agree each sub-step before writing its implementation. Steps 6–7 remain proposed.**
 
 An **event** announces that something happened. Use EventBridge rules to match its contents and send it to the relevant targets.
 
@@ -2121,11 +2121,11 @@ I already have the bus and its logging rule deployed, and the SNS topic and emai
 
   **Plan check passed, 2026-11-17:** my supplied plan shows `aws_cloudwatch_event_rule.product_changes` being created as `aws-hands-on-06-dev-product-changes` on `aws-hands-on-06-dev-catalog` in `eu-west-1`. Its pattern requires source `catalog.products`, detail-type `Product Changed` and a nested `detail.eventName` of `INSERT` or `MODIFY`. The existing logging rule and target are unchanged in source and have no changes listed in my plan. The total is 4 to add, 8 to change and 0 to destroy: this rule plus the pending SNS topic, policy and subscription, and the eight Lambda package-hash updates. I explained that I rebuilt the Lambda packages locally before these plans; this SNS work changes no Go source. Terraform formatting and whitespace checks pass. Step 5a is checked. The SNS target comes in 5c; no deployment is confirmed for this rule or the SNS resources. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
-- [ ] **5b. Keep failed deliveries to SNS.**
+- [x] **5b. Keep failed deliveries to SNS.**
 
   A **dead-letter queue (DLQ)** stores events EventBridge could not deliver to the SNS topic. I prepare it before connecting the target so the email branch has somewhere to keep failed deliveries from the start.
 
-  - Add a separate standard SQS queue in `terraform/sqs.tf`, following the existing DLQs.
+  - Add the separate standard queue `aws-hands-on-06-dev-product-changes-dlq` in `terraform/sqs.tf`, with 14-day retention following the existing DLQs.
   - Add a resource policy on that queue allowing `events.amazonaws.com` to call `sqs:SendMessage`.
   - Restrict the policy to this queue's ARN and requests from 5a's rule ARN.
 
@@ -2134,6 +2134,8 @@ I already have the bus and its logging rule deployed, and the SNS topic and emai
   **Why:** preserve failures at this particular connection. The Pipe DLQ covers **stream → bus**; this new DLQ covers **bus → SNS**. Keeping them separate helps me identify which connection failed.
 
   **Check:** my `terraform plan` shows the new standard queue and its policy. Review the source for the EventBridge service principal, send permission, queue ARN and condition matching 5a's rule ARN; some ARNs may be computed until apply. *File:* `terraform/sqs.tf`. *Seen in module 1:* SQS DLQs and resource policies. See [AWS's EventBridge DLQ guidance](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-dlq.html).
+
+  **Source and plan check passed, 2026-11-17:** my supplied plan shows `aws_sqs_queue.product_changes_dlq` being created as `aws-hands-on-06-dev-product-changes-dlq`, with `fifo_queue = false` and `message_retention_seconds = 1209600` (14 days), plus `aws_sqs_queue_policy.product_changes_dlq`. The policy is computed until the queue and rule ARNs exist; local source confirms `events.amazonaws.com`, `sqs:SendMessage`, this queue's ARN and an `ArnEquals` condition restricting `aws:SourceArn` to `aws_cloudwatch_event_rule.product_changes.arn`, following [AWS's target DLQ permissions example](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-dlq.html#eb-dlq-perms). The total is 6 to add, 8 to change and 0 to destroy: the queue and policy plus the pending rule and three SNS resources, and the eight Lambda package-hash updates after my local rebuild. The photo and Pipe queue settings are unchanged. A comment beside the Pipe DLQ points to its send permission in `iam.tf`. Formatting was checked when written, and whitespace checks pass. Step 5b is checked. The target connection comes in 5c; no deployment is confirmed for this queue or policy. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
 - [ ] **5c. Connect SNS and format the message.**
 

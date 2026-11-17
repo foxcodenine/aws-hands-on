@@ -43,8 +43,42 @@ resource "aws_sqs_queue_policy" "image_uploads" {
   })
 }
 
+#  -----------------------------------------------------------------------------
+
 # Create a separate DLQ to keep failed Pipe records for 14 days.
+# The Pipe's send permission is in iam.tf.
 resource "aws_sqs_queue" "catalog_pipe_dlq" {
   name                      = "${local.name}-catalog-pipe-dlq"
   message_retention_seconds = 1209600 // 14 days
+}
+
+#  -----------------------------------------------------------------------------
+
+
+# Keep failed EventBridge-to-SNS deliveries for 14 days.
+resource "aws_sqs_queue" "product_changes_dlq" {
+  name                      = "${local.name}-product-changes-dlq"
+  message_retention_seconds = 1209600 // 14 days
+}
+
+# Allow only our product-change rule to send failed deliveries.
+resource "aws_sqs_queue_policy" "product_changes_dlq" {
+  queue_url = aws_sqs_queue.product_changes_dlq.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Principal = {
+        Service = "events.amazonaws.com"
+      }
+      Action   = "sqs:SendMessage"
+      Resource = aws_sqs_queue.product_changes_dlq.arn
+      Condition = {
+        ArnEquals = {
+          "aws:SourceArn" = aws_cloudwatch_event_rule.product_changes.arn
+        }
+      }
+    }]
+  })
 }
