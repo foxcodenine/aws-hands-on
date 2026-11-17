@@ -10,6 +10,16 @@ variable "stage" {
   default = "dev"
 }
 
+variable "product_changes_email" {
+  description = "Email address for product-change notifications."
+  type        = string
+
+  validation {
+    condition     = trimspace(var.product_changes_email) != ""
+    error_message = "Set product_changes_email locally or PRODUCT_CHANGES_EMAIL in GitHub Actions."
+  }
+}
+
 # Shared prefix for resource names, e.g. aws-hands-on-06-dev.
 # Keep it short because Lambda function names are limited to 64 characters.
 locals {

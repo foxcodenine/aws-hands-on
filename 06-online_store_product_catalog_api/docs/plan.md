@@ -1953,7 +1953,7 @@ Not built, and why (decided 2026-10-04):
 
 #### Module 2 — Event-driven architecture
 
-**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Step 4's split into 4a–4b was proposed on 2026-11-17; 4a is agreed, and 4b remains proposed. Explain and agree each sub-step before writing its implementation. Steps 5–7 remain proposed.**
+**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Step 4's split into 4a–4b and both sub-steps are agreed as of 2026-11-17. Explain and agree each sub-step before writing its implementation. Steps 5–7 remain proposed.**
 
 An **event** announces that something happened. Use EventBridge rules to match its contents and send it to the relevant targets.
 
@@ -2086,16 +2086,18 @@ The course publishes from its API handlers after saving. A save can succeed whil
 
   **Source and plan check passed, 2026-11-17:** my supplied plan shows `aws_sns_topic.product_changes` being created as `aws-hands-on-06-dev-product-changes` in `eu-west-1`, with `fifo_topic = false`, and `aws_sns_topic_policy.product_changes` being created. The policy is computed until the topic ARN exists; local source confirms that it allows `events.amazonaws.com` to call `sns:Publish` on this topic only, following [AWS's SNS permissions example](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-use-resource-based.html#eb-sns-permissions). The excerpt also shows eight Lambda package-hash updates, as seen in earlier plans; their cause remains unconfirmed, and the final plan summary was not supplied. Formatting and whitespace checks pass. Step 4a is checked; no deployment is confirmed for these additions. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
-- [ ] **4b. The email subscription and address configuration.**
+- [x] **4b. The email subscription and address configuration.**
 
-  - Add an email-address variable in `terraform/variables.tf`.
+  - Add the required `product_changes_email` variable in `terraform/variables.tf`.
   - Add the topic's email subscription in `terraform/sns.tf`, using that variable for its address.
-  - Supply the address through `TF_VAR_<variable_name>` locally and a GitHub Actions variable in CI; keep it out of the repo.
+  - Supply the address through `TF_VAR_product_changes_email` locally and the `PRODUCT_CHANGES_EMAIL` GitHub Actions repository variable in CI; keep it out of the repo.
   - Pass that variable to the workflow's Terraform plan, apply and destroy jobs.
 
   AWS sends a subscription-confirmation email after deployment. Click its link before expecting event notifications.
 
   **Check:** my Terraform plan shows an email subscription to 4a's topic with the intended address, and the workflow supplies the variable to each Terraform job. Confirmation and live email checks remain in step 6. *Files:* `terraform/variables.tf`, `terraform/sns.tf`, `.github/workflows/06-online_store_product_catalog_api.yaml`. *New:* SNS email subscriptions; *Seen earlier:* Terraform and GitHub Actions variables.
+
+  **Source and plan check passed, 2026-11-17:** I confirmed adding the `PRODUCT_CHANGES_EMAIL` repository variable. My supplied plan shows `aws_sns_topic_subscription.product_changes_email` with the supplied address, `protocol = email` and `endpoint_auto_confirms = false` in `eu-west-1`. Its topic ARN is computed until 4a's topic is created; local source connects it to that topic. The total is 3 to add, 8 to change and 0 to destroy: the SNS topic, policy and subscription, plus the eight previously seen Lambda package-hash updates whose cause remains unconfirmed. The required Terraform variable rejects an empty address. The workflow's plan, apply and destroy jobs each pass `${{ vars.PRODUCT_CHANGES_EMAIL }}` as `TF_VAR_product_changes_email`, following [GitHub's variable mapping](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables) and [Terraform's environment-variable convention](https://developer.hashicorp.com/terraform/language/values/variables#environment-variables). The actual address is not written into source or these notes. Terraform formatting, workflow YAML syntax and whitespace checks pass. Step 4b is checked. The supplied output does not establish whether the plan ran locally or in Actions; no updated workflow run, SNS deployment, subscription confirmation or live email delivery is separately confirmed. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
 - [ ] **5. The rule and readable message.**
 

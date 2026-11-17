@@ -19,3 +19,10 @@ resource "aws_sns_topic_policy" "product_changes" {
     }]
   })
 }
+
+# SNS sends an email with a link to confirm this subscription.
+resource "aws_sns_topic_subscription" "product_changes_email" {
+  topic_arn = aws_sns_topic.product_changes.arn
+  protocol  = "email"
+  endpoint  = trimspace(var.product_changes_email)
+}

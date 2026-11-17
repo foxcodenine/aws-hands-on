@@ -91,6 +91,9 @@ jobs:
 
     needs: [test]
 
+    env:
+      TF_VAR_product_changes_email: ${{ vars.PRODUCT_CHANGES_EMAIL }}
+
     defaults:
       run:
         working-directory: 06-online_store_product_catalog_api/terraform
@@ -132,6 +135,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'apply'
 
     needs: [test, plan]
+
+    env:
+      TF_VAR_product_changes_email: ${{ vars.PRODUCT_CHANGES_EMAIL }}
 
     defaults:
       run:
@@ -182,6 +188,9 @@ jobs:
   destroy:
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'destroy'
+
+    env:
+      TF_VAR_product_changes_email: ${{ vars.PRODUCT_CHANGES_EMAIL }}
 
     defaults:
       run:
