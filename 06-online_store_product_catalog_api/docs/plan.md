@@ -1953,7 +1953,7 @@ Not built, and why (decided 2026-10-04):
 
 #### Module 2 — Event-driven architecture
 
-**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Step 4's split into 4a–4b and both sub-steps are agreed as of 2026-11-17. Step 5's split into 5a–5c and implementation of 5a–5b are agreed on 2026-11-17. Explain and agree each sub-step before writing its implementation. Steps 6–7 remain proposed.**
+**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Step 4's split into 4a–4b and both sub-steps are agreed as of 2026-11-17. Step 5's split into 5a–5d and implementation of 5a–5c are agreed on 2026-11-17. Explain and agree each sub-step before writing its implementation. Steps 6–7 remain proposed.**
 
 An **event** announces that something happened. Use EventBridge rules to match its contents and send it to the relevant targets.
 
@@ -2099,9 +2099,9 @@ The course publishes from its API handlers after saving. A save can succeed whil
 
   **Source and plan check passed, 2026-11-17:** I confirmed adding the `PRODUCT_CHANGES_EMAIL` repository variable. My supplied plan shows `aws_sns_topic_subscription.product_changes_email` with the supplied address, `protocol = email` and `endpoint_auto_confirms = false` in `eu-west-1`. Its topic ARN is computed until 4a's topic is created; local source connects it to that topic. The total is 3 to add, 8 to change and 0 to destroy: the SNS topic, policy and subscription, plus the eight previously seen Lambda package-hash updates whose cause remains unconfirmed. The required Terraform variable rejects an empty address. The workflow's plan, apply and destroy jobs each pass `${{ vars.PRODUCT_CHANGES_EMAIL }}` as `TF_VAR_product_changes_email`, following [GitHub's variable mapping](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables) and [Terraform's environment-variable convention](https://developer.hashicorp.com/terraform/language/values/variables#environment-variables). The actual address is not written into source or these notes. Terraform formatting, workflow YAML syntax and whitespace checks pass. Step 4b is checked. The supplied output does not establish whether the plan ran locally or in Actions; no updated workflow run, SNS deployment, subscription confirmation or live email delivery is separately confirmed. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
-**Step 5 is split into 5a–5c.** Build, check and commit each part before moving on. Deploy the complete email branch in step 6.
+**Step 5 is split into 5a–5d.** Build, check and commit each part before moving on. Deploy the complete email branch in step 6.
 
-I already have the bus and its logging rule deployed, and the SNS topic and email subscription written and plan-checked. These three parts prepare the connection between the bus and SNS: choose the events, prepare a place for failed deliveries, then connect the destination and format the message.
+I already have the bus and its logging rule deployed, and the SNS topic and email subscription written and plan-checked. These four parts prepare the connection between the bus and SNS: choose the events, prepare a place for failed deliveries, connect the destination, then format the message. Delivery settings and message formatting each get their own plan check and commit.
 
 - [x] **5a. Match product changes.**
 
@@ -2137,22 +2137,37 @@ I already have the bus and its logging rule deployed, and the SNS topic and emai
 
   **Source and plan check passed, 2026-11-17:** my supplied plan shows `aws_sqs_queue.product_changes_dlq` being created as `aws-hands-on-06-dev-product-changes-dlq`, with `fifo_queue = false` and `message_retention_seconds = 1209600` (14 days), plus `aws_sqs_queue_policy.product_changes_dlq`. The policy is computed until the queue and rule ARNs exist; local source confirms `events.amazonaws.com`, `sqs:SendMessage`, this queue's ARN and an `ArnEquals` condition restricting `aws:SourceArn` to `aws_cloudwatch_event_rule.product_changes.arn`, following [AWS's target DLQ permissions example](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-dlq.html#eb-dlq-perms). The total is 6 to add, 8 to change and 0 to destroy: the queue and policy plus the pending rule and three SNS resources, and the eight Lambda package-hash updates after my local rebuild. The photo and Pipe queue settings are unchanged. A comment beside the Pipe DLQ points to its send permission in `iam.tf`. Formatting was checked when written, and whitespace checks pass. Step 5b is checked. The target connection comes in 5c; no deployment is confirmed for this queue or policy. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
-- [ ] **5c. Connect SNS and format the message.**
+- [ ] **5c. Connect the rule to SNS, with retries and a DLQ.**
 
-  A **target** tells a rule where to send its matching events. An **input transformer** takes selected values from the event JSON and puts them into a message template. EventBridge does this work without a new Go Lambda.
+  A **target** tells a rule where to send its matching events. This part connects the rule, SNS topic and delivery DLQ already prepared in 5a, 4a and 5b. It reuses the target and retry ideas seen earlier.
 
   - Add a target in `terraform/eventbridge.tf` connecting 5a's rule to the SNS topic from 4a.
-  - Extract the product title from `$.detail.dynamodb.NewImage.title.S` and its ID from `$.detail.dynamodb.Keys.id.S`. These paths refer to fields in the event inspected in 3d; `S` holds a DynamoDB string value.
-  - Insert those values into a template such as "Product Wireless Headphones (prod_001) was changed."
-  - Set the target's maximum retry count and maximum event age, following the course. For retryable failures, EventBridge tries delivering to SNS again within those limits.
+  - Set the target's maximum retry count to 3 and maximum event age to 3600 seconds (one hour), following the course's error-handling sample. For retryable failures, EventBridge tries delivering to SNS again until either limit is reached.
   - Connect 5b's DLQ to the target. Events that reach the delivery limits go there; some errors, such as missing permissions, can go there immediately without retries.
   - Make the target wait for the SNS publish policy and DLQ send policy, so both permissions are ready before the connection is created.
 
+  The target initially uses the full event JSON. Step 5d adds the readable message before deployment in step 6.
+
+  **Why:** prepare delivery to SNS, including retries and somewhere to keep events that could not reach the topic.
+
+  **Check:** my `terraform plan` shows a target on 5a's rule with the SNS topic ARN, retry limits and 5b's DLQ ARN. Review the source for the permission dependencies. Message formatting comes in 5d; deployment and actual email checks remain in step 6. *File:* `terraform/eventbridge.tf`. *Seen earlier:* EventBridge targets, delivery retries and DLQs. See [AWS's retry behavior](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-retry-policy.html).
+
+  **Written, 2026-11-17:** `aws_cloudwatch_event_target.product_changes` connects the catalog bus's product-change rule to `aws_sns_topic.product_changes`, with target ID `product-changes-sns`. Its retry policy uses `maximum_retry_attempts = 3` and `maximum_event_age_in_seconds = 3600`, mapping the values from the course's [error-handling sample](../../aws-skill-builder/training/aws_developer/08-adding_asynchronous_processing/sample_code/02-event_driven_architecture/08-error_handling_and_dlq.py). It uses `aws_sqs_queue.product_changes_dlq` and explicitly waits for the SNS topic policy and DLQ queue policy. The full event is forwarded until 5d adds the input transformer. Terraform formatting and whitespace checks pass. My plan check remains pending, so 5c stays unchecked. No SNS deployment or live email delivery is confirmed. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
+
+- [ ] **5d. Format the email message.**
+
+  An **input transformer** takes selected values from the event JSON and puts them into a message template before EventBridge sends it to the target. This is the new idea for this part; EventBridge does the formatting without a new Go Lambda.
+
+  - Add an input transformer to the target from 5c in `terraform/eventbridge.tf`.
+  - Extract the product title from `$.detail.dynamodb.NewImage.title.S` and its ID from `$.detail.dynamodb.Keys.id.S`. These paths refer to fields in the event inspected in 3d; `S` holds a DynamoDB string value.
+  - Insert those values into a template such as "Product Wireless Headphones (prod_001) was changed."
+  - Keep 5c's destination, retry settings, DLQ and permission dependencies in place.
+
   After deployment, the flow will be: matching event → readable message → SNS topic → confirmed email subscription. The catch-all log branch will continue storing the full event.
 
-  **Why:** connect the email branch, make the notification easy to read and keep events that could not reach SNS.
+  **Why:** make the email easy to read while keeping the full event available in CloudWatch Logs.
 
-  **Check:** my `terraform plan` shows a target on 5a's rule with the SNS topic ARN, both extraction paths, the message template, retry limits and 5b's DLQ ARN. Review the source for the permission dependencies. I check actual email delivery after deploying and confirming the subscription in step 6. *File:* `terraform/eventbridge.tf`. *New:* input transformers; *Seen earlier:* EventBridge targets and delivery retries. See [AWS's input-transformer explanation](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-transform-target-input.html) and [retry behavior](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-retry-policy.html).
+  **Check:** my `terraform plan` shows both extraction paths and the message template on the same target, alongside the delivery settings checked in 5c. I check the resulting email after deploying and confirming the subscription in step 6. *File:* `terraform/eventbridge.tf`. *New:* input transformers. See [AWS's input-transformer explanation](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-transform-target-input.html).
 
 ##### Part C — Deploy and check
 

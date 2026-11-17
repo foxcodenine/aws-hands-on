@@ -1,7 +1,11 @@
+# --- Catalog bus ---------------------------------------------------------------------------------
+
 # Create our own Amazon EventBridge bus for product catalog events.
 resource "aws_cloudwatch_event_bus" "catalog" {
   name = "${local.name}-catalog"
 }
+
+# --- Log all catalog events ----------------------------------------------------------------------
 
 # Create a CloudWatch log group to store catalog events for seven days.
 resource "aws_cloudwatch_log_group" "catalog_events" {
@@ -47,16 +51,20 @@ resource "aws_cloudwatch_log_resource_policy" "catalog_events" {
   })
 }
 
+# Send all catalog events to CloudWatch Logs.
 # Connect our rule to the log group, so matching events are saved there.
 resource "aws_cloudwatch_event_target" "catalog_log" {
   event_bus_name = aws_cloudwatch_event_bus.catalog.name
   rule           = aws_cloudwatch_event_rule.catalog_log_all.name
-  target_id      = "catalog-log"
   arn            = aws_cloudwatch_log_group.catalog_events.arn
+  
+  target_id      = "catalog-log"
 
   # Create the logging permission before connecting this target.
   depends_on = [aws_cloudwatch_log_resource_policy.catalog_events]
 }
+
+# --- Product-change notifications ----------------------------------------------------------------
 
 # Select product creations and updates for notifications.
 resource "aws_cloudwatch_event_rule" "product_changes" {
@@ -71,4 +79,29 @@ resource "aws_cloudwatch_event_rule" "product_changes" {
       eventName = ["INSERT", "MODIFY"]
     }
   })
+}
+
+# Send matching product changes to SNS.
+resource "aws_cloudwatch_event_target" "product_changes" {
+  event_bus_name = aws_cloudwatch_event_bus.catalog.name
+  rule           = aws_cloudwatch_event_rule.product_changes.name
+  arn            = aws_sns_topic.product_changes.arn
+  
+  target_id      = "product-changes-sns"
+
+  # Limit retries to three and event age to one hour.
+  retry_policy {
+    maximum_retry_attempts       = 3
+    maximum_event_age_in_seconds = 3600
+  }
+
+  dead_letter_config {
+    arn = aws_sqs_queue.product_changes_dlq.arn
+  }
+
+  # Create both permissions before connecting the target.
+  depends_on = [
+    aws_sns_topic_policy.product_changes,
+    aws_sqs_queue_policy.product_changes_dlq
+  ]
 }
