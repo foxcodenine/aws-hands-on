@@ -57,3 +57,18 @@ resource "aws_cloudwatch_event_target" "catalog_log" {
   # Create the logging permission before connecting this target.
   depends_on = [aws_cloudwatch_log_resource_policy.catalog_events]
 }
+
+# Select product creations and updates for notifications.
+resource "aws_cloudwatch_event_rule" "product_changes" {
+  name           = "${local.name}-product-changes"
+  description    = "Match product creations and updates"
+  event_bus_name = aws_cloudwatch_event_bus.catalog.name
+
+  event_pattern = jsonencode({
+    source        = ["catalog.products"]
+    "detail-type" = ["Product Changed"]
+    detail = {
+      eventName = ["INSERT", "MODIFY"]
+    }
+  })
+}

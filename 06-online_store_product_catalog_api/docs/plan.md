@@ -1953,7 +1953,7 @@ Not built, and why (decided 2026-10-04):
 
 #### Module 2 — Event-driven architecture
 
-**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Step 4's split into 4a–4b and both sub-steps are agreed as of 2026-11-17. Explain and agree each sub-step before writing its implementation. Steps 5–7 remain proposed.**
+**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Step 4's split into 4a–4b and both sub-steps are agreed as of 2026-11-17. Step 5's split into 5a–5c and implementation of 5a are agreed on 2026-11-17. Explain and agree each sub-step before writing its implementation. Steps 6–7 remain proposed.**
 
 An **event** announces that something happened. Use EventBridge rules to match its contents and send it to the relevant targets.
 
@@ -2099,18 +2099,58 @@ The course publishes from its API handlers after saving. A save can succeed whil
 
   **Source and plan check passed, 2026-11-17:** I confirmed adding the `PRODUCT_CHANGES_EMAIL` repository variable. My supplied plan shows `aws_sns_topic_subscription.product_changes_email` with the supplied address, `protocol = email` and `endpoint_auto_confirms = false` in `eu-west-1`. Its topic ARN is computed until 4a's topic is created; local source connects it to that topic. The total is 3 to add, 8 to change and 0 to destroy: the SNS topic, policy and subscription, plus the eight previously seen Lambda package-hash updates whose cause remains unconfirmed. The required Terraform variable rejects an empty address. The workflow's plan, apply and destroy jobs each pass `${{ vars.PRODUCT_CHANGES_EMAIL }}` as `TF_VAR_product_changes_email`, following [GitHub's variable mapping](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables) and [Terraform's environment-variable convention](https://developer.hashicorp.com/terraform/language/values/variables#environment-variables). The actual address is not written into source or these notes. Terraform formatting, workflow YAML syntax and whitespace checks pass. Step 4b is checked. The supplied output does not establish whether the plan ran locally or in Actions; no updated workflow run, SNS deployment, subscription confirmation or live email delivery is separately confirmed. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
-- [ ] **5. The rule and readable message.**
+**Step 5 is split into 5a–5c.** Build, check and commit each part before moving on. Deploy the complete email branch in step 6.
 
-  - Add a rule matching source `catalog.products`, detail-type `Product Changed`, and `INSERT` or `MODIFY` changes.
-  - Set the SNS topic as its target.
-  - Add an **input transformer** that reads the product's title and ID from the change record.
-  - Format a message such as "Product Wireless Headphones (prod_001) was changed."
-  - Configure a retry policy and dead-letter queue on the target, following the course.
-  - Give EventBridge permission to send to the DLQ through a queue policy restricted to this rule.
+I already have the bus and its logging rule deployed, and the SNS topic and email subscription written and plan-checked. These three parts prepare the connection between the bus and SNS: choose the events, prepare a place for failed deliveries, then connect the destination and format the message.
 
-  This DLQ covers failed delivery from EventBridge to SNS.
+- [x] **5a. Match product changes.**
 
-  **Check:** `terraform plan` shows the rule, target, input transformer, retry policy, DLQ and its queue policy. *New:* event patterns and input transformers.
+  A rule checks the fields of each event arriving on its bus. Its **event pattern** is the set of conditions the event must match. This part defines which events belong in the email branch; the destination is added in 5c.
+
+  - Add a second rule on the catalog bus in `terraform/eventbridge.tf`.
+  - Require `source = catalog.products`: the event comes from our product-change Pipe.
+  - Require `detail-type = Product Changed`: it has the label set by that Pipe.
+  - Require `detail.eventName` to be either `INSERT` (a product was created) or `MODIFY` (an existing product changed, including photo metadata). Exclude `REMOVE` events from this rule.
+  - Keep the catch-all logging rule. Both rules can match the same event, so a change selected for email will still be logged.
+
+  My `prod_001` event from 3d has `catalog.products`, `Product Changed` and `MODIFY`, so it is an example of an event this pattern should select.
+
+  **Why:** select product creations and updates for the email branch.
+
+  **Check:** my `terraform plan` shows the new rule on the catalog bus, with all three conditions in its event pattern. The existing logging rule stays in place. This checks the configuration; deployment and live email delivery remain in step 6. *File:* `terraform/eventbridge.tf`. *New:* event patterns. See [AWS's event-pattern explanation](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-event-patterns.html).
+
+  **Plan check passed, 2026-11-17:** my supplied plan shows `aws_cloudwatch_event_rule.product_changes` being created as `aws-hands-on-06-dev-product-changes` on `aws-hands-on-06-dev-catalog` in `eu-west-1`. Its pattern requires source `catalog.products`, detail-type `Product Changed` and a nested `detail.eventName` of `INSERT` or `MODIFY`. The existing logging rule and target are unchanged in source and have no changes listed in my plan. The total is 4 to add, 8 to change and 0 to destroy: this rule plus the pending SNS topic, policy and subscription, and the eight Lambda package-hash updates. I explained that I rebuilt the Lambda packages locally before these plans; this SNS work changes no Go source. Terraform formatting and whitespace checks pass. Step 5a is checked. The SNS target comes in 5c; no deployment is confirmed for this rule or the SNS resources. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
+
+- [ ] **5b. Keep failed deliveries to SNS.**
+
+  A **dead-letter queue (DLQ)** stores events EventBridge could not deliver to the SNS topic. I prepare it before connecting the target so the email branch has somewhere to keep failed deliveries from the start.
+
+  - Add a separate standard SQS queue in `terraform/sqs.tf`, following the existing DLQs.
+  - Add a resource policy on that queue allowing `events.amazonaws.com` to call `sqs:SendMessage`.
+  - Restrict the policy to this queue's ARN and requests from 5a's rule ARN.
+
+  These are two resources: the queue stores failed events, and the policy lets EventBridge put them there. In 5c I tell the SNS target to use this queue when delivery fails.
+
+  **Why:** preserve failures at this particular connection. The Pipe DLQ covers **stream → bus**; this new DLQ covers **bus → SNS**. Keeping them separate helps me identify which connection failed.
+
+  **Check:** my `terraform plan` shows the new standard queue and its policy. Review the source for the EventBridge service principal, send permission, queue ARN and condition matching 5a's rule ARN; some ARNs may be computed until apply. *File:* `terraform/sqs.tf`. *Seen in module 1:* SQS DLQs and resource policies. See [AWS's EventBridge DLQ guidance](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-dlq.html).
+
+- [ ] **5c. Connect SNS and format the message.**
+
+  A **target** tells a rule where to send its matching events. An **input transformer** takes selected values from the event JSON and puts them into a message template. EventBridge does this work without a new Go Lambda.
+
+  - Add a target in `terraform/eventbridge.tf` connecting 5a's rule to the SNS topic from 4a.
+  - Extract the product title from `$.detail.dynamodb.NewImage.title.S` and its ID from `$.detail.dynamodb.Keys.id.S`. These paths refer to fields in the event inspected in 3d; `S` holds a DynamoDB string value.
+  - Insert those values into a template such as "Product Wireless Headphones (prod_001) was changed."
+  - Set the target's maximum retry count and maximum event age, following the course. For retryable failures, EventBridge tries delivering to SNS again within those limits.
+  - Connect 5b's DLQ to the target. Events that reach the delivery limits go there; some errors, such as missing permissions, can go there immediately without retries.
+  - Make the target wait for the SNS publish policy and DLQ send policy, so both permissions are ready before the connection is created.
+
+  After deployment, the flow will be: matching event → readable message → SNS topic → confirmed email subscription. The catch-all log branch will continue storing the full event.
+
+  **Why:** connect the email branch, make the notification easy to read and keep events that could not reach SNS.
+
+  **Check:** my `terraform plan` shows a target on 5a's rule with the SNS topic ARN, both extraction paths, the message template, retry limits and 5b's DLQ ARN. Review the source for the permission dependencies. I check actual email delivery after deploying and confirming the subscription in step 6. *File:* `terraform/eventbridge.tf`. *New:* input transformers; *Seen earlier:* EventBridge targets and delivery retries. See [AWS's input-transformer explanation](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-transform-target-input.html) and [retry behavior](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-retry-policy.html).
 
 ##### Part C — Deploy and check
 
