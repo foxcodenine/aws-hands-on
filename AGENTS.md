@@ -17,6 +17,7 @@ For work on 06, read [docs/handover.md](06-online_store_product_catalog_api/docs
 - Update `AGENTS.md` only when I agree on a lasting rule, preference or workflow change. Keep session progress out of it.
 - Prepare a handover only when I say **“agent prepare handover”** or explicitly request one. At that time, read and follow [AGENTS_PREPARE_HANDOVER.md](AGENTS_PREPARE_HANDOVER.md). Do not read or run that checklist on ordinary prompts or automatically at session end.
 - Update `docs/plan.md` when a step's status changes, with a brief result and the evidence for its check. Keep user-owned checks unticked until I confirm them.
+- Keep a **Continue here** link at the top of [06's plan](06-online_store_product_catalog_api/docs/plan.md), pointing to a `current-step` anchor just above the active step. Whenever a step is checked off or the active step changes, update the link's description and move the anchor to the next step being worked on.
 - Ordinary questions, explanations and prompts need no progress-document update. Do not copy the same progress report into all three files. Lesson notes, README wrap-ups and the dependency/query records below still get updated when their relevant work is done.
 
 Before moving to another computer, I commit and push the work I want to carry over. A handover commit alone does not transfer uncommitted implementation or test changes. The next agent checks Git and the actual files against the handover, including any difference between local source and the last confirmed AWS deployment.

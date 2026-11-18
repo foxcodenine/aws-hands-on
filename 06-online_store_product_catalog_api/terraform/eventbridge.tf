@@ -57,8 +57,8 @@ resource "aws_cloudwatch_event_target" "catalog_log" {
   event_bus_name = aws_cloudwatch_event_bus.catalog.name
   rule           = aws_cloudwatch_event_rule.catalog_log_all.name
   arn            = aws_cloudwatch_log_group.catalog_events.arn
-  
-  target_id      = "catalog-log"
+
+  target_id = "catalog-log"
 
   # Create the logging permission before connecting this target.
   depends_on = [aws_cloudwatch_log_resource_policy.catalog_events]
@@ -86,8 +86,19 @@ resource "aws_cloudwatch_event_target" "product_changes" {
   event_bus_name = aws_cloudwatch_event_bus.catalog.name
   rule           = aws_cloudwatch_event_rule.product_changes.name
   arn            = aws_sns_topic.product_changes.arn
-  
-  target_id      = "product-changes-sns"
+
+  target_id = "product-changes-sns"
+
+  # Build a short message from the product-change event.
+  input_transformer {
+    input_paths = {
+      title = "$.detail.dynamodb.NewImage.title.S"
+      id    = "$.detail.dynamodb.Keys.id.S"
+    }
+
+    # The outer quotes make this a JSON string.
+    input_template = "\"Product <title> (<id>) was changed.\""
+  }
 
   # Limit retries to three and event age to one hour.
   retry_policy {

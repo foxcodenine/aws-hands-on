@@ -1,5 +1,7 @@
 # 06 — Online store's product catalog API: build plan
 
+**Continue here:** [Lesson 8, module 2 — 6: deploy and check the email](#current-step). The email branch is written and plan-checked; deployment and live checks are next.
+
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
 For a new session, read the [session handover](./handover.md) for the current code, decisions and unconfirmed checks. The checkboxes below remain the record of progress.
@@ -1953,7 +1955,7 @@ Not built, and why (decided 2026-10-04):
 
 #### Module 2 — Event-driven architecture
 
-**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Step 4's split into 4a–4b and both sub-steps are agreed as of 2026-11-17. Step 5's split into 5a–5d and implementation of 5a–5c are agreed on 2026-11-17. Explain and agree each sub-step before writing its implementation. Steps 6–7 remain proposed.**
+**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Step 4's split into 4a–4b and both sub-steps are agreed as of 2026-11-17. Step 5's split into 5a–5d and implementation of 5a–5c are agreed on 2026-11-17; implementation of 5d is agreed on 2026-11-18. Explain and agree each sub-step before writing its implementation. Steps 6–7 remain proposed.**
 
 An **event** announces that something happened. Use EventBridge rules to match its contents and send it to the relevant targets.
 
@@ -2137,7 +2139,7 @@ I already have the bus and its logging rule deployed, and the SNS topic and emai
 
   **Source and plan check passed, 2026-11-17:** my supplied plan shows `aws_sqs_queue.product_changes_dlq` being created as `aws-hands-on-06-dev-product-changes-dlq`, with `fifo_queue = false` and `message_retention_seconds = 1209600` (14 days), plus `aws_sqs_queue_policy.product_changes_dlq`. The policy is computed until the queue and rule ARNs exist; local source confirms `events.amazonaws.com`, `sqs:SendMessage`, this queue's ARN and an `ArnEquals` condition restricting `aws:SourceArn` to `aws_cloudwatch_event_rule.product_changes.arn`, following [AWS's target DLQ permissions example](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-dlq.html#eb-dlq-perms). The total is 6 to add, 8 to change and 0 to destroy: the queue and policy plus the pending rule and three SNS resources, and the eight Lambda package-hash updates after my local rebuild. The photo and Pipe queue settings are unchanged. A comment beside the Pipe DLQ points to its send permission in `iam.tf`. Formatting was checked when written, and whitespace checks pass. Step 5b is checked. The target connection comes in 5c; no deployment is confirmed for this queue or policy. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
-- [ ] **5c. Connect the rule to SNS, with retries and a DLQ.**
+- [x] **5c. Connect the rule to SNS, with retries and a DLQ.**
 
   A **target** tells a rule where to send its matching events. This part connects the rule, SNS topic and delivery DLQ already prepared in 5a, 4a and 5b. It reuses the target and retry ideas seen earlier.
 
@@ -2152,9 +2154,9 @@ I already have the bus and its logging rule deployed, and the SNS topic and emai
 
   **Check:** my `terraform plan` shows a target on 5a's rule with the SNS topic ARN, retry limits and 5b's DLQ ARN. Review the source for the permission dependencies. Message formatting comes in 5d; deployment and actual email checks remain in step 6. *File:* `terraform/eventbridge.tf`. *Seen earlier:* EventBridge targets, delivery retries and DLQs. See [AWS's retry behavior](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-retry-policy.html).
 
-  **Written, 2026-11-17:** `aws_cloudwatch_event_target.product_changes` connects the catalog bus's product-change rule to `aws_sns_topic.product_changes`, with target ID `product-changes-sns`. Its retry policy uses `maximum_retry_attempts = 3` and `maximum_event_age_in_seconds = 3600`, mapping the values from the course's [error-handling sample](../../aws-skill-builder/training/aws_developer/08-adding_asynchronous_processing/sample_code/02-event_driven_architecture/08-error_handling_and_dlq.py). It uses `aws_sqs_queue.product_changes_dlq` and explicitly waits for the SNS topic policy and DLQ queue policy. The full event is forwarded until 5d adds the input transformer. Terraform formatting and whitespace checks pass. My plan check remains pending, so 5c stays unchecked. No SNS deployment or live email delivery is confirmed. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
+  **Source and plan check passed, 2026-11-18:** my supplied plan shows `aws_cloudwatch_event_target.product_changes` on `aws-hands-on-06-dev-catalog`, using rule `aws-hands-on-06-dev-product-changes` and target ID `product-changes-sns`. It includes `maximum_retry_attempts = 3`, `maximum_event_age_in_seconds = 3600` and a DLQ configuration. The SNS and DLQ ARNs are computed until those resources exist; local source confirms references to `aws_sns_topic.product_changes.arn` and `aws_sqs_queue.product_changes_dlq.arn`, with explicit dependencies on both permission policies. The retry values follow the course's [error-handling sample](../../aws-skill-builder/training/aws_developer/08-adding_asynchronous_processing/sample_code/02-event_driven_architecture/08-error_handling_and_dlq.py). The total is 7 to add, 8 to change and 0 to destroy: the target plus the six pending resources from 5b's plan, and the eight Lambda package-hash updates after my local rebuild. Formatting was checked when written, and whitespace checks pass. Step 5c is checked. The target uses the full event until 5d adds the input transformer; no SNS deployment or live email delivery is confirmed. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
 
-- [ ] **5d. Format the email message.**
+- [x] **5d. Format the email message.**
 
   An **input transformer** takes selected values from the event JSON and puts them into a message template before EventBridge sends it to the target. This is the new idea for this part; EventBridge does the formatting without a new Go Lambda.
 
@@ -2169,7 +2171,11 @@ I already have the bus and its logging rule deployed, and the SNS topic and emai
 
   **Check:** my `terraform plan` shows both extraction paths and the message template on the same target, alongside the delivery settings checked in 5c. I check the resulting email after deploying and confirming the subscription in step 6. *File:* `terraform/eventbridge.tf`. *New:* input transformers. See [AWS's input-transformer explanation](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-transform-target-input.html).
 
+  **Source and plan check passed, 2026-11-18:** my supplied plan shows the SNS target's `input_transformer` mapping `title` to `$.detail.dynamodb.NewImage.title.S` and `id` to `$.detail.dynamodb.Keys.id.S`, with the JSON string template `"Product <title> (<id>) was changed."`. The HCL string escapes the outer quotes so EventBridge receives valid JSON while the placeholders remain literal. The paths were reviewed against my supplied 3d event. The plan preserves the bus, rule, target ID, three retries, 3600-second event-age limit and DLQ configuration from 5c; local source preserves the SNS destination and both permission dependencies. The total remains 7 to add, 8 to change and 0 to destroy because the transformer is configuration on the pending target. The eight Lambda package-hash updates follow my local rebuild. The catch-all target continues using the full event. Terraform formatting and whitespace checks pass. Step 5d and Part B's plan checks are complete. Deployment, subscription confirmation and the actual transformed email remain unconfirmed until step 6. The assistant ran no Terraform init/validation/plan, Go tests, builds or AWS commands.
+
 ##### Part C — Deploy and check
+
+<a id="current-step"></a>
 
 - [ ] **6. Change a product and check the email.**
 
