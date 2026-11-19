@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 8, module 2 — 6: deploy and check the email](#current-step). The email branch is written and plan-checked; deployment and live checks are next.
+**Continue here:** [Lesson 8, module 2 — 7: confirm cleanup](#current-step). I confirmed all three product-change emails and their catalog log events. The README and lesson notes are complete. Cleanup is awaiting my confirmation.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -1955,7 +1955,7 @@ Not built, and why (decided 2026-10-04):
 
 #### Module 2 — Event-driven architecture
 
-**Scope agreed 2026-10-04; steps 1–2 and step 3's split agreed 2026-11-13. Step 4's split into 4a–4b and both sub-steps are agreed as of 2026-11-17. Step 5's split into 5a–5d and implementation of 5a–5c are agreed on 2026-11-17; implementation of 5d is agreed on 2026-11-18. Explain and agree each sub-step before writing its implementation. Steps 6–7 remain proposed.**
+**Scope agreed 2026-10-04. I agreed steps 1–2 and step 3's split on 2026-11-13, then steps 4a–4b and 5a–5d on 2026-11-17 and 2026-11-18. Step 6's live checks passed on 2026-11-19. Step 7 remains ahead.**
 
 An **event** announces that something happened. Use EventBridge rules to match its contents and send it to the relevant targets.
 
@@ -1974,7 +1974,7 @@ EventBridge Pipe
 Catalog event bus
     ├─ Catch-all rule → CloudWatch Logs          (deployed and checked)
     │
-    └─ Product-change rule → SNS topic → my email (planned)
+    └─ Product-change rule → SNS topic → my email (deployed and checked)
 ```
 
 Both rules can receive the same event; the email branch extends the existing flow.
@@ -2175,9 +2175,7 @@ I already have the bus and its logging rule deployed, and the SNS topic and emai
 
 ##### Part C — Deploy and check
 
-<a id="current-step"></a>
-
-- [ ] **6. Change a product and check the email.**
+- [x] **6. Change a product and check the email.**
 
   - Run the **apply** workflow.
   - Confirm the SNS email subscription using AWS's email link.
@@ -2188,13 +2186,29 @@ I already have the bus and its logging rule deployed, and the SNS topic and emai
 
   **Check:** product creation, updates and photo changes produce email notifications, with corresponding events and details in the catch-all log. *New:* checking event-driven notifications.
 
+  **Deployment and subscription confirmed, 2026-11-18:** I confirmed running the GitHub Actions apply workflow with all checks green. I received the SNS confirmation request for `aws-hands-on-06-dev-product-changes` and confirmed completing its subscription link. The workflow run and deployed commit were not separately supplied; the assistant has not inspected Actions. Cleanup remains explicitly deferred; the current stack is not confirmed destroyed.
+
+  **Product-creation check passed, 2026-11-18:** my `POST` returned 201. I supplied the catalog log event at `2026-11-18T14:57:51Z`: `INSERT` for Wireless Mouse, ID `2bbe25ab-4fb9-4adf-8ded-a39699c7aebd`, version 1 and price 29.99, with the expected source and detail-type. I then supplied the email body: `"Product Wireless Mouse (2bbe25ab-4fb9-4adf-8ded-a39699c7aebd) was changed."`, matching the title and ID in the log. This confirms product creation reaches both the log and the email subscription with the intended message.
+
+  **Checks while locating the first email:** I initially reported no email. Read-only AWS checks confirmed the deployed target's SNS ARN, input paths, retry limits and DLQ, one confirmed subscription with none pending, the expected publish policy, and zero visible or in-flight DLQ messages. CloudWatch metrics for 14:50–15:08 UTC show one EventBridge invocation, one SNS publication, one SNS delivery and zero SNS failures in the 14:57 minute; EventBridge failure/DLQ metrics returned no data points. SNS's [delivery metric](https://docs.aws.amazon.com/sns/latest/dg/sns-monitoring-using-cloudwatch.html) reported delivery, and my subsequently supplied email confirmed the message. No source changes or catalog-event Logs Insights queries were needed.
+
+  **Product-update check passed, 2026-11-19:** I supplied the email for `Wireless Mouse Updated` and the matching catalog event at `2026-11-19T09:01:28Z`, both for product `2bbe25ab-4fb9-4adf-8ded-a39699c7aebd`. The event has source `catalog.products`, detail-type `Product Changed` and `detail.eventName = MODIFY`. `OldImage` has title `Wireless Mouse` and version 1. `NewImage` has title `Wireless Mouse Updated` and version 2, with `updated_at = 2026-11-19T09:01:26Z`. Price stays 29.99.
+
+  **Photo-change check passed, 2026-11-19:** I uploaded `main.jpg` for the same product and received another email with the same title and ID. The catalog event at `2026-11-19T13:46:06Z` shows a `MODIFY` for that product. The `image_uploaded_at` value moved from `13:45:59Z` to `13:46:05Z`. The photo key stayed `products/2bbe25ab-4fb9-4adf-8ded-a39699c7aebd/main.jpg`, the size stayed 6155 bytes, and the product version stayed 2. This completes step 6's three live notification checks.
+
   *Proposed follow-up from course 12, to agree before implementation:* test step 5's pattern with EventBridge's `TestEventPattern` API, using sample events without deploying resources. A product-update event should match; an event with another source or detail-type should not. This checks the pattern itself, which handler unit tests do not exercise.
+
+<a id="current-step"></a>
 
 - [ ] **7. Notes and clean-up.**
 
   - Add lesson 8, module 2 to the README: what I built and what tripped me up.
   - Extend `docs/notes/08-1-async.md` to cover both modules, in first person with examples from 06 in Go.
   - Run the **destroy** workflow.
+
+  **Check:** the README and lesson notes describe what I built and checked. I confirm the destroy workflow succeeded before marking cleanup done.
+
+  **Documentation complete, 2026-11-19.** The README describes the product-change flow and the lessons from the email checks. The asynchronous processing notes explain both modules and match the Go and Terraform implementation to the course examples. Step 6's log and email evidence is recorded above. Step 7 remains open awaiting my destroy confirmation.
 
 Not built, and why (decided 2026-10-04):
 

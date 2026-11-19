@@ -1,8 +1,8 @@
 # Product-change events
 
-I use one catalog event bus with two branches: one keeps events in CloudWatch Logs, and the other will send me an email.
+I use one catalog event bus with two branches: one keeps events in CloudWatch Logs, and the other sends me an email.
 
-**Status, 2026-11-18:** the stream, Pipe, bus and logging branch are deployed and checked in lesson 8, module 2, Part A. The email branch, including the SNS topic, subscription, product-change rule, delivery DLQ, target and input transformer, is written and plan-checked through 5d. Email-branch deployment, subscription confirmation and live delivery checks remain in step 6.
+**Status, 2026-11-19:** both branches are deployed. I confirmed the SNS subscription and matched the emails for product creation, a title update and a photo upload with their catalog log events in step 6.
 
 ```mermaid
 flowchart TD
@@ -23,21 +23,21 @@ flowchart TD
         log_target --> logs
     end
 
-    subgraph notification["Email branch: not yet deployed"]
+    subgraph notification["Email branch: deployed and checked"]
         email_rule["Product-change rule"]
         sns_target["SNS target<br/>target_id: product-changes-sns<br/>Retries and delivery DLQ configured"]
         topic["SNS topic"]
-        email["My email subscription<br/>Confirmation required after deployment"]
-        email_rule -.-> sns_target
-        sns_target -.-> topic
-        topic -.-> email
+        email["My confirmed email subscription<br/>Creation, update and photo emails received"]
+        email_rule --> sns_target
+        sns_target --> topic
+        topic --> email
     end
 
     bus --> log_rule
-    bus -.-> email_rule
+    bus --> email_rule
 ```
 
-Solid arrows show the deployed flow. Dashed arrows show the email flow awaiting deployment. Both rules can receive the same event; the email branch extends the existing flow.
+Solid arrows show deployed connections. Both rules can receive the same event.
 
 ## How I read it
 
@@ -47,7 +47,7 @@ Solid arrows show the deployed flow. Dashed arrows show the email flow awaiting 
 - Each rule selects events. Its target identifies the destination using an ARN. The target's `target_id` identifies that connection within the rule.
 - The catch-all rule's logging target sends the full events to CloudWatch Logs so I can inspect them.
 - The product-change rule matches those labels and `INSERT` or `MODIFY` records. Its SNS target connects the rule to the topic and configures three retries, a one-hour event-age limit and the separate delivery DLQ. The target waits for the SNS publish and DLQ send policies.
-- Step 5d's input transformer extracts the product title and ID to build a message such as "Product Wireless Headphones (prod_001) was changed." After deployment in step 6 and confirmation of the subscription, SNS can email me. The logging target continues receiving the full event.
+- Step 5d's input transformer extracts the product title and ID to build a message such as "Product Wireless Headphones (prod_001) was changed." My title-update and photo emails had the same text. The full event in CloudWatch showed which fields changed.
 
 My Part A check updated `prod_001`: price 199.99 → 189.99 and version 1 → 2. The event in CloudWatch Logs contained the matching product ID and both sets of values.
 

@@ -185,3 +185,28 @@ Content-Type: application/json
     "price": 189.99,
     "version": 1
 }
+
+# ----------------------------------------------------------------------------------------------------------------------
+###
+PUT {{baseUrl}}/products/2bbe25ab-4fb9-4adf-8ded-a39699c7aebd
+Content-Type: application/json
+
+{
+  "title": "Wireless Mouse Updated",
+  "category": "Electronics",
+  "description": "Two-button wireless mouse",
+  "price": 29.99,
+  "version": 1
+}
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Get an upload link for the Wireless Mouse - expect 200
+# @name wirelessMouseUploadLink
+POST {{baseUrl}}/products/2bbe25ab-4fb9-4adf-8ded-a39699c7aebd/upload-url
+
+# ----------------------------------------------------------------------------------------------------------------------
+### Upload main.jpg for the Wireless Mouse - run the upload-link request above first
+PUT {{wirelessMouseUploadLink.response.body.$.upload_url}}
+Content-Type: image/jpeg
+
+< ./main.jpg

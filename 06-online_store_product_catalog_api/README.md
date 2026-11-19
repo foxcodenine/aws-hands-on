@@ -4,7 +4,7 @@ My own build of the online store from the Skill Builder *AWS Developer* learning
 
 ## What I have built so far
 
-Phase 1, lessons 3 to 5, phase 2's lessons 6 and 7, and lesson 8, module 1's queue flow — a product catalog API, one Lambda per route, backed by DynamoDB with a cache in front, and product photos in S3:
+I have built the product catalog API through lesson 8. It uses Go Lambdas, DynamoDB with a cache, product photos in S3, and email notifications for product changes.
 
 ```text
 API Gateway (REST API, stage: dev)
@@ -23,6 +23,9 @@ ElastiCache Serverless for Valkey: aws-hands-on-06-dev-cache   ← reads look he
                   │  on a miss, through a gateway endpoint
                   ▼
 DynamoDB: aws-hands-on-06-dev-products (id key, category-index GSI)
+  └─ DynamoDB stream → EventBridge Pipe → catalog event bus
+                                           ├─ catch-all rule → CloudWatch Logs
+                                           └─ product-change rule → SNS → email
 
 S3: aws-hands-on-06-dev-product-images-<account-id> (private, versioned)
   └─ a new products/{id}/main.jpg → SQS: aws-hands-on-06-dev-image-uploads
@@ -38,6 +41,7 @@ S3: aws-hands-on-06-dev-product-images-<account-id> (private, versioned)
 - **Lesson 7, module 1 — complete:** Parameter Store holds the cache switch and product TTL under `/hands-on/06/<stage>`, reached through a private SSM endpoint. My Go code reuses settings for five minutes and keeps previous values or defaults if a refresh fails. I use Go packages compiled into each binary instead of Lambda layers for shared code. I verified the cache switch without redeploying: cache-read lines stopped while disabled and hits returned after restoring true, with HTTP 200 for both settings and no matching settings-refresh warnings. Terraform preserved the manually edited value with `ignore_changes`. The [configuration notes](./docs/notes/07-1-configuration.md) explain the implementation. I confirmed a destroy on 2026-11-08, then recreated the stack for module 2.
 - **Lesson 7, module 2 — deployed checks complete:** shared AWS configuration sets standard retries, three total attempts, waits of at most one second and a two-second HTTP timeout. Product and photo handlers stop dependency work one second before Lambda's deadline. DynamoDB throttling and timeouts return the existing 503 error response. I verified a real 503 with a temporary one-millisecond timeout, then restored two seconds and confirmed HTTP 200 plus green e2e tests on 2026-11-10. My decisions are below and in the [resilience notes](./docs/notes/07-2-resilience.md). Module 2 is complete; I deferred cleanup on 2026-11-10 to reuse the deployed stack for the next lesson.
 - **Lesson 8, module 1 — complete:** S3 sends upload notifications to SQS; the photos stay in S3. Lambda polls batches of up to ten messages with a zero-second batch window. My Go queue handler reuses the photo-saving method and returns failed message IDs, with `ReportBatchItemFailures` enabled in Terraform. The main queue has a 60-second visibility timeout and moves repeatedly failing messages to a DLQ with 14-day retention after five receives. The good-photo e2e test passed. For a missing product, I saw five failed attempts roughly a minute apart, then found the same message in the DLQ with the main queue empty. My [asynchronous processing notes](./docs/notes/08-1-async.md) explain the module and its Go implementation; cleanup remains deferred.
+- **Lesson 8, module 2 — deployed checks complete.** DynamoDB Streams records the old and new product values. An EventBridge Pipe forwards the changes to a catalog bus. One rule logs the full event to CloudWatch. A second rule sends product creations and updates to SNS with a short message. I matched the log events and emails for a product creation, a title update and a photo upload. [Product-change diagram](./docs/diagrams/33-product-change-events.md)
 
 See the [lesson summaries](./docs/refreshers/index.md) for the architecture, implementation and validation covered in each lesson.
 
@@ -49,7 +53,7 @@ For continuing in a new session, the [session handover](./docs/handover.md) reco
 - `golang/internal/` — `api` (the handlers and response helpers), `models` (the product, and the input rules), `repository` (DynamoDB, the cached wrapper in front of it, and an in-memory copy for the tests), `cache` (Valkey, plus an in-memory cache for the tests), `settings` (cache options and Parameter Store refresh), `awsconfig` (shared SDK configuration, retries and HTTP timeout), `storage` (presigned links for the photos), `db` (the DynamoDB client) and `logging` (copied from 05)
 - `golang/e2e/` — the end-to-end tests, run against the deployed API
 - `golang/build.sh` — compiles every folder in `cmd/` into `build/<name>/bootstrap`
-- `golang/http/products.http` — requests for trying the deployed API by hand
+- `http/products.http` — requests for trying the deployed API by hand
 - `terraform/` — the table, the photos bucket, the upload queue and DLQ, the queue-to-Lambda mapping, the VPC and the cache, a role per kind of Lambda, the Lambdas, and the API Gateway wiring
 - `scripts/seed-products.sh` — puts the course's three products into the table
 - `docs/` — [`plan.md`](./docs/plan.md), [`go-setup.md`](./docs/go-setup.md), [`logs-insights.md`](./docs/logs-insights.md) (the CloudWatch log queries I use), and `notes/` for what I learn along the way ([testing](./docs/notes/05-1-testing.md), [error handling](./docs/notes/05-2-error-handling.md), a [checklist](./docs/notes/05-3-checklist.md) of both for a new project, [S3](./docs/notes/06-1-s3.md), the [VPC](./docs/notes/06-2-vpc.md), [security groups](./docs/notes/06-2-security-groups.md), and [caching](./docs/notes/06-2-caching.md)), each named after its lesson and module
@@ -176,3 +180,8 @@ Lesson 8, module 1:
 - **A queue needs a consumer.** I deployed S3-to-SQS routing before the queue handler and Lambda mapping were ready. The photo e2e test failed because nothing saved `image_key`; it passed after the consumer was connected.
 - **The filename has two checks.** S3's filter accepts `.jpg`, so my `.jpeg` upload never entered the queue flow. `red_fox.jpg` reached Lambda but was skipped with a warning because the handler expects `products/{id}/main.jpg`. Using `products/not-a-product/main.jpg` reached the database and produced the intended missing-product error.
 - **Partial batch handling needs code and configuration.** My Go handler returns failed SQS message IDs with a nil function error, and the mapping enables `ReportBatchItemFailures`. The failure list lets successful messages finish while failed messages retry.
+
+Lesson 8, module 2
+
+- **The email can look the same for two different changes.** My title update and photo upload produced identical messages because the template uses only the current title and product ID. I checked the old and new values in CloudWatch to see what changed.
+- **SNS delivery metrics helped me find my first notification.** I initially could not find it. CloudWatch showed one message published and delivered in the minute of the test. I found the email and matched its title and ID to the log event.
