@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 8, module 2 — 7: confirm cleanup](#current-step). I confirmed all three product-change emails and their catalog log events. The README and lesson notes are complete. Cleanup is awaiting my confirmation.
+**Continue here:** [Lesson 9 — review the product-view streaming plan](#current-step). Lesson 8 is complete and I confirmed the dev stack was destroyed. Review and agree on the Firehose scope before building.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -1955,7 +1955,7 @@ Not built, and why (decided 2026-10-04):
 
 #### Module 2 — Event-driven architecture
 
-**Scope agreed 2026-10-04. I agreed steps 1–2 and step 3's split on 2026-11-13, then steps 4a–4b and 5a–5d on 2026-11-17 and 2026-11-18. Step 6's live checks passed on 2026-11-19. Step 7 remains ahead.**
+**Scope agreed 2026-10-04. I agreed steps 1–2 and step 3's split on 2026-11-13, then steps 4a–4b and 5a–5d on 2026-11-17 and 2026-11-18. Step 6's live checks and step 7's cleanup both passed on 2026-11-19.**
 
 An **event** announces that something happened. Use EventBridge rules to match its contents and send it to the relevant targets.
 
@@ -2198,9 +2198,7 @@ I already have the bus and its logging rule deployed, and the SNS topic and emai
 
   *Proposed follow-up from course 12, to agree before implementation:* test step 5's pattern with EventBridge's `TestEventPattern` API, using sample events without deploying resources. A product-update event should match; an event with another source or detail-type should not. This checks the pattern itself, which handler unit tests do not exercise.
 
-<a id="current-step"></a>
-
-- [ ] **7. Notes and clean-up.**
+- [x] **7. Notes and clean-up.**
 
   - Add lesson 8, module 2 to the README: what I built and what tripped me up.
   - Extend `docs/notes/08-1-async.md` to cover both modules, in first person with examples from 06 in Go.
@@ -2208,7 +2206,7 @@ I already have the bus and its logging rule deployed, and the SNS topic and emai
 
   **Check:** the README and lesson notes describe what I built and checked. I confirm the destroy workflow succeeded before marking cleanup done.
 
-  **Documentation complete, 2026-11-19.** The README describes the product-change flow and the lessons from the email checks. The asynchronous processing notes explain both modules and match the Go and Terraform implementation to the course examples. Step 6's log and email evidence is recorded above. Step 7 remains open awaiting my destroy confirmation.
+  **Check passed, 2026-11-19.** The README describes the product-change flow and the lessons from the email checks. The asynchronous processing notes explain both modules and match the Go and Terraform implementation to the course examples. I confirmed the dev stack was destroyed. Lesson 8 is complete.
 
 Not built, and why (decided 2026-10-04):
 
@@ -2218,6 +2216,8 @@ Not built, and why (decided 2026-10-04):
 - **Change history in `AnalyticsEvents`:** the course's `analytics_processor` is a simple event-sourcing example. This listener is deferred under "After the course".
 - **Lambda event handlers for email:** the rule sends directly to SNS.
 - **The course's CloudWatch dashboard:** dashboards come in phase 6.
+
+<a id="current-step"></a>
 
 ### Lesson 9 — Real-time data streaming
 

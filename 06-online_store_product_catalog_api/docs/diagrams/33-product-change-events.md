@@ -2,7 +2,7 @@
 
 I use one catalog event bus with two branches: one keeps events in CloudWatch Logs, and the other sends me an email.
 
-**Status, 2026-11-19:** both branches are deployed. I confirmed the SNS subscription and matched the emails for product creation, a title update and a photo upload with their catalog log events in step 6.
+**Status, 2026-11-19.** I confirmed the SNS subscription and matched the emails for product creation, a title update and a photo upload with their catalog log events in step 6. I then destroyed the dev stack in step 7.
 
 ```mermaid
 flowchart TD
@@ -15,7 +15,7 @@ flowchart TD
     stream --> pipe
     pipe --> bus
 
-    subgraph logging["Deployed and checked"]
+    subgraph logging["Logging branch"]
         log_rule["Catch-all rule"]
         log_target["Logging target<br/>target_id: catalog-log"]
         logs["CloudWatch Logs<br/>/aws/events/aws-hands-on-06-dev-catalog"]
@@ -23,7 +23,7 @@ flowchart TD
         log_target --> logs
     end
 
-    subgraph notification["Email branch: deployed and checked"]
+    subgraph notification["Email branch"]
         email_rule["Product-change rule"]
         sns_target["SNS target<br/>target_id: product-changes-sns<br/>Retries and delivery DLQ configured"]
         topic["SNS topic"]
@@ -37,7 +37,7 @@ flowchart TD
     bus --> email_rule
 ```
 
-Solid arrows show deployed connections. Both rules can receive the same event.
+This diagram shows the connections I tested. Both rules can receive the same event.
 
 ## How I read it
 
