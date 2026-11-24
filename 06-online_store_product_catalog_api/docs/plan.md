@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 1 — 2. The delivery stream](#current-step). The activity bucket passed its plan check. Review the Firehose delivery stream next.
+**Continue here:** [Lesson 9, module 1 — 2a. Permissions and logging](#current-step). The Firehose delivery role and log resources are written. My Terraform plan check is next.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2265,20 +2265,29 @@ Choices for 06:
 
 <a id="current-step"></a>
 
-- [ ] **2. The delivery stream.**
+- [ ] **2a. Permissions and logging.**
 
-  - Add `terraform/firehose.tf` with the stream `aws-hands-on-06-dev-product-views`.
+  - Add a delivery role Firehose can assume and attach a policy in `terraform/iam.tf`. Scope S3 access to the activity bucket and its objects.
+  - Create a CloudWatch log group for the product-view stream and a `DestinationDelivery` log stream in `terraform/firehose.tf`. Keep logs for seven days.
+  - Give the role permission to write to that log stream.
+
+  **Check:** My `terraform plan` shows the role, policy, attachment, log group and log stream. The activity bucket resources can also be pending. *Seen in lessons 6 and 8.*
+
+  **Written, 2026-11-24.** The role trusts `firehose.amazonaws.com` with my AWS account ID as the external ID. Its policy grants S3 delivery access and `logs:PutLogEvents` on the delivery log stream. My plan check is pending. [AWS S3 delivery permissions](https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html#using-iam-s3) · [AWS Firehose error logs](https://docs.aws.amazon.com/firehose/latest/dev/monitoring-with-cloudwatch-logs.html)
+
+- [ ] **2b. The delivery stream.**
+
+  - Add the stream `aws-hands-on-06-dev-product-views` in `terraform/firehose.tf` and use the delivery role from 2a.
   - Use **Direct PUT**, accepting records directly from the app, as in the course.
   - Set an `extended_s3` destination using the activity bucket and prefix `product-views/`. This destination also supports module 2's Lambda.
   - Set the buffer hints to **1 MB or 60 seconds**, whichever comes first, following the course's store example.
   - Enable GZIP compression.
-  - Enable delivery-error logging to a CloudWatch log group.
+  - Enable delivery-error logging with the CloudWatch log group and log stream from 2a.
   - Encrypt buffered data with an AWS-owned key.
-  - Give Firehose its own role with delivery permissions scoped to this bucket and log-write permissions for its log group.
 
   Firehose adds `YYYY/MM/DD/HH/` after the prefix. The buffer settings aim for delivery after about a minute at low volume; they are hints rather than a strict delivery deadline.
 
-  **Check:** `terraform plan` shows the stream, role and log group. After applying, `aws firehose describe-delivery-stream --delivery-stream-name aws-hands-on-06-dev-product-views` reports `ACTIVE`. *New:* Firehose.
+  **Check:** My `terraform plan` shows the stream connected to the activity bucket, delivery role and logs from the earlier steps. After I apply, `aws firehose describe-delivery-stream --delivery-stream-name aws-hands-on-06-dev-product-views` reports `ACTIVE`. *New:* Firehose.
 
 - [ ] **3. Send records from the terminal.**
 

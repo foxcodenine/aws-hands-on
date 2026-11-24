@@ -411,3 +411,61 @@ resource "aws_iam_role_policy_attachment" "catalog_pipe" {
   role       = aws_iam_role.catalog_pipe.name
   policy_arn = aws_iam_policy.catalog_pipe.arn
 }
+
+# --- Firehose delivery role -----------------------------------------------------------------------
+
+resource "aws_iam_role" "firehose_delivery" {
+  name = "${local.name}-firehose-delivery-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "firehose.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+      Condition = {
+        StringEquals = {
+          "sts:ExternalId" = data.aws_caller_identity.current.account_id
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_policy" "firehose_delivery" {
+  name = "${local.name}-firehose-delivery"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "s3:GetBucketLocation",
+          "s3:ListBucket",
+          "s3:ListBucketMultipartUploads",
+        ]
+        Resource = aws_s3_bucket.activity.arn
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "s3:AbortMultipartUpload",
+          "s3:GetObject",
+          "s3:PutObject",
+        ]
+        Resource = "${aws_s3_bucket.activity.arn}/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = "logs:PutLogEvents"
+        Resource = aws_cloudwatch_log_stream.product_views_delivery.arn
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "firehose_delivery" {
+  role       = aws_iam_role.firehose_delivery.name
+  policy_arn = aws_iam_policy.firehose_delivery.arn
+}
