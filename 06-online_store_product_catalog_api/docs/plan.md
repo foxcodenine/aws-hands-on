@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9 — review the product-view streaming plan](#current-step). Lesson 8 is complete and I confirmed the dev stack was destroyed. Review and agree on the Firehose scope before building.
+**Continue here:** [Lesson 9, module 1 — 2. The delivery stream](#current-step). The activity bucket passed its plan check. Review the Firehose delivery stream next.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2217,8 +2217,6 @@ Not built, and why (decided 2026-10-04):
 - **Lambda event handlers for email:** the rule sends directly to SNS.
 - **The course's CloudWatch dashboard:** dashboards come in phase 6.
 
-<a id="current-step"></a>
-
 ### Lesson 9 — Real-time data streaming
 
 Build a product-view log after lesson 8:
@@ -2228,7 +2226,7 @@ Build a product-view log after lesson 8:
 
 Course reference: [Real-time Data Streaming](../../aws-skill-builder/training/aws_developer/09-real_time_data_streaming/).
 
-**Scope and steps proposed 2026-10-04; not agreed yet.**
+**Proposed 2026-10-04. I agreed on the Module 1 scope on 2026-11-24. Module 2 is still proposed.**
 
 Use Firehose to collect and deliver events:
 
@@ -2252,14 +2250,20 @@ Choices for 06:
 
 ##### Part A — Terraform, and a test record from the terminal
 
-- [ ] **1. The activity bucket.**
+- [x] **1. The activity bucket.**
 
   - Create `aws-hands-on-06-dev-activity-<account-id>`.
   - Keep activity data separate from lesson 6's photo bucket, so each can have its own rules.
   - Enable all four public-access blocks.
   - Set `force_destroy = true` so destroy can remove delivered files and the bucket.
 
-  **Check:** `terraform plan` shows only the new bucket resources. *Seen in lesson 6.*
+  **Baseline, 2026-11-24.** I applied the existing dev stack again before starting the activity bucket, so I can review the bucket changes separately.
+
+  **Check:** My `terraform plan` shows the activity bucket and its public access block. With the dev stack already in place, I expect 2 to add, 0 to change and 0 to destroy. Review any additional changes before applying. *Seen in lesson 6.*
+
+  **Plan check passed, 2026-11-24.** My plan adds `aws_s3_bucket.activity` in `eu-west-1` with the expected name and `force_destroy = true`, plus `aws_s3_bucket_public_access_block.activity` with all four settings enabled. The Terraform diff adds only these two resources. The full plan shows 3 to add, 9 to change and 1 to destroy. The eight Lambda package hash changes match the ones seen in Lesson 8. The API Gateway redeployment trigger hash also changed, so Terraform plans to replace the deployment snapshot and repoint the existing stage. The trigger uses API methods and integrations. The cause of this hash change is unconfirmed. The activity bucket apply is still pending.
+
+<a id="current-step"></a>
 
 - [ ] **2. The delivery stream.**
 

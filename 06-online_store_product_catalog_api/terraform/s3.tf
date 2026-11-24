@@ -85,3 +85,20 @@ resource "aws_s3_bucket_notification" "product_images" {
   # S3 checks this permission when the notification is created.
   depends_on = [aws_sqs_queue_policy.image_uploads]
 }
+
+# --- Activity bucket ------------------------------------------------------------------------------
+
+resource "aws_s3_bucket" "activity" {
+  bucket = "${local.name}-activity-${data.aws_caller_identity.current.account_id}"
+
+  # Dev cleanup can delete the bucket even after Firehose writes test data.
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_public_access_block" "activity" {
+  bucket                  = aws_s3_bucket.activity.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
