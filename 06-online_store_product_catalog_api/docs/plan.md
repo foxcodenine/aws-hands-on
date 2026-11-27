@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 1 — 4c. Build the Firehose sender](#current-step). The Firehose SDK is installed. Next I use it to send product views.
+**Continue here:** [Lesson 9, module 1 — 5. Send a view for a successful product read](#current-step). The Firehose sender compiles. Next I call it from the product-read handler.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2321,15 +2321,17 @@ Choices for 06:
 
   **Dependency check passed, 2026-11-27.** `go list -m` reports Firehose `v1.46.0`. This release matches the existing core SDK, `v1.43.0`. Only the Firehose requirement and checksums were added. I recorded the command in [go-setup.md](./go-setup.md).
 
-<a id="current-step"></a>
-
-- [ ] **4c. Build the Firehose sender.**
+- [x] **4c. Build the Firehose sender.**
 
   - Implement the Firehose sender using `PutRecord`, with a newline after the JSON.
 
   The Go SDK handles base64 encoding, so pass the JSON bytes directly.
 
   **Check:** from `golang/`, `go build ./...` runs clean. *New:* the Firehose SDK.
+
+  **Build check passed, 2026-11-27.** `go build ./...` succeeded from `golang/`. `FirehoseSender` implements `Sender` and uses `PutRecord` to send one JSON record ending with a newline. `go mod tidy` marked Firehose as a direct dependency.
+
+<a id="current-step"></a>
 
 - [ ] **5. Send a view for a successful product read.**
 
