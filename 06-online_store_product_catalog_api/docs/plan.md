@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 1 — 4a. Define the view](#current-step). The `View` type and `Sender` interface are ready for me to review.
+**Continue here:** [Lesson 9, module 1 — 4c. Build the Firehose sender](#current-step). The Firehose SDK is installed. Next I use it to send product views.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2305,8 +2305,6 @@ Choices for 06:
 
 ##### Part B — The API sends views
 
-<a id="current-step"></a>
-
 - [ ] **4a. Define the view.**
 
   - Create `internal/activity` with a `View` type. Use `event_time`, `event_type`, `product_id`, `request_id` and `test` as its JSON fields. The product-read handler will set `event_type` to `product_view`.
@@ -2314,12 +2312,16 @@ Choices for 06:
 
   **Check:** I review `golang/internal/activity/activity.go` for the five JSON fields and one sender method. *Seen in lesson 4:* small interfaces.
 
-- [ ] **4b. Add the Firehose SDK.**
+- [x] **4b. Add the Firehose SDK.**
 
   - Add the Firehose SDK package with `go get` from `golang/`.
   - Record the command in `docs/go-setup.md`.
 
   **Check:** `go list -m github.com/aws/aws-sdk-go-v2/service/firehose` shows the installed module and version. *Seen earlier:* adding AWS SDK packages.
+
+  **Dependency check passed, 2026-11-27.** `go list -m` reports Firehose `v1.46.0`. This release matches the existing core SDK, `v1.43.0`. Only the Firehose requirement and checksums were added. I recorded the command in [go-setup.md](./go-setup.md).
+
+<a id="current-step"></a>
 
 - [ ] **4c. Build the Firehose sender.**
 

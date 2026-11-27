@@ -54,3 +54,7 @@ go mod tidy
 # Reuse the same SSM version; keep the existing SDK versions unchanged.
 go get github.com/aws/aws-sdk-go-v2/service/ssm@v1.73.0
 go mod tidy
+
+# Install the Firehose SDK for product-view events (lesson 9, step 4b).
+# This commit resolves to Firehose v1.46.0 and matches the core SDK v1.43.0.
+go get github.com/aws/aws-sdk-go-v2/service/firehose@4fef3455fe2dcb5ea3de4e9fbacf889b84c8a255
