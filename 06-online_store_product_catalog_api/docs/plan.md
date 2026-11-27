@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 1 — 2b. The delivery stream](#current-step). The Firehose stream passed its Terraform plan check. I still need to apply and confirm it is `ACTIVE`.
+**Continue here:** [Lesson 9, module 1 — 4a. Define the view](#current-step). The `View` type and `Sender` interface are ready for me to review.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2273,9 +2273,7 @@ Choices for 06:
 
   **Plan check passed, 2026-11-24.** My plan shows the delivery role, policy and attachment, plus the seven-day CloudWatch log group and its `DestinationDelivery` stream. The trust policy allows `firehose.amazonaws.com` with my AWS account ID as the external ID. The IAM policy body is known after apply. The Terraform source scopes S3 access to the activity bucket and its objects and `logs:PutLogEvents` to the delivery log stream. The full plan shows 8 to add, 1 to change and 1 to destroy. That includes the five 2a resources, the two pending bucket resources, and the same API Gateway deployment replacement and stage update seen in Step 1. This plan shows no Lambda updates. Apply is pending. [AWS S3 delivery permissions](https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html#using-iam-s3) · [AWS Firehose error logs](https://docs.aws.amazon.com/firehose/latest/dev/monitoring-with-cloudwatch-logs.html)
 
-<a id="current-step"></a>
-
-- [ ] **2b. The delivery stream.**
+- [x] **2b. The delivery stream.**
 
   - Add the stream `aws-hands-on-06-dev-product-views` in `terraform/firehose.tf` and use the delivery role from 2a.
   - Use **Direct PUT**, accepting records directly from the app, as in the course.
@@ -2289,9 +2287,11 @@ Choices for 06:
 
   **Check:** My `terraform plan` shows the stream connected to the activity bucket, delivery role and logs from the earlier steps. After I apply, `aws firehose describe-delivery-stream --delivery-stream-name aws-hands-on-06-dev-product-views` reports `ACTIVE`. *New:* Firehose.
 
-  **Plan check passed, 2026-11-24.** My plan shows `aws_kinesis_firehose_delivery_stream.product_views` in `eu-west-1` with `extended_s3`, the `product-views/` prefix, 1 MB and 60-second buffering hints, GZIP, delivery error logging and an AWS-owned encryption key. The bucket and role ARNs are known after apply. The Terraform source references the activity bucket and Firehose delivery role and waits for the role policy attachment. The full plan shows 9 to add, 9 to change and 1 to destroy. It includes the eight pending Lesson 9 resources, the API Gateway deployment replacement and stage update seen in earlier plans, and the same eight Lambda package hash changes from Step 1. Apply and the live `ACTIVE` check are pending.
+  **Plan check passed, 2026-11-24.** My plan shows `aws_kinesis_firehose_delivery_stream.product_views` in `eu-west-1` with `extended_s3`, the `product-views/` prefix, 1 MB and 60-second buffering hints, GZIP, delivery error logging and an AWS-owned encryption key. The bucket and role ARNs are known after apply. The Terraform source references the activity bucket and Firehose delivery role and waits for the role policy attachment. The full plan shows 9 to add, 9 to change and 1 to destroy. It includes the eight pending Lesson 9 resources, the API Gateway deployment replacement and stage update seen in earlier plans, and the same eight Lambda package hash changes from Step 1.
 
-- [ ] **3. Send records from the terminal.**
+  **Live check passed, 2026-11-27.** My `aws firehose describe-delivery-stream` command returned `ACTIVE` for `aws-hands-on-06-dev-product-views` in `eu-west-1`.
+
+- [x] **3. Send records from the terminal.**
 
   - Run `aws firehose put-record` three times, following the course demo.
   - End each record's JSON with a newline, so delivered records appear on separate lines.
@@ -2301,15 +2301,29 @@ Choices for 06:
 
   **Check:** after about a minute, the file under `product-views/<year>/<month>/<day>/<hour>/` contains the three records, one per line. *New:* Firehose CLI record encoding.
 
+  **Delivery check passed, 2026-11-27.** My three `put-record` calls each returned a record ID. I found a GZIP file under `product-views/2026/11/27/13/` in the activity bucket. Reading it with `aws s3 cp` and `gunzip` returned `prod_001`, `prod_002` and `prod_003` as three separate JSON lines.
+
 ##### Part B — The API sends views
 
-- [ ] **4. The `internal/activity` package.**
+<a id="current-step"></a>
 
-  - Create `internal/activity`.
-  - Add `View` with the event time, `event_type: product_view`, `product_id`, `request_id` and a `test` marker.
-  - Add a small `Sender` interface with `Send(ctx, View)`.
+- [ ] **4a. Define the view.**
+
+  - Create `internal/activity` with a `View` type. Use `event_time`, `event_type`, `product_id`, `request_id` and `test` as its JSON fields. The product-read handler will set `event_type` to `product_view`.
+  - Define `Sender` with one method, `Send(ctx, view)`, that returns an error.
+
+  **Check:** I review `golang/internal/activity/activity.go` for the five JSON fields and one sender method. *Seen in lesson 4:* small interfaces.
+
+- [ ] **4b. Add the Firehose SDK.**
+
+  - Add the Firehose SDK package with `go get` from `golang/`.
+  - Record the command in `docs/go-setup.md`.
+
+  **Check:** `go list -m github.com/aws/aws-sdk-go-v2/service/firehose` shows the installed module and version. *Seen earlier:* adding AWS SDK packages.
+
+- [ ] **4c. Build the Firehose sender.**
+
   - Implement the Firehose sender using `PutRecord`, with a newline after the JSON.
-  - Add the Firehose SDK package with `go get` and record the command in `docs/go-setup.md`.
 
   The Go SDK handles base64 encoding, so pass the JSON bytes directly.
 
