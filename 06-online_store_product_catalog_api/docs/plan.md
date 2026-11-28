@@ -2261,7 +2261,7 @@ Choices for 06:
 
   **Check:** My `terraform plan` shows the activity bucket and its public access block. With the dev stack already in place, I expect 2 to add, 0 to change and 0 to destroy. Review any additional changes before applying. *Seen in lesson 6.*
 
-  **Plan check passed, 2026-11-24.** My plan adds `aws_s3_bucket.activity` in `eu-west-1` with the expected name and `force_destroy = true`, plus `aws_s3_bucket_public_access_block.activity` with all four settings enabled. The Terraform diff adds only these two resources. The full plan shows 3 to add, 9 to change and 1 to destroy. The eight Lambda package hash changes match the ones seen in Lesson 8. The API Gateway redeployment trigger hash also changed, so Terraform plans to replace the deployment snapshot and repoint the existing stage. The trigger uses API methods and integrations. The cause of this hash change is unconfirmed. The activity bucket apply is still pending.
+  **Plan check passed, 2026-11-24.** My plan adds `aws_s3_bucket.activity` in `eu-west-1` with the expected name and `force_destroy = true`, plus `aws_s3_bucket_public_access_block.activity` with all four settings enabled. The Terraform diff adds only these two resources. The full plan shows 3 to add, 9 to change and 1 to destroy. The eight Lambda package hash changes match the ones seen in Lesson 8. The API Gateway redeployment trigger hash also changed, so Terraform plans to replace the deployment snapshot and repoint the existing stage. The trigger uses API methods and integrations. The cause of this hash change is unconfirmed. The bucket was created before the live delivery check in step 3.
 
 - [x] **2a. Permissions and logging.**
 
@@ -2271,7 +2271,7 @@ Choices for 06:
 
   **Check:** My `terraform plan` shows the role, policy, attachment, log group and log stream. The activity bucket resources can also be pending. *Seen in lessons 6 and 8.*
 
-  **Plan check passed, 2026-11-24.** My plan shows the delivery role, policy and attachment, plus the seven-day CloudWatch log group and its `DestinationDelivery` stream. The trust policy allows `firehose.amazonaws.com` with my AWS account ID as the external ID. The IAM policy body is known after apply. The Terraform source scopes S3 access to the activity bucket and its objects and `logs:PutLogEvents` to the delivery log stream. The full plan shows 8 to add, 1 to change and 1 to destroy. That includes the five 2a resources, the two pending bucket resources, and the same API Gateway deployment replacement and stage update seen in Step 1. This plan shows no Lambda updates. Apply is pending. [AWS S3 delivery permissions](https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html#using-iam-s3) · [AWS Firehose error logs](https://docs.aws.amazon.com/firehose/latest/dev/monitoring-with-cloudwatch-logs.html)
+  **Plan check passed, 2026-11-24.** My plan shows the delivery role, policy and attachment, plus the seven-day CloudWatch log group and its `DestinationDelivery` stream. The trust policy allows `firehose.amazonaws.com` with my AWS account ID as the external ID. The IAM policy body is known after apply. The Terraform source scopes S3 access to the activity bucket and its objects and `logs:PutLogEvents` to the delivery log stream. The full plan shows 8 to add, 1 to change and 1 to destroy. That includes the five 2a resources, the two pending bucket resources, and the same API Gateway deployment replacement and stage update seen in Step 1. This plan shows no Lambda updates. [AWS S3 delivery permissions](https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html#using-iam-s3) · [AWS Firehose error logs](https://docs.aws.amazon.com/firehose/latest/dev/monitoring-with-cloudwatch-logs.html)
 
 - [x] **2b. The delivery stream.**
 
@@ -2311,6 +2311,8 @@ Choices for 06:
   - Define `Sender` with one method, `Send(ctx, view)`, that returns an error.
 
   **Check:** I review `golang/internal/activity/activity.go` for the five JSON fields and one sender method. *Seen in lesson 4:* small interfaces.
+
+  **Implementation committed, 2026-11-27.** `acc01bc` adds the [view type and sender interface](../golang/internal/activity/activity.go). My review is still open.
 
 - [x] **4b. Add the Firehose SDK.**
 
