@@ -3,6 +3,7 @@
 package api
 
 import (
+	"06-online_store_product_catalog_api/internal/activity"
 	"06-online_store_product_catalog_api/internal/models"
 	"06-online_store_product_catalog_api/internal/repository"
 	"context"
@@ -151,6 +152,146 @@ func TestGetReturns200WithTheProduct(t *testing.T) {
 
 	if product.Title != "Wireless Headphones" {
 		t.Errorf("Title = %q, want %q", product.Title, "Wireless Headphones")
+	}
+}
+
+// ---------------------------------------------------------------------
+
+type recordingActivitySender struct {
+	Views    []activity.View
+	Deadline time.Time
+	Err      error
+}
+
+func (s *recordingActivitySender) Send(ctx context.Context, view activity.View) error {
+	s.Views = append(s.Views, view)
+	s.Deadline, _ = ctx.Deadline()
+	return s.Err
+}
+
+// ---------------------------------------------------------------------
+
+func TestGetRecordsProductView(t *testing.T) {
+	cases := []struct {
+		name         string
+		headers      map[string]string
+		multiHeaders map[string][]string
+		wantTest     bool
+	}{
+		{name: "ordinary request"},
+		{name: "test request", headers: map[string]string{"x-traffic-source": "e2e"}, wantTest: true},
+		{name: "test request with multi-value headers", multiHeaders: map[string][]string{"X-Traffic-Source": {"e2e"}}, wantTest: true},
+		{name: "other traffic source", headers: map[string]string{"X-Traffic-Source": "manual"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHandler()
+			sender := &recordingActivitySender{}
+			h.ActivitySender = sender
+			ctx := lambdacontext.NewContext(context.Background(), &lambdacontext.LambdaContext{
+				AwsRequestID: "view-request-123",
+			})
+			req := getEvent("prod_001")
+			req.Headers = tc.headers
+			req.MultiValueHeaders = tc.multiHeaders
+
+			before := time.Now()
+			resp, err := h.Get(ctx, req)
+			after := time.Now()
+
+			if err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("Get returned status %d, error %v, want 200 with no error", resp.StatusCode, err)
+			}
+
+			if len(sender.Views) != 1 {
+				t.Fatalf("sent %d views, want 1", len(sender.Views))
+			}
+
+			view := sender.Views[0]
+			if view.EventType != "product_view" || view.ProductID != "prod_001" || view.RequestID != "view-request-123" || view.Test != tc.wantTest {
+				t.Errorf("unexpected view: %+v, want product_view for prod_001 and view-request-123 with test=%t", view, tc.wantTest)
+			}
+
+			if view.EventTime.Before(before) || view.EventTime.After(after) {
+				t.Errorf("event time %s falls outside the request", view.EventTime)
+			}
+
+			if sender.Deadline.Before(before.Add(500*time.Millisecond)) || sender.Deadline.After(after.Add(500*time.Millisecond)) {
+				t.Errorf("send deadline %s, want 500 ms from the send", sender.Deadline)
+			}
+		})
+	}
+}
+
+// ---------------------------------------------------------------------
+
+func TestGetDoesNotRecordAViewForFailedReads(t *testing.T) {
+	cases := []struct {
+		name       string
+		productID  string
+		repo       ProductStore
+		wantStatus int
+	}{
+		{name: "missing ID", wantStatus: http.StatusBadRequest},
+		{name: "missing product", productID: "prod_999", wantStatus: http.StatusNotFound},
+		{name: "repository error", productID: "prod_001", repo: brokenStore{Err: errors.New("read failed")}, wantStatus: http.StatusInternalServerError},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHandler()
+			if tc.repo != nil {
+				h.Repo = tc.repo
+			}
+
+			sender := &recordingActivitySender{}
+			h.ActivitySender = sender
+
+			resp, err := h.Get(context.Background(), getEvent(tc.productID))
+
+			if err != nil || resp.StatusCode != tc.wantStatus {
+				t.Fatalf("Get returned status %d, error %v, want %d with no error", resp.StatusCode, err, tc.wantStatus)
+			}
+
+			if len(sender.Views) != 0 {
+				t.Errorf("sent %d views, want none", len(sender.Views))
+			}
+		})
+	}
+}
+
+// ---------------------------------------------------------------------
+
+func TestGetReturnsProductWhenViewSendFails(t *testing.T) {
+	h := newHandler()
+	sender := &recordingActivitySender{Err: errors.New("send failed")}
+	h.ActivitySender = sender
+
+	// The handler reserves one second, leaving less than 500 ms for the send.
+	lambdaDeadline := time.Now().Add(1250 * time.Millisecond)
+	ctx, cancel := context.WithDeadline(context.Background(), lambdaDeadline)
+	defer cancel()
+
+	resp, err := h.Get(ctx, getEvent("prod_001"))
+
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("Get returned status %d, error %v, want 200 with no error", resp.StatusCode, err)
+	}
+
+	if len(sender.Views) != 1 {
+		t.Fatalf("sent %d views, want 1", len(sender.Views))
+	}
+
+	if !sender.Deadline.Equal(lambdaDeadline.Add(-time.Second)) {
+		t.Errorf("send deadline %s, want the earlier handler deadline", sender.Deadline)
+	}
+
+	var product models.Product
+	err = json.Unmarshal([]byte(resp.Body), &product)
+
+	if err != nil || product.ID != "prod_001" {
+		t.Errorf("response body = %q, error %v, want product prod_001", resp.Body, err)
 	}
 }
 

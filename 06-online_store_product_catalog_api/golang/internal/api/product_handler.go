@@ -3,6 +3,7 @@
 package api
 
 import (
+	"06-online_store_product_catalog_api/internal/activity"
 	"06-online_store_product_catalog_api/internal/models"
 	"06-online_store_product_catalog_api/internal/repository"
 	"06-online_store_product_catalog_api/internal/storage"
@@ -13,6 +14,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -47,7 +50,8 @@ type ProductStore interface {
 // ProductHandler handles product API requests and S3 photo-upload events.
 // Lambda entrypoints in cmd/ create it at startup and select one method to run.
 type ProductHandler struct {
-	Repo ProductStore // reads and saves products through the chosen repository
+	Repo           ProductStore // reads and saves products through the chosen repository
+	ActivitySender activity.Sender // sends product views when configured
 }
 
 // ---------------------------------------------------------------------
@@ -87,8 +91,64 @@ func (h *ProductHandler) Get(ctx context.Context, req events.APIGatewayProxyRequ
 		return reject(ctx, http.StatusNotFound, codeNotFound, "Product not found")
 	}
 
-	// Step 4: return 200 with the product as JSON.
-	return respond(http.StatusOK, product)
+	// Step 4: build the response before recording a successful read.
+	response, err := respond(http.StatusOK, product)
+
+	if err != nil {
+		return response, err
+	}
+
+	if h.ActivitySender != nil {
+		h.sendProductView(ctx, productID, isTestTraffic(req))
+	}
+
+	return response, nil
+}
+
+// ---------------------------------------------------------------------
+
+// sendProductView records a successful product read and logs a warning if the send fails.
+func (h *ProductHandler) sendProductView(ctx context.Context, productID string, test bool) {
+	view := activity.View{
+		EventTime: time.Now().UTC(),
+		EventType: "product_view",
+		ProductID: productID,
+		RequestID: lambdaRequestID(ctx),
+		Test:      test,
+	}
+
+	// Use the shorter of 500 ms and the remaining request time.
+	sendCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+
+	err := h.ActivitySender.Send(sendCtx, view)
+
+	if err != nil {
+		slog.Warn("product view send failed", "op", "get_product", "id", productID, "request_id", view.RequestID, "err", err)
+	}
+}
+
+// ---------------------------------------------------------------------
+
+// isTestTraffic checks whether the request is marked as end-to-end test traffic.
+func isTestTraffic(req events.APIGatewayProxyRequest) bool {
+	// Step 1: look for X-Traffic-Source: e2e in single-value headers.
+	// Ignore capitalisation in the header name.
+	for name, value := range req.Headers {
+		if strings.EqualFold(name, "X-Traffic-Source") && value == "e2e" {
+			return true
+		}
+	}
+
+	// Step 2: check multi-value headers for the same marker in any value.
+	for name, values := range req.MultiValueHeaders {
+		if strings.EqualFold(name, "X-Traffic-Source") && slices.Contains(values, "e2e") {
+			return true
+		}
+	}
+
+	// Step 3: treat requests without the marker as normal traffic.
+	return false
 }
 
 // ---------------------------------------------------------------------

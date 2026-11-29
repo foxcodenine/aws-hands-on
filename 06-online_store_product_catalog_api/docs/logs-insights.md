@@ -99,7 +99,7 @@ Two `filter` lines one after the other mean "and"; I use that to keep each line 
 | `level` | every line: `INFO`, `WARN` or `ERROR` |
 | `msg` | every line: the message, e.g. `cache read`, `get_product failed` |
 | `request_id` | everything a request logs (lesson 5), the same id the error answer shows |
-| `op`, `id` | ERROR lines and 503 WARNs: which operation, which product |
+| `op`, `id` | ERROR lines, 503 WARNs and `product view send failed`: which operation, which product |
 | `err` | every failure: the error text |
 | `message_id` | `image queue message failed`: the SQS message that could not be decoded or processed (lesson 8, module 1, step 3); it is also returned in the batch failure list |
 | `status`, `code` | WARNs for 4xx answers, e.g. `404`, `not_found` |
@@ -212,6 +212,15 @@ The message and fields come from [refresh.go](../golang/internal/settings/refres
 ## Queries to try
 
 Not run yet. When I use one, I check it works and move it up into "Queries I've used".
+
+**Product views that failed to send** (lesson 9, module 1, step 5). Select `/aws/lambda/aws-hands-on-06-dev-get_product`. The handler logs this warning with `op = get_product`, the product `id`, the Lambda `request_id` and the send error in `err`. The client still receives the product with HTTP 200.
+
+```
+| fields @timestamp, op, id, request_id, err
+| filter level = "WARN" and msg = "product view send failed"
+| sort @timestamp desc
+| limit 50
+```
 
 **Hits and misses, with the average time** (11a):
 

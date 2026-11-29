@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 1 — 5. Send a view for a successful product read](#current-step). The Firehose sender compiles. Next I call it from the product-read handler.
+**Continue here:** [Lesson 9, module 1 — 6. Wire the sender, deploy and inspect views](#current-step). The product-read handler passed its unit checks. Next I wire the sender into the Lambda.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2333,9 +2333,7 @@ Choices for 06:
 
   **Build check passed, 2026-11-27.** `go build ./...` succeeded from `golang/`. `FirehoseSender` implements `Sender` and uses `PutRecord` to send one JSON record ending with a newline. `go mod tidy` marked Firehose as a direct dependency.
 
-<a id="current-step"></a>
-
-- [ ] **5. Send a view for a successful product read.**
+- [x] **5. Send a view for a successful product read.**
 
   - Send one view for a successful `GET /products/{id}` returning 200; send none for failed reads.
   - Set `test: true` when the request has `X-Traffic-Source: e2e`.
@@ -2347,6 +2345,10 @@ Choices for 06:
   *Recap from lesson 4:* inject the sender through its interface, as with the repository. Tests use a plain struct that records views or returns an error.
 
   **Check:** unit tests cover one view with the correct product ID for a 200, no view for a 404, a 200 despite sender failure, and `test: true` for the header. *New:* optional analytics sends.
+
+  **Unit check passed, 2026-11-28.** `go test -tags unit ./...` passed from `golang/`. The tests also verify that the send deadline respects the earlier request deadline. I documented the warning and a query to try in [logs-insights.md](./logs-insights.md). Step 6 covers the Lambda wiring and live delivery check.
+
+<a id="current-step"></a>
 
 - [ ] **6. Wire the sender, deploy and inspect views.**
 
