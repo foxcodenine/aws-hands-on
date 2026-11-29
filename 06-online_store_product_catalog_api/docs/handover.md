@@ -1,19 +1,19 @@
 # 06 — Session handover
 
-Updated 2026-11-28. Read [AGENTS.md](../../AGENTS.md) for working rules and the [active step in the plan](./plan.md#current-step) for checks and evidence.
+Updated 2026-11-29. Read [AGENTS.md](../../AGENTS.md) for working rules and the [active step in the plan](./plan.md#current-step) for checks and evidence.
 
 ## Resume here
 
-**Lesson 9, module 1, step 5. Send a view for a successful product read.** Start by explaining the change at the final success path of [`ProductHandler.Get`](../golang/internal/api/product_handler.go), then wait for my go-ahead. Add an optional `activity.Sender` and send one `product_view` for a 200 response. Use the request ID and mark `X-Traffic-Source: e2e` as test traffic. Give the send up to 500 ms within the handler deadline. Log a WARN on failure and still return the product. The plan lists the unit checks and the update to [logs-insights.md](./logs-insights.md).
+**Lesson 9, module 1, step 6a. Review the sender at Go startup.** The change is written in [`get_product/main.go`](../golang/cmd/get_product/main.go) and `go build ./...` passed on 2026-11-29. An empty `ACTIVITY_STREAM` leaves the sender unset. With a stream name, Lambda creates one Firehose client and sender at startup. If AWS config fails to load, Lambda logs a warning and starts with sending disabled. My review of the empty-stream case is still open.
 
-Steps 1–3 and 4b–4c have passed their checks. [`activity.go`](../golang/internal/activity/activity.go) defines the view and interface in `acc01bc`. Step 4a stays unchecked until I confirm my review. The [SDK commands](./go-setup.md) are recorded, and [`FirehoseSender`](../golang/internal/activity/firehose.go) passed `go build ./...` on 2026-11-27. Step 5 is still open.
+After I confirm 6a, explain **6b**, setting `ACTIVITY_STREAM` for `get_product` in Terraform, and wait for my go-ahead. Step 6 is split so Go startup, the Terraform variable, IAM permission, the private endpoint and the end-to-end header each get their own review and commit. Deploy and verify API-generated views in S3 in 6f. Module 1's scope is agreed. Module 2 is still proposed.
 
-Step 6 connects the sender in `get_product`, sets `ACTIVITY_STREAM`, adds scoped `PutRecord` permission and a private Firehose endpoint, marks end-to-end requests, and verifies API-generated views in S3. Module 1's scope is agreed. Module 2's transformation work is still proposed.
+Steps 1–3, 4b–4c and 5 passed their checks. The schema and sender interface in [`activity.go`](../golang/internal/activity/activity.go) still need my 4a review. In step 5, `go test -tags unit ./...` passed on 2026-11-28. The handler sends one view after a successful read, marks e2e views as test traffic and still returns the product if sending fails. The [Logs Insights notes](./logs-insights.md) cover the send warning.
 
 ## Git and AWS
 
-- Before this handover edit, the working tree was clean. `main` matched the local `origin/main` at `0212a84`, the Firehose sender commit. The Terraform for the activity bucket, Firehose delivery role, logs and stream is committed through `9f431c5`. The later commits add the Go activity package and SDK dependency. The handler and Lambda entrypoint have yet to use the sender.
-- I recreated the dev stack on 2026-11-24. On 2026-11-27 I confirmed the Firehose stream was `ACTIVE` in `eu-west-1` and three records sent from the terminal arrived as separate JSON lines in a GZIP file in S3. The exact deployed commit, current API URL and a Lesson 9 end-to-end test result are unconfirmed. Use the recreated stack's `api_url` Terraform output when checking the API in step 6.
+- At handover, `main` matched the local `origin/main` at `126ca7c`, the step 5 handler and unit test commit. The working tree has the uncommitted 6a entrypoint change, the step 6 split and build result in the plan, and this handover. Commit and push all three to carry the current state to another computer.
+- I recreated the dev stack on 2026-11-24. On 2026-11-27 I confirmed the Firehose stream was `ACTIVE` in `eu-west-1` and three terminal-sent records arrived as separate JSON lines in a GZIP file in S3. This is the latest confirmed AWS result. The exact deployed commit, current API URL and deployment of the step 5 and 6a code are unconfirmed. Use the deployed stack's `api_url` Terraform output for the 6f check.
 - **Cleanup is unconfirmed for the Lesson 9 stack.** I confirmed the Lesson 8 stack was destroyed on 2026-11-19, ending the earlier cleanup deferral. The usual end-of-session cleanup rule applies. No AWS or CI checks were run during handover preparation.
 
 ## Earlier work

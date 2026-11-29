@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 1 — 6. Wire the sender, deploy and inspect views](#current-step). The product-read handler passed its unit checks. Next I wire the sender into the Lambda.
+**Continue here:** [Lesson 9, module 1 — 6a. Create the sender at Go startup](#current-step). The Go build passed. Next I review the empty-stream case.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2346,22 +2346,55 @@ Choices for 06:
 
   **Check:** unit tests cover one view with the correct product ID for a 200, no view for a 404, a 200 despite sender failure, and `test: true` for the header. *New:* optional analytics sends.
 
-  **Unit check passed, 2026-11-28.** `go test -tags unit ./...` passed from `golang/`. The tests also verify that the send deadline respects the earlier request deadline. I documented the warning and a query to try in [logs-insights.md](./logs-insights.md). Step 6 covers the Lambda wiring and live delivery check.
+  **Unit check passed, 2026-11-28.** `go test -tags unit ./...` passed from `golang/`. The tests also verify that the send deadline respects the earlier request deadline. I documented the warning and a query to try in [logs-insights.md](./logs-insights.md). Step 6a connects the sender in Go, and 6f checks live delivery.
+
+**Step 6 is split into 6a–6f.** Review, check and commit each code change before moving on. Deploy the combined changes in 6f.
 
 <a id="current-step"></a>
 
-- [ ] **6. Wire the sender, deploy and inspect views.**
+- [ ] **6a. Create the sender at Go startup.**
 
-  - Connect the sender in `get_product` and set its `ACTIVITY_STREAM` environment variable.
-  - Grant its execution role `firehose:PutRecord` on this stream only.
-  - Add a Firehose interface endpoint in both private subnets, reusing lesson 7's endpoint security group and private DNS setup.
-  - Make end-to-end requests send `X-Traffic-Source: e2e`.
-  - Run the **apply** workflow, then call `GET /products/prod_001` three times.
+  - In `golang/cmd/get_product/main.go`, read `ACTIVITY_STREAM`. When it is set, create one Firehose client and sender at startup and give the sender to the handler. An empty value leaves sending disabled.
+
+  **Check:** `go build ./...` passes from `golang/`. Review that an empty `ACTIVITY_STREAM` leaves the handler's sender unset. *Seen earlier:* creating a client once at Lambda startup.
+
+  **Result:** `go build ./...` passed. The empty-stream case is ready for my review.
+
+- [ ] **6b. Give `get_product` the stream name.**
+
+  - In `terraform/lambda.tf`, set `ACTIVITY_STREAM` to the delivery stream name for `get_product` only.
+
+  **Check:** My Terraform plan shows `ACTIVITY_STREAM = "aws-hands-on-06-dev-product-views"` for `get_product`. *Seen earlier:* Lambda environment variables.
+
+- [ ] **6c. Give `get_product` permission to send views.**
+
+  - In `terraform/iam.tf`, grant `firehose:PutRecord` on that delivery stream only.
+  - Review `lambda:SourceFunctionArn` as a way to limit this grant to `get_product`, since `query_products` and `options` share its role. [AWS Lambda policy condition](https://docs.aws.amazon.com/lambda/latest/dg/permissions-source-function-arn.html)
+
+  **Check:** My Terraform plan shows the new policy and its attachment. The policy grants `firehose:PutRecord` for the product-views stream with `get_product` as the caller. *New:* limiting a permission by the calling Lambda.
+
+- [ ] **6d. Add the private Firehose endpoint.**
+
+  - In `terraform/vpc.tf`, add a Firehose interface endpoint in both private subnets.
+  - Reuse the endpoint security group and enable private DNS, following lesson 7's Parameter Store endpoint.
+
+  **Check:** My Terraform plan shows the Firehose endpoint with both private subnets, the existing endpoint security group and private DNS enabled. *Seen in lesson 7:* private AWS service endpoints.
+
+- [ ] **6e. Mark end-to-end requests.**
+
+  - In `golang/e2e/e2e_test.go`, add `X-Traffic-Source: e2e` to requests sent to the product API, including GETs made by retry and photo polling helpers.
+
+  **Check:** The end-to-end test code compiles and every request to the product API carries the header. Check actual delivery in 6f. *Seen in step 5:* the header marks a view as test traffic.
+
+- [ ] **6f. Deploy and verify views in S3.**
+
+  - Review the combined plan and run the **apply** workflow. Check that the workflow's end-to-end tests pass.
+  - Use the deployed API URL to call `GET /products/prod_001` three times without the test header.
   - Inspect the delivered records and correlate their `request_id`s with Lambda logs, using [logs-insights.md](./logs-insights.md).
 
-  Firehose can batch manual and end-to-end views into the same files. Find the manual requests by their IDs rather than expecting a file with exactly three lines.
+  Firehose can batch manual and end-to-end views into the same files. Use the request IDs to find the three manual views.
 
-  **Check:** after about a minute, the three manual views appear in S3 with matching request IDs. End-to-end views also arrive with `test: true`; module 2 will filter them out. *New:* sending to Firehose through a VPC endpoint.
+  **Check:** I confirm that S3 contains the three manual views with matching request IDs and `test: false`, and that end-to-end views arrive with `test: true`. Allow about a minute for buffering. Module 2 will filter out the test views. *New:* verifying API-generated views in S3.
 
 #### Module 2 — Data transformation and delivery
 

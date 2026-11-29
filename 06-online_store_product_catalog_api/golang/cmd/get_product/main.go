@@ -1,7 +1,9 @@
 package main
 
 import (
+	"06-online_store_product_catalog_api/internal/activity"
 	"06-online_store_product_catalog_api/internal/api"
+	"06-online_store_product_catalog_api/internal/awsconfig"
 	"06-online_store_product_catalog_api/internal/logging"
 	"06-online_store_product_catalog_api/internal/repository"
 	"context"
@@ -10,6 +12,7 @@ import (
 	"os"
 
 	"github.com/aws/aws-lambda-go/lambda"
+	"github.com/aws/aws-sdk-go-v2/service/firehose"
 )
 
 // main starts the get-product Lambda.
@@ -46,8 +49,12 @@ func run() error {
 	// Empty uses defaults without reading Parameter Store.
 	configPath := os.Getenv("CONFIG_PATH")
 
+	// Optional: an empty stream name leaves product-view sending disabled.
+	activityStream := os.Getenv("ACTIVITY_STREAM")
+
 	// Step 3: create the product repository, with a cache if available.
-	repo, err := repository.NewStore(context.Background(), tableName, cacheEndpoint, configPath)
+	ctx := context.Background()
+	repo, err := repository.NewStore(ctx, tableName, cacheEndpoint, configPath)
 
 	if err != nil {
 		return err
@@ -56,7 +63,19 @@ func run() error {
 	// Step 4: give the repository to the product handler.
 	handler := api.NewProductHandler(repo)
 
-	// Step 5: start Lambda's request loop, using handler.Get for each invocation.
+	// Step 5: create one Firehose sender to reuse across requests.
+	if activityStream != "" {
+		cfg, err := awsconfig.Load(ctx)
+
+		if err != nil {
+			slog.Warn("activity sender setup failed, running without it", "err", err)
+		} else {
+			client := firehose.NewFromConfig(cfg)
+			handler.ActivitySender = activity.NewFirehoseSender(client, activityStream)
+		}
+	}
+
+	// Step 6: start Lambda's request loop, using handler.Get for each invocation.
 	lambda.Start(handler.Get)
 
 	return nil
