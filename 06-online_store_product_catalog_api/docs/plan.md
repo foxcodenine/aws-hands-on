@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 1 — 6a. Create the sender at Go startup](#current-step). The Go build passed. Next I review the empty-stream case.
+**Continue here:** [Lesson 9, module 1 — 6b. Give `get_product` the stream name](#current-step). The first plan leaves the Lambda environment maps unknown. I still need to confirm the planned `ACTIVITY_STREAM` value.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2350,21 +2350,25 @@ Choices for 06:
 
 **Step 6 is split into 6a–6f.** Review, check and commit each code change before moving on. Deploy the combined changes in 6f.
 
-<a id="current-step"></a>
-
-- [ ] **6a. Create the sender at Go startup.**
+- [x] **6a. Create the sender at Go startup.**
 
   - In `golang/cmd/get_product/main.go`, read `ACTIVITY_STREAM`. When it is set, create one Firehose client and sender at startup and give the sender to the handler. An empty value leaves sending disabled.
 
   **Check:** `go build ./...` passes from `golang/`. Review that an empty `ACTIVITY_STREAM` leaves the handler's sender unset. *Seen earlier:* creating a client once at Lambda startup.
 
-  **Result:** `go build ./...` passed. The empty-stream case is ready for my review.
+  **Check passed, 2026-11-30.** `go build ./...` passed. I confirmed that `if activityStream != ""` skips sender setup when `ACTIVITY_STREAM` is empty, leaving `handler.ActivitySender` unset.
+
+<a id="current-step"></a>
 
 - [ ] **6b. Give `get_product` the stream name.**
 
   - In `terraform/lambda.tf`, set `ACTIVITY_STREAM` to the delivery stream name for `get_product` only.
 
   **Check:** My Terraform plan shows `ACTIVITY_STREAM = "aws-hands-on-06-dev-product-views"` for `get_product`. *Seen earlier:* Lambda environment variables.
+
+  **Written, 2026-11-30.** `lambda.tf` adds the stream name for `get_product` only. `terraform fmt -check lambda.tf` passed.
+
+  **Plan reviewed, 2026-11-30.** My saved plan shows 125 to add, 0 to change and 0 to destroy. The Firehose stream has the expected name, and the saved configuration limits `ACTIVITY_STREAM` to `get_product`. The planned `environment.variables` maps are unknown for all eight Lambdas, so this plan does not show the variable on `get_product`. The plan check is still open.
 
 - [ ] **6c. Give `get_product` permission to send views.**
 

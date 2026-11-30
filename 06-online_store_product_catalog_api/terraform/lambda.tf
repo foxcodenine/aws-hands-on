@@ -73,19 +73,27 @@ resource "aws_lambda_function" "functions" {
   source_code_hash = data.archive_file.functions[each.key].output_base64sha256
 
   # Set the values our Go code reads with os.Getenv.
-  # All functions receive them; each reads only what it needs.
   # These values identify resources; IAM roles grant access.
   environment {
-    variables = {
-      PRODUCTS_TABLE        = aws_dynamodb_table.products.name
-      PRODUCT_IMAGES_BUCKET = aws_s3_bucket.product_images.bucket
+    variables = merge(
+      {
+        PRODUCTS_TABLE        = aws_dynamodb_table.products.name
+        PRODUCT_IMAGES_BUCKET = aws_s3_bucket.product_images.bucket
 
-      # NewStore uses this address to connect to the Valkey cache.
-      CACHE_ENDPOINT = local.cache_endpoint
+        # Valkey server address, for example cache.example.com:6379.
+        # An empty address sends product reads directly to DynamoDB.
+        CACHE_ENDPOINT = local.cache_endpoint
 
-      # Product reads load cache settings from this Parameter Store path.
-      CONFIG_PATH = local.config_path
-    }
+        # Parameter Store prefix, for example /hands-on/06/dev.
+        # The code appends /cache/enabled or /cache/product-ttl-seconds to find each setting.
+        CONFIG_PATH = local.config_path
+      },
+      each.key == "get_product" ? {
+        # Name of the Firehose stream that get_product uses to send view events.
+        # A view event records a successful GET /products/{id} request.
+        ACTIVITY_STREAM = aws_kinesis_firehose_delivery_stream.product_views.name
+      } : {},
+    )
   }
 
   # Connect each Lambda to our VPC to reach the Valkey cache.
