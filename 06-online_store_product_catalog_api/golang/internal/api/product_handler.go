@@ -50,7 +50,7 @@ type ProductStore interface {
 // ProductHandler handles product API requests and S3 photo-upload events.
 // Lambda entrypoints in cmd/ create it at startup and select one method to run.
 type ProductHandler struct {
-	Repo           ProductStore // reads and saves products through the chosen repository
+	Repo           ProductStore    // reads and saves products through the chosen repository
 	ActivitySender activity.Sender // sends product views when configured
 }
 
