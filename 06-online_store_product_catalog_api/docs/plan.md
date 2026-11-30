@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 1 — 6b. Give `get_product` the stream name](#current-step). The first plan leaves the Lambda environment maps unknown. I still need to confirm the planned `ACTIVITY_STREAM` value.
+**Continue here:** [Lesson 9, module 1 — 6c. Give `get_product` permission to send views](#current-step). The IAM change is ready. Next I check the plan for the policy and its attachment.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2358,17 +2358,19 @@ Choices for 06:
 
   **Check passed, 2026-11-30.** `go build ./...` passed. I confirmed that `if activityStream != ""` skips sender setup when `ACTIVITY_STREAM` is empty, leaving `handler.ActivitySender` unset.
 
-<a id="current-step"></a>
-
-- [ ] **6b. Give `get_product` the stream name.**
+- [x] **6b. Give `get_product` the stream name.**
 
   - In `terraform/lambda.tf`, set `ACTIVITY_STREAM` to the delivery stream name for `get_product` only.
 
-  **Check:** My Terraform plan shows `ACTIVITY_STREAM = "aws-hands-on-06-dev-product-views"` for `get_product`. *Seen earlier:* Lambda environment variables.
+  **Check:** My Terraform plan or the deployed Lambda configuration shows `ACTIVITY_STREAM = "aws-hands-on-06-dev-product-views"` for `get_product` only. *Seen earlier:* Lambda environment variables.
 
   **Written, 2026-11-30.** `lambda.tf` adds the stream name for `get_product` only. `terraform fmt -check lambda.tf` passed.
 
-  **Plan reviewed, 2026-11-30.** My saved plan shows 125 to add, 0 to change and 0 to destroy. The Firehose stream has the expected name, and the saved configuration limits `ACTIVITY_STREAM` to `get_product`. The planned `environment.variables` maps are unknown for all eight Lambdas, so this plan does not show the variable on `get_product`. The plan check is still open.
+  **Plan reviewed, 2026-11-30.** My saved plan shows 125 to add, 0 to change and 0 to destroy. The Firehose stream has the expected name, and the saved configuration limits `ACTIVITY_STREAM` to `get_product`. The planned `environment.variables` maps are unknown for all eight Lambdas.
+
+  **Live configuration check passed, 2026-11-30.** I confirmed applying 6b. A read-only `aws lambda get-function-configuration` check in `eu-west-1` found `ACTIVITY_STREAM = "aws-hands-on-06-dev-product-views"` on `get_product`, with state `Active` and last update `Successful`. The other seven Lambdas had no `ACTIVITY_STREAM` value. End-to-end delivery is checked in 6f.
+
+<a id="current-step"></a>
 
 - [ ] **6c. Give `get_product` permission to send views.**
 
@@ -2376,6 +2378,8 @@ Choices for 06:
   - Review `lambda:SourceFunctionArn` as a way to limit this grant to `get_product`, since `query_products` and `options` share its role. [AWS Lambda policy condition](https://docs.aws.amazon.com/lambda/latest/dg/permissions-source-function-arn.html)
 
   **Check:** My Terraform plan shows the new policy and its attachment. The policy grants `firehose:PutRecord` for the product-views stream with `get_product` as the caller. *New:* limiting a permission by the calling Lambda.
+
+  **Written, 2026-11-30.** `iam.tf` adds `product_views_write` and attaches it to the read role. Its `ArnEquals` condition uses the ARN of `get_product`. `terraform fmt -check iam.tf` passed. My Terraform plan check is pending.
 
 - [ ] **6d. Add the private Firehose endpoint.**
 

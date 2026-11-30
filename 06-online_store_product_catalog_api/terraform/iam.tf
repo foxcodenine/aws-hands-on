@@ -211,6 +211,32 @@ resource "aws_iam_role_policy_attachment" "products_read" {
   policy_arn = aws_iam_policy.products_read.arn
 }
 
+# Allow get_product to send view events to the product-views stream.
+resource "aws_iam_policy" "product_views_write" {
+  name = "${local.name}-product-views-write"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "firehose:PutRecord"
+      Resource = aws_kinesis_firehose_delivery_stream.product_views.arn
+
+      # Limit this permission to get_product because other functions share the role.
+      Condition = {
+        ArnEquals = {
+          "lambda:SourceFunctionArn" = aws_lambda_function.functions["get_product"].arn
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "product_views_write" {
+  role       = aws_iam_role.lambda.name
+  policy_arn = aws_iam_policy.product_views_write.arn
+}
+
 # --- Write role -----------------------------------------------------------------------------------
 
 # insert_product and update_product run as this role.
