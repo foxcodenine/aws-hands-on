@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 1 — 6c. Give `get_product` permission to send views](#current-step). The IAM change is ready. Next I check the plan for the policy and its attachment.
+**Continue here:** [Lesson 9, module 1 — 6e. Mark end-to-end requests](#current-step). My plan confirmed the IAM policy and Firehose endpoint. Next I add the test-traffic header.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2370,23 +2370,27 @@ Choices for 06:
 
   **Live configuration check passed, 2026-11-30.** I confirmed applying 6b. A read-only `aws lambda get-function-configuration` check in `eu-west-1` found `ACTIVITY_STREAM = "aws-hands-on-06-dev-product-views"` on `get_product`, with state `Active` and last update `Successful`. The other seven Lambdas had no `ACTIVITY_STREAM` value. End-to-end delivery is checked in 6f.
 
-<a id="current-step"></a>
-
-- [ ] **6c. Give `get_product` permission to send views.**
+- [x] **6c. Give `get_product` permission to send views.**
 
   - In `terraform/iam.tf`, grant `firehose:PutRecord` on that delivery stream only.
   - Review `lambda:SourceFunctionArn` as a way to limit this grant to `get_product`, since `query_products` and `options` share its role. [AWS Lambda policy condition](https://docs.aws.amazon.com/lambda/latest/dg/permissions-source-function-arn.html)
 
   **Check:** My Terraform plan shows the new policy and its attachment. The policy grants `firehose:PutRecord` for the product-views stream with `get_product` as the caller. *New:* limiting a permission by the calling Lambda.
 
-  **Written, 2026-11-30.** `iam.tf` adds `product_views_write` and attaches it to the read role. Its `ArnEquals` condition uses the ARN of `get_product`. `terraform fmt -check iam.tf` passed. My Terraform plan check is pending.
+  **Plan check passed, 2026-12-01.** My plan adds `product_views_write` and an attachment to `aws-hands-on-06-dev-lambda-role`. The policy allows `firehose:PutRecord` on the product-views stream and uses `ArnEquals` with the `get_product` ARN for `lambda:SourceFunctionArn`. `terraform fmt -check iam.tf` passed.
 
-- [ ] **6d. Add the private Firehose endpoint.**
+- [x] **6d. Add the private Firehose endpoint.**
 
   - In `terraform/vpc.tf`, add a Firehose interface endpoint in both private subnets.
   - Reuse the endpoint security group and enable private DNS, following lesson 7's Parameter Store endpoint.
 
   **Check:** My Terraform plan shows the Firehose endpoint with both private subnets, the existing endpoint security group and private DNS enabled. *Seen in lesson 7:* private AWS service endpoints.
+
+  **Plan check passed, 2026-12-01.** My plan adds `aws_vpc_endpoint.firehose` for `com.amazonaws.eu-west-1.kinesis-firehose` with type `Interface`, two subnet IDs, one security group ID and `private_dns_enabled = true`. In `vpc.tf`, the endpoint uses both private subnets and the same endpoint security group as Parameter Store. `terraform fmt -check vpc.tf` passed.
+
+  **Combined plan for 6c and 6d.** The full plan shows 4 to add, 9 to change and 1 to destroy. This includes the policy, its attachment and the endpoint, plus an API Gateway deployment snapshot replacement, an in-place stage update and eight in-place Lambda ZIP hash updates. The trigger and ZIP hash changes have appeared before. Their cause in this run is unconfirmed. Apply and live delivery are checked in 6f.
+
+<a id="current-step"></a>
 
 - [ ] **6e. Mark end-to-end requests.**
 

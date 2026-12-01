@@ -7,7 +7,7 @@ resource "aws_vpc" "main" {
   # Private IP range: 10.0.0.0 to 10.0.255.255.
   cidr_block = "10.0.0.0/16"
 
-  # Required for private DNS on the Parameter Store endpoint.
+  # Required for private DNS on the iParameter Store endpoints and Firehose endpoints.
   enable_dns_hostnames = true
 
   # The name shown in the AWS console.
@@ -147,8 +147,8 @@ resource "aws_vpc_security_group_ingress_rule" "cache_from_lambdas" {
 
 # --- Parameter Store endpoint --------------------------------------------------------------------
 
-# A security group for private AWS service endpoints.
-# Later endpoints can reuse this group.
+# Security group used by the Parameter Store and Firehose endpoints.
+# The rule below lets Lambda connect to both endpoints over HTTPS.
 resource "aws_security_group" "endpoints" {
   name        = "${local.name}-endpoints"
   description = "Private AWS service endpoints"
@@ -184,5 +184,25 @@ resource "aws_vpc_endpoint" "ssm" {
 
   tags = {
     Name = "${local.name}-ssm"
+  }
+}
+
+# --- Firehose endpoint ----------------------------------------------------------------------------
+
+# Give get_product a private network path to Firehose.
+resource "aws_vpc_endpoint" "firehose" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.eu-west-1.kinesis-firehose"
+  vpc_endpoint_type = "Interface"
+
+  # Place an interface in each private subnet and allow HTTPS from Lambda.
+  subnet_ids         = [for subnet in aws_subnet.private : subnet.id]
+  security_group_ids = [aws_security_group.endpoints.id]
+
+  # The usual Firehose hostname resolves to the endpoint's private addresses.
+  private_dns_enabled = true
+
+  tags = {
+    Name = "${local.name}-firehose"
   }
 }
