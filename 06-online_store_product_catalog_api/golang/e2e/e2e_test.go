@@ -48,6 +48,29 @@ func baseURL(t *testing.T) string {
 
 // ---------------------------------------------------------------------
 
+// sendAPIRequest marks product API requests as end-to-end test traffic.
+func sendAPIRequest(method, url string, body io.Reader) (*http.Response, error) {
+	// Step 1: build the request without sending it. A nil body means there is no body.
+	req, err := http.NewRequest(method, url, body)
+
+	if err != nil {
+		return nil, fmt.Errorf("build request: %w", err)
+	}
+
+	// Step 2: mark the request as coming from the end-to-end tests.
+	req.Header.Set("X-Traffic-Source", "e2e")
+
+	// Step 3: set the JSON content type for POST and PUT requests.
+	if method == http.MethodPost || method == http.MethodPut {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	// Step 4: send the request and return the response and any error.
+	return httpClient.Do(req)
+}
+
+// ---------------------------------------------------------------------
+
 // getWithRetry retries a GET when the request fails or returns status 500 or above.
 // It is used for the first API check after deployment.
 // Other responses are returned so the test can check their status and body.
@@ -66,7 +89,7 @@ func getWithRetry(t *testing.T, url string) *http.Response {
 			time.Sleep(delay)
 		}
 
-		resp, err := httpClient.Get(url)
+		resp, err := sendAPIRequest(http.MethodGet, url, nil)
 
 		// Step 3: retry request errors and server errors.
 		if err != nil {
@@ -110,7 +133,7 @@ func waitForImageKey(t *testing.T, apiURL, productID string) models.Product {
 			time.Sleep(delay)
 		}
 
-		resp, err := httpClient.Get(apiURL + "/products/" + productID)
+		resp, err := sendAPIRequest(http.MethodGet, apiURL+"/products/"+productID, nil)
 
 		// Step 3: try again if the request failed or the API did not return 200.
 		if err != nil {
@@ -145,24 +168,12 @@ func waitForImageKey(t *testing.T, apiURL, productID string) models.Product {
 func putJSON(t *testing.T, url string, body []byte) *http.Response {
 	t.Helper()
 
-	// Step 1: build the PUT request using the supplied JSON bytes.
-	req, err := http.NewRequest(http.MethodPut, url, bytes.NewReader(body))
-
-	if err != nil {
-		t.Fatalf("build PUT request: %v", err)
-	}
-
-	// Step 2: label the request body as JSON.
-	req.Header.Set("Content-Type", "application/json")
-
-	// Step 3: send the request and stop the test if sending fails.
-	resp, err := httpClient.Do(req)
+	resp, err := sendAPIRequest(http.MethodPut, url, bytes.NewReader(body))
 
 	if err != nil {
 		t.Fatalf("PUT %s: %v", url, err)
 	}
 
-	// Step 4: return the response; the test checks its HTTP status.
 	return resp
 }
 
@@ -258,7 +269,7 @@ func createProduct(t *testing.T, apiURL, title string) models.Product {
 	}
 
 	// Step 2: send the JSON to create the product.
-	resp, err := httpClient.Post(apiURL+"/products", "application/json", bytes.NewReader(body))
+	resp, err := sendAPIRequest(http.MethodPost, apiURL+"/products", bytes.NewReader(body))
 
 	if err != nil {
 		t.Fatalf("POST /products: %v", err)
@@ -301,7 +312,7 @@ func TestProductAPI(t *testing.T) {
 
 	// Step 2: check that the seeded product prod_001 returns 200.
 	// GitHub Actions runs the seed script before these tests.
-	resp, err := httpClient.Get(apiURL + "/products/prod_001")
+	resp, err := sendAPIRequest(http.MethodGet, apiURL+"/products/prod_001", nil)
 
 	if err != nil {
 		t.Fatalf("GET /products/prod_001: %v", err)
@@ -314,7 +325,7 @@ func TestProductAPI(t *testing.T) {
 	}
 
 	// Step 3: check that a missing product returns 404 Not Found, not 500.
-	resp, err = httpClient.Get(apiURL + "/products/prod_999")
+	resp, err = sendAPIRequest(http.MethodGet, apiURL+"/products/prod_999", nil)
 
 	if err != nil {
 		t.Fatalf("GET /products/prod_999: %v", err)
@@ -327,7 +338,7 @@ func TestProductAPI(t *testing.T) {
 	}
 
 	// Step 4: check that category filtering returns only Electronics products.
-	resp, err = httpClient.Get(apiURL + "/products?category=Electronics")
+	resp, err = sendAPIRequest(http.MethodGet, apiURL+"/products?category=Electronics", nil)
 
 	if err != nil {
 		t.Fatalf("GET /products?category=Electronics: %v", err)
@@ -355,7 +366,7 @@ func TestProductAPI(t *testing.T) {
 
 	// Step 6: read the product back using the ID returned by POST.
 	// Require 200 and the expected title to check the saved product is readable.
-	resp, err = httpClient.Get(apiURL + "/products/" + created.ID)
+	resp, err = sendAPIRequest(http.MethodGet, apiURL+"/products/"+created.ID, nil)
 
 	if err != nil {
 		t.Fatalf("GET /products/%s: %v", created.ID, err)
@@ -404,7 +415,7 @@ func TestProductAPI(t *testing.T) {
 
 	// Step 8: read the product again and require the saved title and version.
 	// This catches old cached data as well as an update that was not saved.
-	resp, err = httpClient.Get(apiURL + "/products/" + created.ID)
+	resp, err = sendAPIRequest(http.MethodGet, apiURL+"/products/"+created.ID, nil)
 
 	if err != nil {
 		t.Fatalf("GET /products/%s after update: %v", created.ID, err)
@@ -437,13 +448,7 @@ func TestProductAPI(t *testing.T) {
 
 	// Step 10: check that OPTIONS returns 200 and the expected CORS origin.
 	// Browsers may send OPTIONS before a cross-origin API request.
-	req, err := http.NewRequest(http.MethodOptions, apiURL+"/products", nil)
-
-	if err != nil {
-		t.Fatalf("build OPTIONS request: %v", err)
-	}
-
-	resp, err = httpClient.Do(req)
+	resp, err = sendAPIRequest(http.MethodOptions, apiURL+"/products", nil)
 
 	if err != nil {
 		t.Fatalf("OPTIONS /products: %v", err)
@@ -478,7 +483,7 @@ func TestProductPhotoFlow(t *testing.T) {
 	product := createProduct(t, apiURL, "E2E Photo Product")
 
 	// Step 2: ask the API for this product's S3 upload link and require 200.
-	resp, err := httpClient.Post(apiURL+"/products/"+product.ID+"/upload-url", "application/json", nil)
+	resp, err := sendAPIRequest(http.MethodPost, apiURL+"/products/"+product.ID+"/upload-url", nil)
 
 	if err != nil {
 		t.Fatalf("POST upload-url: %v", err)
@@ -536,7 +541,7 @@ func TestProductPhotoFlow(t *testing.T) {
 	}
 
 	// Step 6: ask the API for this product's download link and require 200.
-	resp, err = httpClient.Get(apiURL + "/products/" + product.ID + "/image-url")
+	resp, err = sendAPIRequest(http.MethodGet, apiURL+"/products/"+product.ID+"/image-url", nil)
 
 	if err != nil {
 		t.Fatalf("GET image-url: %v", err)
@@ -587,7 +592,7 @@ func TestProductPhotoFlow(t *testing.T) {
 	// Require 404 Not Found because the product has no saved photo key.
 	productWithoutPhoto := createProduct(t, apiURL, "E2E Product Without Photo")
 
-	resp, err = httpClient.Get(apiURL + "/products/" + productWithoutPhoto.ID + "/image-url")
+	resp, err = sendAPIRequest(http.MethodGet, apiURL+"/products/"+productWithoutPhoto.ID+"/image-url", nil)
 
 	if err != nil {
 		t.Fatalf("GET image-url without a photo: %v", err)

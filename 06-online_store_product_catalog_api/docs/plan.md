@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 1 — 6e. Mark end-to-end requests](#current-step). My plan confirmed the IAM policy and Firehose endpoint. Next I add the test-traffic header.
+**Continue here:** [Lesson 9, module 1 — 6f. Deploy and verify views in S3](#current-step). The end-to-end tests compile with the test-traffic header. Next I deploy and check the delivered views.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2390,13 +2390,15 @@ Choices for 06:
 
   **Combined plan for 6c and 6d.** The full plan shows 4 to add, 9 to change and 1 to destroy. This includes the policy, its attachment and the endpoint, plus an API Gateway deployment snapshot replacement, an in-place stage update and eight in-place Lambda ZIP hash updates. The trigger and ZIP hash changes have appeared before. Their cause in this run is unconfirmed. Apply and live delivery are checked in 6f.
 
-<a id="current-step"></a>
-
-- [ ] **6e. Mark end-to-end requests.**
+- [x] **6e. Mark end-to-end requests.**
 
   - In `golang/e2e/e2e_test.go`, add `X-Traffic-Source: e2e` to requests sent to the product API, including GETs made by retry and photo polling helpers.
 
   **Check:** The end-to-end test code compiles and every request to the product API carries the header. Check actual delivery in 6f. *Seen in step 5:* the header marks a view as test traffic.
+
+  **Check passed, 2026-12-01.** `go test -tags e2e -run '^$' ./e2e` compiled the tests with Go 1.26.5 without running them. I checked that all product API calls, including retries and photo polling, go through `sendAPIRequest` and get `X-Traffic-Source: e2e`. The direct S3 transfers use their existing calls.
+
+<a id="current-step"></a>
 
 - [ ] **6f. Deploy and verify views in S3.**
 
