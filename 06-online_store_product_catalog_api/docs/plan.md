@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 1 — 6f. Deploy and verify views in S3](#current-step). The end-to-end tests compile with the test-traffic header. Next I deploy and check the delivered views.
+**Continue here:** [Lesson 9, module 2 — 8. Drop test traffic and reject incomplete records](#current-step). The transform handler's unit tests passed. Next I review the proposed filtering step. My 4a code review is still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2226,7 +2226,7 @@ Build a product-view log after lesson 8:
 
 Course reference: [Real-time Data Streaming](../../aws-skill-builder/training/aws_developer/09-real_time_data_streaming/).
 
-**Proposed 2026-10-04. I agreed on the Module 1 scope on 2026-11-24. Module 2 is still proposed.**
+**Proposed 2026-10-04. I agreed on the Module 1 scope on 2026-11-24 and on Module 2 step 7 on 2026-12-01. The remaining Module 2 steps are proposed.**
 
 Use Firehose to collect and deliver events:
 
@@ -2398,9 +2398,7 @@ Choices for 06:
 
   **Check passed, 2026-12-01.** `go test -tags e2e -run '^$' ./e2e` compiled the tests with Go 1.26.5 without running them. I checked that all product API calls, including retries and photo polling, go through `sendAPIRequest` and get `X-Traffic-Source: e2e`. The direct S3 transfers use their existing calls.
 
-<a id="current-step"></a>
-
-- [ ] **6f. Deploy and verify views in S3.**
+- [x] **6f. Deploy and verify views in S3.**
 
   - Review the combined plan and run the **apply** workflow. Check that the workflow's end-to-end tests pass.
   - Use the deployed API URL to call `GET /products/prod_001` three times without the test header.
@@ -2409,6 +2407,14 @@ Choices for 06:
   Firehose can batch manual and end-to-end views into the same files. Use the request IDs to find the three manual views.
 
   **Check:** I confirm that S3 contains the three manual views with matching request IDs and `test: false`, and that end-to-end views arrive with `test: true`. Allow about a minute for buffering. Module 2 will filter out the test views. *New:* verifying API-generated views in S3.
+
+  **Deployment and API checks passed, 2026-12-01.** I supplied the green end-to-end output from the apply workflow. `TestProductAPI` and `TestProductPhotoFlow` passed against `https://n46ed05m99.execute-api.eu-west-1.amazonaws.com/dev`. The deployed commit was not supplied.
+
+  **Manual delivery check passed, 2026-12-01.** I supplied three `product_view` records for `prod_001`, all with `test: false`, from the GZIP file delivered at `10:03:18Z`. The events are from `10:02:17Z` to `10:02:18Z`. A read-only `aws logs filter-log-events` call matched all three request IDs in `/aws/lambda/aws-hands-on-06-dev-get_product`.
+
+  **Initial test delivery, 2026-12-01.** At the time of the first S3 check, the only file contained the three manual views. CloudWatch showed five `product view send failed` warnings from `09:48:06Z` to `09:48:17Z`, all with `context deadline exceeded` and no Firehose HTTP response. The API still returned the products. The reason for the send timeouts is unconfirmed.
+
+  **Test delivery check passed, 2026-12-01.** I supplied a second GZIP file with three `product_view` events from `11:36:02Z` to `11:36:04Z`, all marked `test: true`. One was for `prod_001`, and two were for the same product created by the test. A read-only `aws logs filter-log-events` call matched all three request IDs in the `get_product` Lambda logs. This completes the live delivery check in 6f.
 
 #### Module 2 — Data transformation and delivery
 
@@ -2426,7 +2432,7 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 
 ##### Part C — The transform Lambda, on my machine only
 
-- [ ] **7. The transform handler.**
+- [x] **7. The transform handler.**
 
   - Add `cmd/transform_views`.
   - Accept `events.KinesisFirehoseEvent` and return `events.KinesisFirehoseResponse`; `aws-lambda-go` already provides both types.
@@ -2437,6 +2443,10 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
   In Go, `Data` is a `[]byte`. JSON decoding handles Firehose's base64 input, and JSON encoding handles the response; the course's manual base64 steps are unnecessary here.
 
   **Check:** unit tests cover a good record returning `Ok` with the same ID, invalid JSON returning `ProcessingFailed` with unchanged bytes, and a mixed batch returning every ID. *New:* Firehose transformation.
+
+  **Check passed, 2026-12-01.** `go test -tags unit -v ./cmd/transform_views` passed all three tests. The handler keeps the Firehose record IDs, compacts valid JSON onto one line with a trailing newline and returns the original bytes for invalid JSON. A bad record leaves the rest of the batch free to succeed.
+
+<a id="current-step"></a>
 
 - [ ] **8. Drop test traffic and reject incomplete records.**
 
