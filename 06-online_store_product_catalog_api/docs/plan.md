@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 2 — 8. Drop test traffic and reject incomplete records](#current-step). The transform handler's unit tests passed. Next I review the proposed filtering step. My 4a code review is still open.
+**Continue here:** [Lesson 9, module 2 — 9a. Look up the product and add its details](#current-step). I split Step 9 into two sub-steps. First I commit the Step 8 changes. My 4a code review is still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2226,7 +2226,9 @@ Build a product-view log after lesson 8:
 
 Course reference: [Real-time Data Streaming](../../aws-skill-builder/training/aws_developer/09-real_time_data_streaming/).
 
-**Proposed 2026-10-04. I agreed on the Module 1 scope on 2026-11-24 and on Module 2 step 7 on 2026-12-01. The remaining Module 2 steps are proposed.**
+**Proposed 2026-10-04. I agreed on the Module 1 scope on 2026-11-24 and on Module 2 steps 7 and 8 on 2026-12-01. The remaining Module 2 steps are proposed.**
+
+I agreed to split Step 9 into 9a and 9b on 2026-12-02.
 
 Use Firehose to collect and deliver events:
 
@@ -2446,9 +2448,7 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 
   **Check passed, 2026-12-01.** `go test -tags unit -v ./cmd/transform_views` passed all three tests. The handler keeps the Firehose record IDs, compacts valid JSON onto one line with a trailing newline and returns the original bytes for invalid JSON. A bad record leaves the rest of the batch free to succeed.
 
-<a id="current-step"></a>
-
-- [ ] **8. Drop test traffic and reject incomplete records.**
+- [x] **8. Drop test traffic and reject incomplete records.**
 
   - Return `Dropped` for `test: true`.
   - For other records, return `ProcessingFailed` if `event_type`, `product_id` or the event time is missing.
@@ -2458,17 +2458,27 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 
   **Check:** unit tests cover test traffic, each missing field and a complete record. *New:* `Dropped`.
 
-- [ ] **9. Add product information.**
+  **Check passed, 2026-12-01.** `go test -tags unit ./...` passed. The handler reads each record into the existing `activity.View` type. The tests confirm that a marked test view is dropped before checking for missing fields, that each missing field produces `ProcessingFailed`, and that complete views still return `Ok` with a trailing newline.
 
-  - Look up the product through the repository; use the in-memory repository in tests.
+<a id="current-step"></a>
+
+- [ ] **9a. Look up the product and add its details.**
+
+  - Look up the product through the repository for each view that passes Step 8. Use the in-memory repository in tests.
   - Fill `product_name` from the product's title and add its `category`.
-  - Look up each product **once per batch**, reusing the result for repeated views.
   - If the product no longer exists, keep the view as `Ok` without the extra fields.
   - If the lookup fails, return an error for the whole invocation so Firehose can retry the batch.
 
-  Add these fields here so producers only send the view. Future producers can share the same transformation. A temporary database failure should trigger a retry; returning `ProcessingFailed` would reject those records instead.
+  Add these fields here so producers only send the view. Future producers can share the same transformation.
 
-  **Check:** unit tests cover added fields, one lookup for repeated views, a missing product staying `Ok`, and a repository failure returning an invocation error. *New:* enriching a batch from the repository.
+  **Check:** unit tests cover the added fields, a missing product staying `Ok`, and a repository failure returning an invocation error. *New:* enriching a view from the repository.
+
+- [ ] **9b. Reuse lookup results within a batch.**
+
+  - Look up each product ID **once per batch**. Reuse the result for every view of the same product, including when the product was missing.
+  - Start with fresh lookup results for each batch.
+
+  **Check:** unit tests show that two views of the same product both get its details with one repository call, and that repeated views of a missing product also make one call. *New:* reusing lookup results within a batch.
 
 ##### Part D — Terraform, deploy, and check
 
