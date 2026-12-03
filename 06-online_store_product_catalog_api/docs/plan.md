@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 2 — 9b. Reuse lookup results within a batch](#current-step). The product lookup tests passed. Next I reuse lookup results for repeated views in the same batch. My 4a code review is still open.
+**Continue here:** [Lesson 9, module 2 — 10. Enable the transform Lambda in Terraform](#current-step). The batch lookup tests passed. Next I review the Terraform wiring. My 4a code review is still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2228,7 +2228,7 @@ Course reference: [Real-time Data Streaming](../../aws-skill-builder/training/aw
 
 **Proposed 2026-10-04. I agreed on the Module 1 scope on 2026-11-24 and on Module 2 steps 7 and 8 on 2026-12-01.**
 
-I agreed to split Step 9 into 9a and 9b on 2026-12-02 and started 9a. The remaining Module 2 work is proposed.
+I agreed to split Step 9 into 9a and 9b on 2026-12-02. Steps 10–12 are proposed.
 
 Use Firehose to collect and deliver events:
 
@@ -2473,16 +2473,18 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 
   **Check passed, 2026-12-02.** `go test -tags unit ./...` passed. The in-memory repository tests show that a found product adds `product_name` and `category` and a missing product leaves the view `Ok`. A failing repository returns an invocation error without a partial batch. At Lambda startup I create the repository using `PRODUCTS_TABLE` for the table name.
 
-<a id="current-step"></a>
-
-- [ ] **9b. Reuse lookup results within a batch.**
+- [x] **9b. Reuse lookup results within a batch.**
 
   - Look up each product ID **once per batch**. Reuse the result for every view of the same product, including when the product was missing.
   - Start with fresh lookup results for each batch.
 
   **Check:** unit tests show that two views of the same product both get its details with one repository call, and that repeated views of a missing product also make one call. *New:* reusing lookup results within a batch.
 
+  **Check passed, 2026-12-03.** `go test -tags unit ./...` passed. The new test sends two views of an existing product and two of a missing product. Each ID is looked up once, both existing-product views get the details, and both missing-product views stay `Ok` without extra fields. A second batch on the same handler performs fresh lookups.
+
 ##### Part D — Terraform, deploy, and check
+
+<a id="current-step"></a>
 
 - [ ] **10. Enable the transform Lambda in Terraform.**
 

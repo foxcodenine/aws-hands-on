@@ -235,6 +235,88 @@ func TestTransformViewsFailsTheBatchOnLookupError(t *testing.T) {
 
 // ----
 
+func TestTransformViewsReusesProductLookupsWithinEachBatch(t *testing.T) {
+	// Arrange
+	products := &countingProductReader{
+		repo:  repository.NewMemoryProductRepository(),
+		calls: make(map[string]int),
+	}
+	transformer := viewTransformer{products: products}
+	ctx := context.Background()
+	foundView := `{"event_type":"product_view","product_id":"prod_001","event_time":"2026-12-01T10:02:17Z"}`
+	event := events.KinesisFirehoseEvent{
+		Records: []events.KinesisFirehoseEventRecord{
+			{RecordID: "found-1", Data: []byte(foundView)},
+			{RecordID: "missing-1", Data: []byte(missingProductViewJSON)},
+			{RecordID: "found-2", Data: []byte(foundView)},
+			{RecordID: "missing-2", Data: []byte(missingProductViewJSON)},
+		},
+	}
+
+	// Act
+	response, err := transformer.transformViews(ctx, event)
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(response.Records) != 4 {
+		t.Fatalf("got %d results, want 4", len(response.Records))
+	}
+
+	if products.calls["prod_001"] != 1 || products.calls["missing"] != 1 {
+		t.Errorf("lookup calls = %v, want one per product ID", products.calls)
+	}
+
+	for _, record := range []events.KinesisFirehoseResponseRecord{response.Records[0], response.Records[2]} {
+		var details struct {
+			ProductName string `json:"product_name"`
+			Category    string `json:"category"`
+		}
+		err := json.Unmarshal(record.Data, &details)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if record.Result != "Ok" || details.ProductName != "Wireless Headphones" || details.Category != "Electronics" {
+			t.Errorf("record %q got %q with details %+v, want Ok and both product fields", record.RecordID, record.Result, details)
+		}
+	}
+
+	for _, record := range []events.KinesisFirehoseResponseRecord{response.Records[1], response.Records[3]} {
+		if record.Result != "Ok" || string(record.Data) != missingProductViewJSON+"\n" {
+			t.Errorf("record %q got %q with data %q, want Ok and the view without product details", record.RecordID, record.Result, record.Data)
+		}
+	}
+
+	// The same handler starts with fresh lookup results on its next invocation.
+	_, err = transformer.transformViews(ctx, event)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if products.calls["prod_001"] != 2 || products.calls["missing"] != 2 {
+		t.Errorf("lookup calls after two batches = %v, want two per product ID", products.calls)
+	}
+}
+
+// ----
+
+type countingProductReader struct {
+	repo  *repository.MemoryProductRepository
+	calls map[string]int
+}
+
+func (reader *countingProductReader) GetProduct(ctx context.Context, id string) (models.Product, bool, error) {
+	reader.calls[id]++
+	return reader.repo.GetProduct(ctx, id)
+}
+
+// ----
+
 type failingProductReader struct {
 	err error
 }

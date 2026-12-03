@@ -62,12 +62,15 @@ type viewTransformer struct {
 	products productReader
 }
 
+type productLookup struct {
+	product models.Product
+	found   bool
+}
+
 // ----
 
 // transformViews processes a batch of product views for Firehose.
-// 1. Receive a batch. Each record has an ID and raw data.
-// 2. Drop test views, check required fields and add product details to valid views.
-// 3. Return one response with a slice of records, each with its original ID, status and data.
+// It returns one response with a slice of records, each with its original ID, status and data.
 // response.Records = [
 //
 //	{ RecordID: "record-1", Result: "Ok",               Data: ... },
@@ -75,63 +78,113 @@ type viewTransformer struct {
 //
 // ]
 func (transformer viewTransformer) transformViews(ctx context.Context, event events.KinesisFirehoseEvent) (events.KinesisFirehoseResponse, error) {
-	// Step 1: start with an empty list that has room for every result.
+	// Step 1: start the response.
 	response := events.KinesisFirehoseResponse{
 		Records: make([]events.KinesisFirehoseResponseRecord, 0, len(event.Records)),
 	}
 
+	// Remember each product lookup for this batch, including missing products.
+	lookups := make(map[string]productLookup)
+
+	// Step 2: process one record at a time and collect its result.
 	for _, record := range event.Records {
-		// Step 2: keep the ID so Firehose can match this result to its input.
-		result := events.KinesisFirehoseResponseRecord{
-			RecordID: record.RecordID,
-			Data:     record.Data,
+		result, err := transformer.transformRecord(ctx, record, lookups)
+
+		if err != nil {
+			return events.KinesisFirehoseResponse{}, err
 		}
 
-		// Step 3: check the JSON and write it on one line in a temporary buffer.
-		var line bytes.Buffer
-		err := json.Compact(&line, record.Data)
-
-		// Step 4: read the product-view fields if the JSON is valid.
-		var view activity.View
-		if err == nil {
-			err = json.Unmarshal(line.Bytes(), &view)
-		}
-
-		// Step 5: drop test views before checking the required fields.
-		switch {
-		case err != nil:
-			result.Result = events.KinesisFirehoseTransformedStateProcessingFailed
-		case view.Test:
-			result.Result = events.KinesisFirehoseTransformedStateDropped
-		case view.EventType == "" || view.ProductID == "" || view.EventTime.IsZero():
-			result.Result = events.KinesisFirehoseTransformedStateProcessingFailed
-		default:
-			// Look up products only for views that will be delivered.
-			product, found, err := transformer.products.GetProduct(ctx, view.ProductID)
-
-			if err != nil {
-				return events.KinesisFirehoseResponse{}, fmt.Errorf("look up product %q: %w", view.ProductID, err)
-			}
-
-			data := line.Bytes()
-			if found {
-				data, err = addProductDetails(data, product)
-
-				if err != nil {
-					return events.KinesisFirehoseResponse{}, fmt.Errorf("add details for product %q: %w", view.ProductID, err)
-				}
-			}
-
-			result.Data = append(data, '\n')
-			result.Result = events.KinesisFirehoseTransformedStateOk
-		}
-
-		// Step 6: add this record's result and move on to the next record.
 		response.Records = append(response.Records, result)
 	}
 
-	// Step 7: send all the results back to Firehose.
+	// Step 3: return all the results to Firehose.
 	return response, nil
+}
+
+// ----
+
+// transformRecord checks one view and adds product details when available.
+func (transformer viewTransformer) transformRecord(
+	ctx context.Context,
+	record events.KinesisFirehoseEventRecord,
+	lookups map[string]productLookup,
+) (events.KinesisFirehoseResponseRecord, error) {
+	// Step 1: keep the original ID and data ready in case the view fails a check.
+	result := events.KinesisFirehoseResponseRecord{
+		RecordID: record.RecordID,
+		Data:     record.Data,
+		Result:   events.KinesisFirehoseTransformedStateProcessingFailed,
+	}
+
+	// Step 2: put the JSON on one line and read the view fields.
+	var line bytes.Buffer
+	err := json.Compact(&line, record.Data)
+
+	if err != nil {
+		return result, nil
+	}
+
+	var view activity.View
+	err = json.Unmarshal(line.Bytes(), &view)
+
+	if err != nil {
+		return result, nil
+	}
+
+	// Step 3: drop test views and reject views with missing fields.
+	if view.Test {
+		result.Result = events.KinesisFirehoseTransformedStateDropped
+		return result, nil
+	}
+
+	if view.EventType == "" || view.ProductID == "" || view.EventTime.IsZero() {
+		return result, nil
+	}
+
+	// Step 4: look up the product and add its details if it exists.
+	lookup, err := transformer.lookupProductOnce(ctx, view.ProductID, lookups)
+
+	if err != nil {
+		return result, err
+	}
+
+	data := line.Bytes()
+	if lookup.found {
+		data, err = addProductDetails(data, lookup.product)
+
+		if err != nil {
+			return result, fmt.Errorf("add details for product %q: %w", view.ProductID, err)
+		}
+	}
+
+	// Step 5: return one JSON line for Firehose to write to S3.
+	result.Data = append(data, '\n')
+	result.Result = events.KinesisFirehoseTransformedStateOk
+	return result, nil
+}
+
+// ----
+
+// lookupProductOnce reads from DynamoDB the first time this batch needs a product ID.
+func (transformer viewTransformer) lookupProductOnce(
+	ctx context.Context,
+	productID string,
+	lookups map[string]productLookup,
+) (productLookup, error) {
+	previous, alreadyChecked := lookups[productID]
+	if alreadyChecked {
+		return previous, nil
+	}
+
+	product, productExists, err := transformer.products.GetProduct(ctx, productID)
+
+	if err != nil {
+		return productLookup{}, fmt.Errorf("look up product %q: %w", productID, err)
+	}
+
+	lookup := productLookup{product: product, found: productExists}
+	lookups[productID] = lookup
+	return lookup, nil
 }
 
 // ----
