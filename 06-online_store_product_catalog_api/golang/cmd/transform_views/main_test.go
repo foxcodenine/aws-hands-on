@@ -3,18 +3,25 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
 	"testing"
+
+	"06-online_store_product_catalog_api/internal/models"
+	"06-online_store_product_catalog_api/internal/repository"
 
 	"github.com/aws/aws-lambda-go/events"
 )
 
-const completeViewJSON = `{"event_type":"product_view","product_id":"prod_001","event_time":"2026-12-01T10:02:17Z","test":false}`
+const missingProductViewJSON = `{"event_type":"product_view","product_id":"missing","event_time":"2026-12-01T10:02:17Z","test":false}`
 
-func TestTransformViewsReturnsValidJSONOnOneLine(t *testing.T) {
+func TestTransformViewsKeepsMissingProductViewOnOneLine(t *testing.T) {
 	// Arrange
 	data := `{
   "event_type": "product_view",
-  "product_id": "prod_001",
+  "product_id": "missing",
   "event_time": "2026-12-01T10:02:17Z",
   "test": false
 }`
@@ -25,7 +32,7 @@ func TestTransformViewsReturnsValidJSONOnOneLine(t *testing.T) {
 	}
 
 	// Act
-	response := transformViews(event)
+	response := transformWithSampleProducts(t, event)
 
 	// Assert
 	if len(response.Records) != 1 {
@@ -37,7 +44,7 @@ func TestTransformViewsReturnsValidJSONOnOneLine(t *testing.T) {
 		t.Errorf("got ID %q and result %q, want valid and Ok", record.RecordID, record.Result)
 	}
 
-	want := completeViewJSON + "\n"
+	want := missingProductViewJSON + "\n"
 	if string(record.Data) != want {
 		t.Errorf("data = %q, want %q", record.Data, want)
 	}
@@ -53,7 +60,7 @@ func TestTransformViewsKeepsInvalidJSON(t *testing.T) {
 		},
 	}
 
-	response := transformViews(event)
+	response := transformWithSampleProducts(t, event)
 
 	if len(response.Records) != 1 {
 		t.Fatalf("got %d results, want 1", len(response.Records))
@@ -74,13 +81,13 @@ func TestTransformViewsKeepsInvalidJSON(t *testing.T) {
 func TestTransformViewsReturnsEveryRecordInMixedBatch(t *testing.T) {
 	event := events.KinesisFirehoseEvent{
 		Records: []events.KinesisFirehoseEventRecord{
-			{RecordID: "first", Data: []byte(completeViewJSON + "\n")},
+			{RecordID: "first", Data: []byte(missingProductViewJSON + "\n")},
 			{RecordID: "second", Data: []byte("broken")},
-			{RecordID: "third", Data: []byte(completeViewJSON)},
+			{RecordID: "third", Data: []byte(missingProductViewJSON)},
 		},
 	}
 
-	response := transformViews(event)
+	response := transformWithSampleProducts(t, event)
 
 	if len(response.Records) != len(event.Records) {
 		t.Fatalf("got %d results, want %d", len(response.Records), len(event.Records))
@@ -105,7 +112,7 @@ func TestTransformViewsDropsTestTrafficBeforeCheckingRequiredFields(t *testing.T
 		},
 	}
 
-	response := transformViews(event)
+	response := transformWithSampleProducts(t, event)
 
 	if len(response.Records) != 1 {
 		t.Fatalf("got %d results, want 1", len(response.Records))
@@ -137,7 +144,7 @@ func TestTransformViewsRejectsEachMissingRequiredField(t *testing.T) {
 				},
 			}
 
-			response := transformViews(event)
+			response := transformWithSampleProducts(t, event)
 
 			if len(response.Records) != 1 {
 				t.Fatalf("got %d results, want 1", len(response.Records))
@@ -149,4 +156,103 @@ func TestTransformViewsRejectsEachMissingRequiredField(t *testing.T) {
 			}
 		})
 	}
+}
+
+// ----
+
+func TestTransformViewsAddsProductDetails(t *testing.T) {
+	// Arrange
+	data := `{"event_type":"product_view","product_id":"prod_001","event_time":"2026-12-01T10:02:17Z","trace_number":9007199254740993}`
+	event := events.KinesisFirehoseEvent{
+		Records: []events.KinesisFirehoseEventRecord{
+			{RecordID: "view", Data: []byte(data)},
+		},
+	}
+
+	// Act
+	response := transformWithSampleProducts(t, event)
+
+	// Assert
+	if len(response.Records) != 1 {
+		t.Fatalf("got %d results, want 1", len(response.Records))
+	}
+
+	record := response.Records[0]
+	if record.RecordID != "view" || record.Result != "Ok" {
+		t.Errorf("got ID %q and result %q, want view and Ok", record.RecordID, record.Result)
+	}
+
+	var view struct {
+		ProductID   string      `json:"product_id"`
+		ProductName string      `json:"product_name"`
+		Category    string      `json:"category"`
+		TraceNumber json.Number `json:"trace_number"`
+	}
+	err := json.Unmarshal(record.Data, &view)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if view.ProductName != "Wireless Headphones" || view.Category != "Electronics" {
+		t.Errorf("got name %q and category %q, want Wireless Headphones and Electronics", view.ProductName, view.Category)
+	}
+
+	if view.ProductID != "prod_001" || view.TraceNumber != "9007199254740993" {
+		t.Errorf("original view fields changed: %+v", view)
+	}
+
+	if !bytes.HasSuffix(record.Data, []byte("\n")) {
+		t.Errorf("data has no trailing newline: %q", record.Data)
+	}
+}
+
+// ----
+
+func TestTransformViewsFailsTheBatchOnLookupError(t *testing.T) {
+	// Arrange
+	lookupErr := errors.New("database unavailable")
+	transformer := viewTransformer{products: failingProductReader{err: lookupErr}}
+	event := events.KinesisFirehoseEvent{
+		Records: []events.KinesisFirehoseEventRecord{
+			{RecordID: "test-view", Data: []byte(`{"test":true}`)},
+			{RecordID: "view", Data: []byte(missingProductViewJSON)},
+		},
+	}
+
+	// Act
+	response, err := transformer.transformViews(context.Background(), event)
+
+	// Assert
+	if !errors.Is(err, lookupErr) {
+		t.Errorf("got error %v, want %v", err, lookupErr)
+	}
+
+	if len(response.Records) != 0 {
+		t.Errorf("got %d records, want no partial batch", len(response.Records))
+	}
+}
+
+// ----
+
+type failingProductReader struct {
+	err error
+}
+
+func (reader failingProductReader) GetProduct(context.Context, string) (models.Product, bool, error) {
+	return models.Product{}, false, reader.err
+}
+
+// ----
+
+func transformWithSampleProducts(t *testing.T, event events.KinesisFirehoseEvent) events.KinesisFirehoseResponse {
+	t.Helper()
+	transformer := viewTransformer{products: repository.NewMemoryProductRepository()}
+	response, err := transformer.transformViews(context.Background(), event)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return response
 }

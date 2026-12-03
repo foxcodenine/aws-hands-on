@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 2 — 9a. Look up the product and add its details](#current-step). I split Step 9 into two sub-steps. First I commit the Step 8 changes. My 4a code review is still open.
+**Continue here:** [Lesson 9, module 2 — 9b. Reuse lookup results within a batch](#current-step). The product lookup tests passed. Next I reuse lookup results for repeated views in the same batch. My 4a code review is still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2226,9 +2226,9 @@ Build a product-view log after lesson 8:
 
 Course reference: [Real-time Data Streaming](../../aws-skill-builder/training/aws_developer/09-real_time_data_streaming/).
 
-**Proposed 2026-10-04. I agreed on the Module 1 scope on 2026-11-24 and on Module 2 steps 7 and 8 on 2026-12-01. The remaining Module 2 steps are proposed.**
+**Proposed 2026-10-04. I agreed on the Module 1 scope on 2026-11-24 and on Module 2 steps 7 and 8 on 2026-12-01.**
 
-I agreed to split Step 9 into 9a and 9b on 2026-12-02.
+I agreed to split Step 9 into 9a and 9b on 2026-12-02 and started 9a. The remaining Module 2 work is proposed.
 
 Use Firehose to collect and deliver events:
 
@@ -2460,9 +2460,7 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 
   **Check passed, 2026-12-01.** `go test -tags unit ./...` passed. The handler reads each record into the existing `activity.View` type. The tests confirm that a marked test view is dropped before checking for missing fields, that each missing field produces `ProcessingFailed`, and that complete views still return `Ok` with a trailing newline.
 
-<a id="current-step"></a>
-
-- [ ] **9a. Look up the product and add its details.**
+- [x] **9a. Look up the product and add its details.**
 
   - Look up the product through the repository for each view that passes Step 8. Use the in-memory repository in tests.
   - Fill `product_name` from the product's title and add its `category`.
@@ -2472,6 +2470,10 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
   Add these fields here so producers only send the view. Future producers can share the same transformation.
 
   **Check:** unit tests cover the added fields, a missing product staying `Ok`, and a repository failure returning an invocation error. *New:* enriching a view from the repository.
+
+  **Check passed, 2026-12-02.** `go test -tags unit ./...` passed. The in-memory repository tests show that a found product adds `product_name` and `category` and a missing product leaves the view `Ok`. A failing repository returns an invocation error without a partial batch. At Lambda startup I create the repository using `PRODUCTS_TABLE` for the table name.
+
+<a id="current-step"></a>
 
 - [ ] **9b. Reuse lookup results within a batch.**
 
@@ -2485,6 +2487,7 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 - [ ] **10. Enable the transform Lambda in Terraform.**
 
   - Add the Lambda with a **60-second timeout** and its own execution role.
+  - Set `PRODUCTS_TABLE` to the existing products table name.
   - Give that role `dynamodb:GetItem` on the product table, alongside its normal logging permissions.
   - Enable Lambda processing on the existing Firehose stream.
   - Set the transformation buffer hints to **1 MB or 60 seconds**.
