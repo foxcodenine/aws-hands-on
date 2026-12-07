@@ -1,14 +1,16 @@
-# Five execution roles control what the Lambdas can do in AWS:
+# Six execution roles control what the Lambdas can do in AWS:
 #
 #   read role      get_product, query_products, options   read the table
 #   write role     insert_product, update_product         read and write the table
 #   upload role    upload_url                             read the table, sign photo uploads
 #   download role  image_url                              read the table, sign photo downloads
 #   trigger role   process_image                          save a photo on its product
+#   transform role transform_views                        read a product by ID
 #
-# lambda.tf assigns these roles to the functions.
-# Logging and VPC permissions are also attached below.
-# The catalog Pipe has its own role at the end of this file.
+# lambda.tf assigns execution roles to Lambda functions.
+# Each Lambda role can write to CloudWatch Logs.
+# Functions that run in the VPC need extra permissions to connect to it.
+# EventBridge Pipes and Firehose have their own roles near the end of this file.
 
 # --- Shared trust policy --------------------------------------------------------------------------
 
@@ -340,6 +342,44 @@ resource "aws_iam_role_policy_attachment" "process_image_set_image" {
 resource "aws_iam_role_policy_attachment" "process_image_queue" {
   role       = aws_iam_role.process_image.name
   policy_arn = aws_iam_policy.image_uploads_consume.arn
+}
+
+# --- Product view transform role ------------------------------------------------------------------
+
+# Step 1. Create the role that transform_views will run with.
+# The shared trust policy lets the Lambda service use this role.
+resource "aws_iam_role" "transform_views" {
+  name               = "${local.name}-transform-views-role"
+  assume_role_policy = local.lambda_trust_policy
+}
+
+# Step 2. Attach AWS's existing logging policy so the function can write to CloudWatch Logs.
+resource "aws_iam_role_policy_attachment" "transform_views_basic_execution" {
+  role       = aws_iam_role.transform_views.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+# Step 3. Allow the function to read one item by ID from the products table.
+# It uses that item to add the product name and category to the view.
+resource "aws_iam_policy" "transform_views_get_product" {
+  name = "${local.name}-transform-views-get-product"
+
+  # jsonencode converts the Terraform object to the JSON IAM expects.
+  policy = jsonencode({
+    # This date is the IAM policy language version.
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "dynamodb:GetItem"
+      Resource = aws_dynamodb_table.products.arn
+    }]
+  })
+}
+
+# Step 4. Attach the DynamoDB policy above so the role gets that permission.
+resource "aws_iam_role_policy_attachment" "transform_views_get_product" {
+  role       = aws_iam_role.transform_views.name
+  policy_arn = aws_iam_policy.transform_views_get_product.arn
 }
 
 # --- VPC permissions for Lambda roles -------------------------------------------------------------

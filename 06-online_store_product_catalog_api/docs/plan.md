@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 2 — 10. Enable the transform Lambda in Terraform](#current-step). The batch lookup tests passed. Next I review the Terraform wiring. My 4a code review is still open.
+**Continue here:** [Lesson 9, module 2 — 10a. Give the transform Lambda its own role](#current-step). The batch lookup tests passed. My 4a code review is still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2228,7 +2228,7 @@ Course reference: [Real-time Data Streaming](../../aws-skill-builder/training/aw
 
 **Proposed 2026-10-04. I agreed on the Module 1 scope on 2026-11-24 and on Module 2 steps 7 and 8 on 2026-12-01.**
 
-I agreed to split Step 9 into 9a and 9b on 2026-12-02. Steps 10–12 are proposed.
+I agreed to split step 9 into 9a and 9b on 2026-12-02 and step 10 into 10a–10c on 2026-12-03. Steps 11–12 are proposed.
 
 Use Firehose to collect and deliver events:
 
@@ -2486,11 +2486,23 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 
 <a id="current-step"></a>
 
-- [ ] **10. Enable the transform Lambda in Terraform.**
+- [ ] **10a. Give the transform Lambda its own role.**
 
-  - Add the Lambda with a **60-second timeout** and its own execution role.
+  - Create an execution role that Lambda can assume. Give it permission to write logs and call `dynamodb:GetItem` on the existing products table.
+
+  **Check:** Review my Terraform plan and confirm the role trusts Lambda, can write logs and can read individual items from the products table.
+
+  **Ready for my plan check.** I have the transform role, its CloudWatch Logs policy and a `dynamodb:GetItem` policy scoped to the products table in `terraform/iam.tf`.
+
+- [ ] **10b. Define the transform Lambda.**
+
+  - Package the compiled `transform_views` binary and define its Lambda function. Use the role from 10a and a **60-second timeout**.
   - Set `PRODUCTS_TABLE` to the existing products table name.
-  - Give that role `dynamodb:GetItem` on the product table, alongside its normal logging permissions.
+
+  **Check:** Run `./build.sh` from `golang/`, then review my Terraform plan. Confirm the new function uses the transform role, the products table name and the 60-second timeout.
+
+- [ ] **10c. Connect Firehose to the transform Lambda.**
+
   - Enable Lambda processing on the existing Firehose stream.
   - Set the transformation buffer hints to **1 MB or 60 seconds**.
   - Give the stream's role permission to invoke this function.
@@ -2498,7 +2510,7 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 
   The transformation buffer is separate from the S3 delivery buffer in module 1. Its size hint can be at most 3 MB; Lambda's synchronous request and response limits are 6 MB each. See [Firehose transformation buffering](https://docs.aws.amazon.com/firehose/latest/dev/data-transformation.html).
 
-  **Check:** `terraform plan` shows the new Lambda and role, the stream updated in place, and its permission to invoke the function. *New:* Firehose Lambda processing.
+  **Check:** Review my Terraform plan and confirm the stream updates in place, its role can invoke the transform function, and the processing settings show the expected buffer hints and error prefix. *New:* Firehose Lambda processing.
 
 - [ ] **11. Deploy and check all three results.**
 

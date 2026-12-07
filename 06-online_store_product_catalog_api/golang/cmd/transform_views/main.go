@@ -1,3 +1,10 @@
+// This Lambda prepares product views for the activity log in S3.
+// Firehose calls it with a batch of views before writing them to S3.
+//
+// The Lambda drops test views so test runs stay out of the activity log.
+// It marks invalid records as failed. For each valid view, it looks up the
+// product in DynamoDB and adds its name and category if it finds the product.
+// It returns the results to Firehose, which writes the accepted views to S3.
 package main
 
 import (
@@ -29,7 +36,7 @@ func main() {
 	}
 }
 
-// ----
+// ---------------------------------------------------------------------
 
 // run creates the product repository once and gives it to the Firehose handler.
 func run() error {
@@ -51,7 +58,7 @@ func run() error {
 	return nil
 }
 
-// ----
+// ---------------------------------------------------------------------
 
 // productReader is the single repository operation used to add product details.
 type productReader interface {
@@ -67,7 +74,7 @@ type productLookup struct {
 	found   bool
 }
 
-// ----
+// ---------------------------------------------------------------------
 
 // transformViews processes a batch of product views for Firehose.
 // It returns one response with a slice of records, each with its original ID, status and data.
@@ -101,7 +108,7 @@ func (transformer viewTransformer) transformViews(ctx context.Context, event eve
 	return response, nil
 }
 
-// ----
+// ---------------------------------------------------------------------
 
 // transformRecord checks one view and adds product details when available.
 func (transformer viewTransformer) transformRecord(
@@ -163,7 +170,7 @@ func (transformer viewTransformer) transformRecord(
 	return result, nil
 }
 
-// ----
+// ---------------------------------------------------------------------
 
 // lookupProductOnce reads from DynamoDB the first time this batch needs a product ID.
 func (transformer viewTransformer) lookupProductOnce(
@@ -187,7 +194,7 @@ func (transformer viewTransformer) lookupProductOnce(
 	return lookup, nil
 }
 
-// ----
+// ---------------------------------------------------------------------
 
 // addProductDetails adds two fields while keeping the rest of the view data.
 func addProductDetails(data []byte, product models.Product) ([]byte, error) {
