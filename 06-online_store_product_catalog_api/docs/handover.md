@@ -1,20 +1,21 @@
 # 06 — Session handover
 
-Updated 2026-11-29. Read [AGENTS.md](../../AGENTS.md) for working rules and the [active step in the plan](./plan.md#current-step) for checks and evidence.
+Updated 2026-12-07. Read [AGENTS.md](../../AGENTS.md) for working rules and the [active step in the plan](./plan.md#current-step) for checks and evidence.
 
 ## Resume here
 
-**Lesson 9, module 1, step 6a. Review the sender at Go startup.** The change is written in [`get_product/main.go`](../golang/cmd/get_product/main.go) and `go build ./...` passed on 2026-11-29. An empty `ACTIVITY_STREAM` leaves the sender unset. With a stream name, Lambda creates one Firehose client and sender at startup. If AWS config fails to load, Lambda logs a warning and starts with sending disabled. My review of the empty-stream case is still open.
+**Lesson 9, module 2, step 10a. Give the transform Lambda its own role.** The role is in [iam.tf](../terraform/iam.tf). It trusts Lambda, uses the AWS-managed CloudWatch Logs policy and allows `dynamodb:GetItem` on the products table. Formatting passed. My Terraform plan review is still open.
 
-After I confirm 6a, explain **6b**, setting `ACTIVITY_STREAM` for `get_product` in Terraform, and wait for my go-ahead. Step 6 is split so Go startup, the Terraform variable, IAM permission, the private endpoint and the end-to-end header each get their own review and commit. Deploy and verify API-generated views in S3 in 6f. Module 1's scope is agreed. Module 2 is still proposed.
+My next action is to review the plan for four IAM additions in 10a. Once I confirm the role, the DynamoDB policy and both attachments, tick 10a and explain **10b**, which defines the Lambda using that role, the products table name and a 60-second timeout. **10c** connects Firehose. Step 11 is the apply and live verification.
 
-Steps 1–3, 4b–4c and 5 passed their checks. The schema and sender interface in [`activity.go`](../golang/internal/activity/activity.go) still need my 4a review. In step 5, `go test -tags unit ./...` passed on 2026-11-28. The handler sends one view after a successful read, marks e2e views as test traffic and still returns the product if sending fails. The [Logs Insights notes](./logs-insights.md) cover the send warning.
+The [Go transform handler](../golang/cmd/transform_views/main.go) for steps 7–9b is committed. It drops test views, rejects invalid records and adds product details when available. It remembers each product lookup within a batch, including missing products. The unit suite passed on 2026-12-03 after the lookup was moved into `lookupProductOnce`. My earlier **4a** review of the [view fields and sender interface](../golang/internal/activity/activity.go) is still open.
 
 ## Git and AWS
 
-- At handover, `main` matched the local `origin/main` at `126ca7c`, the step 5 handler and unit test commit. The working tree has the uncommitted 6a entrypoint change, the step 6 split and build result in the plan, and this handover. Commit and push all three to carry the current state to another computer.
-- I recreated the dev stack on 2026-11-24. On 2026-11-27 I confirmed the Firehose stream was `ACTIVE` in `eu-west-1` and three terminal-sent records arrived as separate JSON lines in a GZIP file in S3. This is the latest confirmed AWS result. The exact deployed commit, current API URL and deployment of the step 5 and 6a code are unconfirmed. Use the deployed stack's `api_url` Terraform output for the 6f check.
-- **Cleanup is unconfirmed for the Lesson 9 stack.** I confirmed the Lesson 8 stack was destroyed on 2026-11-19, ending the earlier cleanup deferral. The usual end-of-session cleanup rule applies. No AWS or CI checks were run during handover preparation.
+- `main` matched the local `origin/main` at `8c7d754` when I prepared this handover. That commit adds the 10a IAM role and updates the plan and Go comments. The 9b logic and tests are in `3d98e2a`. This handover was the only pending file after the update.
+- **Last confirmed deploy was module 1, step 6f, on 2026-12-01 in `eu-west-1`.** Both API end-to-end tests passed. I confirmed three manual views with `test: false` and three end-to-end views with `test: true` in S3, with matching Lambda request IDs. The exact deployed commit is unconfirmed. The plan records the initial send timeouts and the later successful delivery.
+- **The transform is ahead of the confirmed deployment.** The Go handler and IAM role are in Git. The current Terraform source still needs the Lambda definition and Firehose processing configuration from 10b and 10c.
+- **Cleanup is unconfirmed.** The last reported state of the lesson 9 dev stack was deployed. The 2026-11-19 destroy was for lesson 8. The end-of-session cleanup rule still applies.
 
 ## Earlier work
 
