@@ -4,7 +4,7 @@ My own build of the online store from the Skill Builder *AWS Developer* learning
 
 ## What I have built so far
 
-I have built the product catalog API through lesson 8. It uses Go Lambdas, DynamoDB with a cache, product photos in S3, and email notifications for product changes.
+I have built the product catalog API through lesson 9. It uses Go Lambdas, DynamoDB with a cache, product photos in S3, product-change emails, and a product-view log delivered by Firehose.
 
 ```text
 API Gateway (REST API, stage: dev)
@@ -17,7 +17,7 @@ API Gateway (REST API, stage: dev)
   ├─ POST    /products/{id}/upload-url  → upload_url       (a signed link to upload the photo)
   ├─ GET     /products/{id}/image-url   → image_url        (a signed link to download it)
   └─ OPTIONS on both photo paths        → options
-                  │  every Lambda runs inside a VPC (two private subnets)
+                  │  API Lambdas run inside a VPC (two private subnets)
                   ▼
 ElastiCache Serverless for Valkey: aws-hands-on-06-dev-cache   ← reads look here first
                   │  on a miss, through a gateway endpoint
@@ -31,17 +31,20 @@ S3: aws-hands-on-06-dev-product-images-<account-id> (private, versioned)
   └─ a new products/{id}/main.jpg → SQS: aws-hands-on-06-dev-image-uploads
                                     ├─ Lambda polls → process_image → saves photo metadata on the product
                                     └─ after five unsuccessful receives → aws-hands-on-06-dev-image-uploads-dlq
+
+get_product → Firehose → transform_views → Firehose → activity bucket in S3
 ```
 
 - **Lesson 3:** the routes, CORS, and the response helpers, on an in-memory catalog.
 - **Lesson 4:** the real table. Writes are validated against the course's rules, `POST` can never overwrite a product, `PUT` can never create one, and every product has a `version` so two updates can't silently overwrite each other. The read Lambdas run as a read-only role; only `insert_product` and `update_product` can write.
-- **Lesson 5:** testing in three tiers, and errors a client can use. Every error answers `{"error": {"code", "message", "request_id"}}`, validation problems come back as a `details` list, and a DynamoDB that is still throttling after the SDK's retries answers 503 instead of 500. Every log line carries the same request id, so one Logs Insights query finds the call a customer complains about. Every Lambda has a 10-second timeout.
+- **Lesson 5:** testing in three tiers, and errors a client can use. Every error answers `{"error": {"code", "message", "request_id"}}`, validation problems come back as a `details` list, and a DynamoDB that is still throttling after the SDK's retries answers 503 instead of 500. Every log line carries the same request id, so one Logs Insights query finds the call a customer complains about. The API Lambdas have a 10-second timeout.
 - **Lesson 6, module 1:** product photos. DynamoDB keeps the product, S3 keeps the photo, and the product stores the photo's key. The photo never passes through Lambda: `upload_url` and `image_url` hand out presigned links that last an hour, and the client talks to S3 directly. An upload link only accepts `image/jpeg`. The original S3 trigger called `process_image` to save the photo's key, size and time; lesson 8 now puts a queue in that path. Old photos move to cheaper storage on their own, and each photo Lambda has its own small role.
 - **Lesson 6, module 2:** a cache. `CachedProductRepository` sits in front of the DynamoDB repository with the same methods: reads look in the cache first (a product for an hour, a list for 30 minutes), and writes delete the copies they make out of date. A cache that fails only costs speed: a WARN, and the answer from DynamoDB. The cache is ElastiCache Serverless for Valkey, inside a VPC; the Lambdas moved in next to it, with a free gateway endpoint back to DynamoDB, and security groups that only let the Lambdas reach the cache. `CACHE_ENDPOINT` switches it on. Measured: about 1.4 ms from the cache against 4 ms from DynamoDB for one product.
 - **Lesson 7, module 1 — complete:** Parameter Store holds the cache switch and product TTL under `/hands-on/06/<stage>`, reached through a private SSM endpoint. My Go code reuses settings for five minutes and keeps previous values or defaults if a refresh fails. I use Go packages compiled into each binary instead of Lambda layers for shared code. I verified the cache switch without redeploying: cache-read lines stopped while disabled and hits returned after restoring true, with HTTP 200 for both settings and no matching settings-refresh warnings. Terraform preserved the manually edited value with `ignore_changes`. The [configuration notes](./docs/notes/07-1-configuration.md) explain the implementation. I confirmed a destroy on 2026-11-08, then recreated the stack for module 2.
 - **Lesson 7, module 2 — deployed checks complete:** shared AWS configuration sets standard retries, three total attempts, waits of at most one second and a two-second HTTP timeout. Product and photo handlers stop dependency work one second before Lambda's deadline. DynamoDB throttling and timeouts return the existing 503 error response. I verified a real 503 with a temporary one-millisecond timeout, then restored two seconds and confirmed HTTP 200 plus green e2e tests on 2026-11-10. My decisions are below and in the [resilience notes](./docs/notes/07-2-resilience.md). Module 2 is complete; I deferred cleanup on 2026-11-10 to reuse the deployed stack for the next lesson.
 - **Lesson 8, module 1 — complete:** S3 sends upload notifications to SQS; the photos stay in S3. Lambda polls batches of up to ten messages with a zero-second batch window. My Go queue handler reuses the photo-saving method and returns failed message IDs, with `ReportBatchItemFailures` enabled in Terraform. The main queue has a 60-second visibility timeout and moves repeatedly failing messages to a DLQ with 14-day retention after five receives. The good-photo e2e test passed. For a missing product, I saw five failed attempts roughly a minute apart, then found the same message in the DLQ with the main queue empty. My [asynchronous processing notes](./docs/notes/08-1-async.md) explain the module and its Go implementation.
 - **Lesson 8, module 2 — deployed checks complete.** DynamoDB Streams records the old and new product values. An EventBridge Pipe forwards the changes to a catalog bus. One rule logs the full event to CloudWatch. A second rule sends product creations and updates to SNS with a short message. I matched the log events and emails for a product creation, a title update and a photo upload. [Product-change diagram](./docs/diagrams/33-product-change-events.md)
+- **Lesson 9 — deployed checks complete.** A successful product read sends a view to Firehose. My Go transform drops test views, looks up each product once per batch, and adds its name and category. Firehose writes GZIP-compressed JSON lines under `product-views/` and sends malformed records under `errors/processing-failed/`. I verified all three outcomes and both API end-to-end tests passed. [Streaming notes](./docs/notes/09-1-streaming.md)
 
 See the [lesson summaries](./docs/refreshers/index.md) for the architecture, implementation and validation covered in each lesson.
 
@@ -49,7 +52,7 @@ For continuing in a new session, the [session handover](./docs/handover.md) reco
 
 ## Project structure
 
-- `golang/cmd/` — one small entrypoint per Lambda
+- [`golang/cmd/`](./golang/cmd/README.md) — one entrypoint per Lambda
 - `golang/internal/` — `api` (the handlers and response helpers), `models` (the product, and the input rules), `repository` (DynamoDB, the cached wrapper in front of it, and an in-memory copy for the tests), `cache` (Valkey, plus an in-memory cache for the tests), `settings` (cache options and Parameter Store refresh), `awsconfig` (shared SDK configuration, retries and HTTP timeout), `storage` (presigned links for the photos), `db` (the DynamoDB client) and `logging` (copied from 05)
 - `golang/e2e/` — the end-to-end tests, run against the deployed API
 - `golang/build.sh` — compiles every folder in `cmd/` into `build/<name>/bootstrap`
@@ -185,3 +188,8 @@ Lesson 8, module 2
 
 - **The email can look the same for two different changes.** My title update and photo upload produced identical messages because the template uses only the current title and product ID. I checked the old and new values in CloudWatch to see what changed.
 - **SNS delivery metrics helped me find my first notification.** I initially could not find it. CloudWatch showed one message published and delivered in the minute of the test. I found the email and matched its title and ID to the log event.
+
+Lesson 9
+
+- **Firehose buffers twice.** It collects a batch for Lambda, then gathers the accepted views into an S3 file. I search all files around the request time when checking several views.
+- **A `.gz` download can already be plain JSON.** Firehose uses `.gz` for the compressed S3 object. My browser download kept that name and opened as text once I used an editor.

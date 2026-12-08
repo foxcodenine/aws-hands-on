@@ -25,6 +25,8 @@ Each product and photo handler prepares one request context and passes it to rep
 - Photos travel directly between the client and S3, not through Lambda. Uploads require the Content-Type returned with the link.
 - After an upload, `ProcessImage` saves the photo's key, size and upload time without changing the product version. A download link requires a saved photo key.
 
+A successful `GET /products/{id}` sends a `product_view` when the activity sender is configured. The `X-Traffic-Source: e2e` header marks the view as test traffic. I give the send up to 500 ms within the request deadline. If the send fails, I log a warning and still return the product. [Streaming notes](../../../docs/notes/09-1-streaming.md)
+
 ## Errors
 
 API error responses contain an `error` object with `code` and `message`. Validation errors also include `details`. When available, `request_id` identifies the Lambda invocation, not the user.

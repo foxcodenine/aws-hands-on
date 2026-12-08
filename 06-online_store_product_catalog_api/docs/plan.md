@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 2 — 11. Deploy and check all three results](#current-step). The 10c Firehose plan check passed. My 4a code review is still open.
+**Continue here:** [Lesson 9, module 2 — 12. Notes and clean-up](#current-step). The live Firehose transform checks passed. My 4a code review is still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2228,7 +2228,7 @@ Course reference: [Real-time Data Streaming](../../aws-skill-builder/training/aw
 
 **Proposed 2026-10-04. I agreed on the Module 1 scope on 2026-11-24 and on Module 2 steps 7 and 8 on 2026-12-01.**
 
-I agreed to split step 9 into 9a and 9b on 2026-12-02 and step 10 into 10a–10c on 2026-12-03. Steps 11–12 are proposed.
+I agreed to split step 9 into 9a and 9b on 2026-12-02 and step 10 into 10a–10c on 2026-12-03.
 
 Use Firehose to collect and deliver events:
 
@@ -2514,9 +2514,7 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 
   **Plan check passed, 2026-12-08.** My Terraform plan updates the Firehose stream in place, enables its Lambda processor and sets `errors/!{firehose:error-output-type}/` as the error prefix. The delivery policy also updates in place. The Lambda ARN and the policy JSON are known after apply. In the source, the processor and both permissions (`lambda:InvokeFunction` and `lambda:GetFunctionConfiguration`) reference the same `transform_views:$LATEST` ARN. The full plan shows 6 to add, 10 to change and 0 to destroy.
 
-<a id="current-step"></a>
-
-- [ ] **11. Deploy and check all three results.**
+- [x] **11. Deploy and check all three results.**
 
   - Run the **apply** workflow.
   - Make a manual `GET /products/{id}` and find its delivered view with `product_name` and `category`.
@@ -2530,13 +2528,27 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 
   **Check:** normal views arrive with product information, new test views are dropped, and the broken record appears under `errors/`. Normal delivery has no unexpected failures. *New:* checking Firehose transformation in AWS.
 
+  **Normal view check passed, 2026-12-08.** My S3 download from `product-views/` contains a view for `prod_001` at 14:20:13 UTC with request ID `e7df089a-a49c-4df6-8eda-c3b6731a2509`. It has `test: false`, `product_name: Wireless Headphones` and `category: Electronics`. The download already contains readable JSON and carries a `.gz` suffix, so I can open it in a text editor.
+
+  **Failed-record check passed, 2026-12-08.** I found two entries under `errors/processing-failed/` in S3. They arrived at 15:13:04 and 15:13:42 UTC. Both show `Lambda.ProcessingFailedStatus` after one attempt, name `transform_views:$LATEST` and have `rawData` that decodes to `step-11-broken-record`.
+
+  **End-to-end tests passed, 2026-12-08.** The apply workflow's End-to-end tests step shows `TestProductAPI` and `TestProductPhotoFlow` passing against the deployed dev API. The e2e package took 14.736 seconds.
+
+  **Test-view check passed, 2026-12-08.** The product-read logs from 14:15:50 to 14:16:00 UTC match the end-to-end sequence, including the expected 404 and reads of the two test products identified in EventBridge. Firehose received five records and ran the transform successfully. None of those five request IDs appear in the three version 2 objects under `product-views/`. All eight delivered views had `test: false`. I verified the filtering with read-only AWS checks.
+
+  **Monitoring check passed, 2026-12-08.** The stream is `ACTIVE` on version 2 and uses `transform_views:$LATEST` with 1 MB and 60-second transformation hints. In the 14:00–15:22 UTC window, CloudWatch recorded four successful S3 writes, a highest data freshness value of 125 seconds and five transform invocations with zero invocation errors. The Firehose delivery log and the API's product-view send warnings had no entries in the checked window.
+
   *From course 12, to consider when agreeing this lesson:* add an end-to-end test that sends a broken record and polls `errors/` until it appears. Allow for buffering in the test's timeout.
+
+<a id="current-step"></a>
 
 - [ ] **12. Notes and clean-up.**
 
   - Add lesson 9 to the README: what I built and what tripped me up.
   - Write `docs/notes/09-1-streaming.md`.
   - Run the **destroy** workflow when finished.
+
+  **Write-up complete, 2026-12-08.** I recorded what I built and what tripped me up in the [README](../README.md) and added my [Lesson 9 streaming notes](./notes/09-1-streaming.md). The last confirmed state of the dev stack is deployed. My destroy check is still open.
 
 Not built, and why (proposed 2026-10-04):
 

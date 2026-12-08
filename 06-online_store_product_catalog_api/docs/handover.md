@@ -1,21 +1,21 @@
 # 06 — Session handover
 
-Updated 2026-12-07. Read [AGENTS.md](../../AGENTS.md) for working rules and the [active step in the plan](./plan.md#current-step) for checks and evidence.
+Updated 2026-12-08. Read [AGENTS.md](../../AGENTS.md) for working rules and the [active step in the plan](./plan.md#current-step) for checks and evidence.
 
 ## Resume here
 
-**Lesson 9, module 2, step 10a. Give the transform Lambda its own role.** The role is in [iam.tf](../terraform/iam.tf). It trusts Lambda, uses the AWS-managed CloudWatch Logs policy and allows `dynamodb:GetItem` on the products table. Formatting passed. My Terraform plan review is still open.
+**Lesson 9, module 2, step 12. Notes and clean-up.** The [README wrap-up](../README.md), [streaming notes](./notes/09-1-streaming.md), [Lambda entrypoint guide](../golang/cmd/README.md) and [API package note](../golang/internal/api/README.md) are ready.
 
-My next action is to review the plan for four IAM additions in 10a. Once I confirm the role, the DynamoDB policy and both attachments, tick 10a and explain **10b**, which defines the Lambda using that role, the products table name and a 60-second timeout. **10c** connects Firehose. Step 11 is the apply and live verification.
+My next action is to run **destroy** on `main` in the tutorial 06 GitHub Actions workflow. The dev activity bucket uses `force_destroy`, so cleanup removes the test files too. Record the successful destroy and close step 12 when I share the result. For plan checks, the output I share counts as confirmation when it shows the expected changes.
 
-The [Go transform handler](../golang/cmd/transform_views/main.go) for steps 7–9b is committed. It drops test views, rejects invalid records and adds product details when available. It remembers each product lookup within a batch, including missing products. The unit suite passed on 2026-12-03 after the lookup was moved into `lookupProductOnce`. My earlier **4a** review of the [view fields and sender interface](../golang/internal/activity/activity.go) is still open.
+My earlier **4a** review of the [view fields and sender interface](../golang/internal/activity/activity.go) is still open. Lesson 10 is the next implementation lesson after cleanup.
 
 ## Git and AWS
 
-- `main` matched the local `origin/main` at `8c7d754` when I prepared this handover. That commit adds the 10a IAM role and updates the plan and Go comments. The 9b logic and tests are in `3d98e2a`. This handover was the only pending file after the update.
-- **Last confirmed deploy was module 1, step 6f, on 2026-12-01 in `eu-west-1`.** Both API end-to-end tests passed. I confirmed three manual views with `test: false` and three end-to-end views with `test: true` in S3, with matching Lambda request IDs. The exact deployed commit is unconfirmed. The plan records the initial send timeouts and the later successful delivery.
-- **The transform is ahead of the confirmed deployment.** The Go handler and IAM role are in Git. The current Terraform source still needs the Lambda definition and Firehose processing configuration from 10b and 10c.
-- **Cleanup is unconfirmed.** The last reported state of the lesson 9 dev stack was deployed. The 2026-11-19 destroy was for lesson 8. The end-of-session cleanup rule still applies.
+- **Committed implementation.** `main` matches the local `origin/main` at `5b88968`, which connects Firehose to the transform Lambda. `bf30c71` defines the Lambda and `8c7d754` adds its IAM role. `8de2d87` splits startup into `main.go` and the handler into [transform.go](../golang/cmd/transform_views/transform.go). The transform package unit tests passed on 2026-12-08 after that split.
+- **Last confirmed deployment.** Lesson 9, module 2, step 11 on 2026-12-08 in `eu-west-1`. Both GitHub Actions end-to-end tests passed. Firehose was active on version 2 with `transform_views:$LATEST`. I verified enriched views, test-view filtering, malformed records in S3 and healthy monitoring. The live configuration matches 10c. The exact deployed commit remains unconfirmed. [Step 11 evidence](./plan.md)
+- **Cleanup is unconfirmed.** The dev stack was last verified deployed on 2026-12-08. The 2026-11-19 destroy was for lesson 8. The end-of-session cleanup rule still applies.
+- **Local work.** At handover preparation, the pending changes are the Lesson 9 documentation and the updated dev `@baseUrl` in [products.http](../http/products.http). That URL matches the step 11 workflow output and will change when the API is recreated.
 
 ## Earlier work
 
