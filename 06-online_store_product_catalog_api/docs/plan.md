@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 2 — 10c. Connect Firehose to the transform Lambda](#current-step). The 10b Lambda plan check passed. My 4a code review is still open.
+**Continue here:** [Lesson 9, module 2 — 11. Deploy and check all three results](#current-step). The 10c Firehose plan check passed. My 4a code review is still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2501,18 +2501,20 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 
   **Plan check passed, 2026-12-08.** My Terraform plan shows one new Lambda in `eu-west-1` using `transform_views.zip`, the `provided.al2023` runtime, the `bootstrap` handler, `PRODUCTS_TABLE = "aws-hands-on-06-dev-products"` and a 60-second timeout. The source references the role from 10a, whose ARN is known after apply. The full plan shows 6 to add, 8 to change and 0 to destroy.
 
-<a id="current-step"></a>
-
-- [ ] **10c. Connect Firehose to the transform Lambda.**
+- [x] **10c. Connect Firehose to the transform Lambda.**
 
   - Enable Lambda processing on the existing Firehose stream.
-  - Set the transformation buffer hints to **1 MB or 60 seconds**.
+  - Use the default transformation buffer hints of **1 MB or 60 seconds**.
   - Give the stream's role permission to invoke this function.
   - Configure failed records to go under `errors/` in the activity bucket.
 
-  The transformation buffer is separate from the S3 delivery buffer in module 1. Its size hint can be at most 3 MB; Lambda's synchronous request and response limits are 6 MB each. See [Firehose transformation buffering](https://docs.aws.amazon.com/firehose/latest/dev/data-transformation.html).
+  The transformation buffer is separate from the S3 delivery buffer in module 1. Its size hint can be at most 3 MB; Lambda's synchronous request and response limits are 6 MB each. Terraform stores overrides for the transformation buffer hints, so I expect the plan to show the Lambda ARN as the only processor parameter. [Firehose transformation buffering](https://docs.aws.amazon.com/firehose/latest/dev/data-transformation.html) [Terraform processor parameters](https://github.com/hashicorp/terraform-provider-aws/blob/v6.66.0/website/docs/r/kinesis_firehose_delivery_stream.html.markdown#parameters-block)
 
-  **Check:** Review my Terraform plan and confirm the stream updates in place, its role can invoke the transform function, and the processing settings show the expected buffer hints and error prefix. *New:* Firehose Lambda processing.
+  **Check:** Review my Terraform plan. Confirm the stream updates in place, enables the Lambda processor and sets the error prefix, and the delivery role can invoke the transform function and read its configuration. *New:* Firehose Lambda processing.
+
+  **Plan check passed, 2026-12-08.** My Terraform plan updates the Firehose stream in place, enables its Lambda processor and sets `errors/!{firehose:error-output-type}/` as the error prefix. The delivery policy also updates in place. The Lambda ARN and the policy JSON are known after apply. In the source, the processor and both permissions (`lambda:InvokeFunction` and `lambda:GetFunctionConfiguration`) reference the same `transform_views:$LATEST` ARN. The full plan shows 6 to add, 10 to change and 0 to destroy.
+
+<a id="current-step"></a>
 
 - [ ] **11. Deploy and check all three results.**
 

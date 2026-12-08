@@ -480,6 +480,8 @@ resource "aws_iam_role_policy_attachment" "catalog_pipe" {
 
 # --- Firehose delivery role -----------------------------------------------------------------------
 
+# Step 1. Create the role that Firehose assumes to deliver product views.
+# The trust policy limits Firehose to acting for this AWS account.
 resource "aws_iam_role" "firehose_delivery" {
   name = "${local.name}-firehose-delivery-role"
 
@@ -498,6 +500,7 @@ resource "aws_iam_role" "firehose_delivery" {
   })
 }
 
+# Step 2. Let Firehose call the transform Lambda, deliver records to S3, and log errors.
 resource "aws_iam_policy" "firehose_delivery" {
   name = "${local.name}-firehose-delivery"
 
@@ -527,10 +530,19 @@ resource "aws_iam_policy" "firehose_delivery" {
         Action   = "logs:PutLogEvents"
         Resource = aws_cloudwatch_log_stream.product_views_delivery.arn
       },
+      {
+        Effect = "Allow"
+        Action = [
+          "lambda:InvokeFunction",
+          "lambda:GetFunctionConfiguration",
+        ]
+        Resource = local.transform_views_processor_arn
+      },
     ]
   })
 }
 
+# Step 3. Attach the delivery policy to the Firehose role.
 resource "aws_iam_role_policy_attachment" "firehose_delivery" {
   role       = aws_iam_role.firehose_delivery.name
   policy_arn = aws_iam_policy.firehose_delivery.arn
