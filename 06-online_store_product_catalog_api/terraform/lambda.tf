@@ -7,7 +7,7 @@
 
 locals {
   # Each entry matches a folder in golang/cmd/.
-  # The blocks below create one ZIP file and one Lambda function per entry.
+  # Each entry gets a ZIP and a Lambda with shared settings.
   functions = [
     "get_product",
     "query_products",
@@ -32,8 +32,9 @@ locals {
 
 # Package each Lambda's compiled bootstrap binary into its own ZIP file.
 data "archive_file" "functions" {
+  # Add transform_views to the list of functions to package.
   # Convert the function list to a set so for_each can use it.
-  for_each = toset(local.functions)
+  for_each = toset(concat(local.functions, ["transform_views"]))
 
   type = "zip"
 
@@ -112,6 +113,33 @@ resource "aws_lambda_function" "functions" {
   depends_on = [
     aws_iam_role_policy_attachment.vpc_access,
     aws_iam_role_policy_attachment.settings_read,
+  ]
+}
+
+# --- Product view transform ----------------------------------------------------------------------
+
+# Firehose runs this function for each batch of product views.
+resource "aws_lambda_function" "transform_views" {
+  function_name = "${local.name}-transform_views"
+  role          = aws_iam_role.transform_views.arn
+  timeout       = 60
+
+  runtime          = "provided.al2023"
+  handler          = "bootstrap"
+  filename         = data.archive_file.functions["transform_views"].output_path
+  source_code_hash = data.archive_file.functions["transform_views"].output_base64sha256
+
+  # The handler uses this table name to read products directly from DynamoDB.
+  environment {
+    variables = {
+      PRODUCTS_TABLE = aws_dynamodb_table.products.name
+    }
+  }
+
+  # Attach both policies before the function can receive its first batch.
+  depends_on = [
+    aws_iam_role_policy_attachment.transform_views_basic_execution,
+    aws_iam_role_policy_attachment.transform_views_get_product,
   ]
 }
 

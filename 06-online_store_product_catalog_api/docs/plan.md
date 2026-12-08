@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 2 — 10a. Give the transform Lambda its own role](#current-step). The batch lookup tests passed. My 4a code review is still open.
+**Continue here:** [Lesson 9, module 2 — 10c. Connect Firehose to the transform Lambda](#current-step). The 10b Lambda plan check passed. My 4a code review is still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2484,22 +2484,24 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 
 ##### Part D — Terraform, deploy, and check
 
-<a id="current-step"></a>
-
-- [ ] **10a. Give the transform Lambda its own role.**
+- [x] **10a. Give the transform Lambda its own role.**
 
   - Create an execution role that Lambda can assume. Give it permission to write logs and call `dynamodb:GetItem` on the existing products table.
 
   **Check:** Review my Terraform plan and confirm the role trusts Lambda, can write logs and can read individual items from the products table.
 
-  **Ready for my plan check.** I have the transform role, its CloudWatch Logs policy and a `dynamodb:GetItem` policy scoped to the products table in `terraform/iam.tf`.
+  **Plan check passed, 2026-12-08.** My Terraform plan shows four IAM additions in `eu-west-1`. The role trusts `lambda.amazonaws.com` and gets both the `AWSLambdaBasicExecutionRole` attachment for CloudWatch Logs and the custom policy attachment for `dynamodb:GetItem` on the dev products table. The full plan shows 5 to add, 8 to change and 0 to destroy, including an SNS email subscription and eight existing Lambda package hash updates. Apply is in step 11.
 
-- [ ] **10b. Define the transform Lambda.**
+- [x] **10b. Define the transform Lambda.**
 
   - Package the compiled `transform_views` binary and define its Lambda function. Use the role from 10a and a **60-second timeout**.
   - Set `PRODUCTS_TABLE` to the existing products table name.
 
   **Check:** Run `./build.sh` from `golang/`, then review my Terraform plan. Confirm the new function uses the transform role, the products table name and the 60-second timeout.
+
+  **Plan check passed, 2026-12-08.** My Terraform plan shows one new Lambda in `eu-west-1` using `transform_views.zip`, the `provided.al2023` runtime, the `bootstrap` handler, `PRODUCTS_TABLE = "aws-hands-on-06-dev-products"` and a 60-second timeout. The source references the role from 10a, whose ARN is known after apply. The full plan shows 6 to add, 8 to change and 0 to destroy.
+
+<a id="current-step"></a>
 
 - [ ] **10c. Connect Firehose to the transform Lambda.**
 
