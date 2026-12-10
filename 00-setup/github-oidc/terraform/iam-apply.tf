@@ -115,9 +115,8 @@ resource "aws_iam_role_policy" "apply_state_access" {
 # ------------------------------------------------------------------------------
 # 4. Allow the role to create and delete the tutorials' resources
 #
-# What the plan role deliberately does not have. Three statements, each limited
-# in its own way: whole AWS services, IAM by name, and one role AWS makes for
-# ElastiCache.
+# The apply policy lists which AWS services CI can manage, limits tutorial IAM
+# resources by name, and lets CI trigger creation of specific service-linked roles.
 
 
 resource "aws_iam_role_policy" "apply_write" {
@@ -214,17 +213,18 @@ resource "aws_iam_role_policy" "apply_write" {
         ]
       },
       {
-        # The first cache in an account makes AWS create a role for ElastiCache
-        # itself, which it uses to manage its network connections in the VPC.
-        # AWS creates it, but on behalf of whoever makes the cache - so this
-        # role needs permission to trigger it.
-        #
-        # The IAM statement above can't cover it: its name is AWS's, not
-        # aws-hands-on-*. So it gets its own statement, for this one role only.
-        "Sid" : "CreateElastiCacheServiceRole",
+        # AWS uses service-linked roles to let services manage resources on our behalf.
+        # CI needs permission to trigger role creation the first time a service needs it.
+        # These roles use AWS names, so list their exact ARNs here.
+        "Sid" : "CreateServiceLinkedRoles",
         "Effect" : "Allow",
         "Action" : ["iam:CreateServiceLinkedRole"],
-        "Resource" : "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache"
+        "Resource" : [
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache",
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/elasticloadbalancing.amazonaws.com/AWSServiceRoleForElasticLoadBalancing",
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling"
+        ]
       }
     ]
   })

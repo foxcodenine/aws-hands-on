@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 0b. Add EC2 instance profile permissions](#current-step). My 0a diff review and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 0c. Allow creation of service-linked roles](#current-step). Step 0 is ready for my reviews and combined Terraform plan. My Lesson 9 step 4a code review is still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2723,8 +2723,6 @@ terraform/
 
   **Ready for my review.** The four actions are grouped below Firehose, with a comment explaining what each service does for the recommendations app.
 
-<a id="current-step"></a>
-
 - [ ] **0b. Add EC2 instance profile permissions.**
 
   - Add the instance-profile actions to `ManageTutorialIAM`: `iam:CreateInstanceProfile`, `iam:DeleteInstanceProfile`, `iam:GetInstanceProfile`, `iam:AddRoleToInstanceProfile`, `iam:RemoveRoleFromInstanceProfile`, `iam:TagInstanceProfile` and `iam:UntagInstanceProfile`.
@@ -2735,6 +2733,8 @@ terraform/
   **Check (mine)** — Review the diff for all seven actions and the `aws-hands-on-*` instance profile ARN pattern in `ManageTutorialIAM`.
 
   **Ready for my review.** The seven actions are grouped under a comment explaining how an instance profile gives EC2 its role. The profile ARN is scoped to my AWS account and the tutorial name prefix.
+
+<a id="current-step"></a>
 
 - [ ] **0c. Allow creation of service-linked roles.**
 
@@ -2753,6 +2753,8 @@ terraform/
   A **service-linked role** lets an AWS service manage resources on my behalf. AWS creates it when needed, but the caller needs permission to trigger that creation. These AWS-named roles fall outside the `aws-hands-on-*` pattern, so list their ARNs separately. *Recap from lesson 6:* the policy already does this for ElastiCache. See the service roles for [ECS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using-service-linked-roles.html), [load balancing](https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/elb-service-linked-roles.html) and [Auto Scaling](https://docs.aws.amazon.com/autoscaling/ec2/userguide/autoscaling-service-linked-role.html).
 
   **Check (mine)** — Review the diff for `iam:CreateServiceLinkedRole` and the four specific role ARNs, including the existing ElastiCache role.
+
+  **Ready for my review.** `CreateServiceLinkedRoles` lists the four exact role ARNs for ElastiCache, ECS, load balancing, and Auto Scaling.
 
 **Plan and apply after 0c.** Run `export AWS_PROFILE=developer` and `aws login --profile developer`. Run `terraform plan` from `00-setup/github-oidc/terraform/` and confirm only `aws_iam_role_policy.apply_write` changes in place. Review the added actions and ARN patterns, then apply the setup change manually. *Seen in lesson 6.*
 
