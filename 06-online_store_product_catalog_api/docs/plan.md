@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 2c. Add request IDs](#current-step). The recommendations route passed its unit checks. The step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 3. The program that listens](#current-step). The recommendations handler passed its request ID checks. The step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2800,14 +2800,16 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
   **Check passed, 2026-12-10.** `go test -tags unit ./...` passed. With the in-memory repository, `GET /recommendations/prod_001` returned a JSON list containing `prod_002`, and `GET /recommendations/prod_999` returned 404 with `error.code = "not_found"`. The health route test also passed.
 
-<a id="current-step"></a>
-
-- [ ] **2c. Add request IDs.**
+- [x] **2c. Add request IDs.**
 
   - Use `X-Amzn-Trace-Id` as the `request_id` behind the ALB. Generate an ID when the header is absent, as with local requests.
   - Use the ID in error responses so the request can be matched to its logs. [ALB trace header](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-request-tracing.html)
 
   **Check** — Unit tests cover request IDs with and without the trace header.
+
+  **Check passed, 2026-12-10.** `go test -tags unit ./...` passed. A missing-product response includes the load balancer's trace header in `error.request_id` when supplied and a valid UUID when the header is absent.
+
+<a id="current-step"></a>
 
 - [ ] **3. The program that listens.**
 

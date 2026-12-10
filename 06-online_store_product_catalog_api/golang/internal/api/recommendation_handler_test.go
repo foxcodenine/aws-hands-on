@@ -10,6 +10,8 @@ import (
 
 	"06-online_store_product_catalog_api/internal/models"
 	"06-online_store_product_catalog_api/internal/repository"
+
+	"github.com/google/uuid"
 )
 
 func TestRecommendationHealth(t *testing.T) {
@@ -69,31 +71,61 @@ func TestRecommendationsReturnAnotherProductFromTheSameCategory(t *testing.T) {
 
 // ----
 
-func TestRecommendationsReturn404ForAMissingProduct(t *testing.T) {
+func TestRecommendationsReturn404WithRequestID(t *testing.T) {
 	repo := repository.NewMemoryProductRepository()
 	mux := NewRecommendationMux(repo)
-	request := httptest.NewRequest(http.MethodGet, "/recommendations/prod_999", nil)
-	response := httptest.NewRecorder()
 
-	mux.ServeHTTP(response, request)
-
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d", response.Code, http.StatusNotFound)
+	cases := []struct {
+		name    string
+		traceID string
+	}{
+		{name: "load balancer request", traceID: "Root=1-67891233-abcdef012345678912345678"},
+		{name: "local request"},
 	}
 
-	var body struct {
-		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	err := json.Unmarshal(response.Body.Bytes(), &body)
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/recommendations/prod_999", nil)
+			if test.traceID != "" {
+				request.Header.Set("X-Amzn-Trace-Id", test.traceID)
+			}
+			response := httptest.NewRecorder()
 
-	if err != nil {
-		t.Fatalf("decode error response: %v", err)
-	}
+			mux.ServeHTTP(response, request)
 
-	if body.Error.Code != "not_found" || body.Error.Message != "Product not found" {
-		t.Errorf("error = %+v, want not_found with message Product not found", body.Error)
+			if response.Code != http.StatusNotFound {
+				t.Fatalf("status = %d, want %d", response.Code, http.StatusNotFound)
+			}
+
+			var body struct {
+				Error struct {
+					Code      string `json:"code"`
+					Message   string `json:"message"`
+					RequestID string `json:"request_id"`
+				} `json:"error"`
+			}
+			err := json.Unmarshal(response.Body.Bytes(), &body)
+
+			if err != nil {
+				t.Fatalf("decode error response: %v", err)
+			}
+
+			if body.Error.Code != "not_found" || body.Error.Message != "Product not found" {
+				t.Errorf("error = %+v, want not_found with message Product not found", body.Error)
+			}
+
+			if test.traceID != "" {
+				if body.Error.RequestID != test.traceID {
+					t.Errorf("request_id = %q, want %q", body.Error.RequestID, test.traceID)
+				}
+				return
+			}
+
+			_, err = uuid.Parse(body.Error.RequestID)
+
+			if err != nil {
+				t.Errorf("request_id = %q, want a generated UUID", body.Error.RequestID)
+			}
+		})
 	}
 }
