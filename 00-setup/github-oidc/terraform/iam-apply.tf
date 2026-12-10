@@ -166,10 +166,8 @@ resource "aws_iam_role_policy" "apply_write" {
         "Resource" : "*"
       },
       {
-        # IAM is the dangerous one, so it is limited by name.
-        #
-        # Every role and policy the tutorials create is named aws-hands-on-…, so
-        # this role can manage those and nothing else in the account.
+        # Limit IAM access to roles, policies, and instance profiles whose names
+        # start with aws-hands-on-.
         #
         # Without that limit, a role allowed iam:* could simply create itself an
         # administrator role and step around every other restriction here.
@@ -198,11 +196,21 @@ resource "aws_iam_role_policy" "apply_write" {
           "iam:DeletePolicyVersion",
           "iam:ListPolicyVersions",
           "iam:TagPolicy",
-          "iam:UntagPolicy"
+          "iam:UntagPolicy",
+
+          # An instance profile gives the Lesson 11 EC2 instances their IAM role.
+          "iam:CreateInstanceProfile",
+          "iam:DeleteInstanceProfile",
+          "iam:GetInstanceProfile",
+          "iam:AddRoleToInstanceProfile",
+          "iam:RemoveRoleFromInstanceProfile",
+          "iam:TagInstanceProfile",
+          "iam:UntagInstanceProfile"
         ],
         "Resource" : [
           "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-hands-on-*",
-          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/aws-hands-on-*"
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/aws-hands-on-*",
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/aws-hands-on-*"
         ]
       },
       {

@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 0a. Add AWS service permissions for CI](#current-step). I agreed the three Lesson 10 choices. My Lesson 9 step 4a code review is still open.
+**Continue here:** [Lesson 10 — 0b. Add EC2 instance profile permissions](#current-step). My 0a diff review and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2706,8 +2706,6 @@ terraform/
 
 **Step 0 — Extend the CI apply role for lessons 10 and 11.** I edit [`iam-apply.tf`](../../00-setup/github-oidc/terraform/iam-apply.tf), review and commit each change separately, then run one plan and apply after 0c.
 
-<a id="current-step"></a>
-
 - [ ] **0a. Add AWS service permissions for CI.**
 
   - Add these actions to `ManageTutorialResources`, following its existing service-wide permissions:
@@ -2725,6 +2723,8 @@ terraform/
 
   **Ready for my review.** The four actions are grouped below Firehose, with a comment explaining what each service does for the recommendations app.
 
+<a id="current-step"></a>
+
 - [ ] **0b. Add EC2 instance profile permissions.**
 
   - Add the instance-profile actions to `ManageTutorialIAM`: `iam:CreateInstanceProfile`, `iam:DeleteInstanceProfile`, `iam:GetInstanceProfile`, `iam:AddRoleToInstanceProfile`, `iam:RemoveRoleFromInstanceProfile`, `iam:TagInstanceProfile` and `iam:UntagInstanceProfile`.
@@ -2733,6 +2733,8 @@ terraform/
   An **instance profile** holds the IAM role passed to an EC2 instance. CI needs these actions to create or delete the profile, add or remove its role, and manage its tags. [Instance profiles](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html)
 
   **Check (mine)** — Review the diff for all seven actions and the `aws-hands-on-*` instance profile ARN pattern in `ManageTutorialIAM`.
+
+  **Ready for my review.** The seven actions are grouped under a comment explaining how an instance profile gives EC2 its role. The profile ARN is scoped to my AWS account and the tutorial name prefix.
 
 - [ ] **0c. Allow creation of service-linked roles.**
 
