@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 0c. Allow creation of service-linked roles](#current-step). Step 0 is ready for my reviews and combined Terraform plan. My Lesson 9 step 4a code review is still open.
+**Continue here:** [Lesson 10 — 2. Review the HTTP handler](#current-step). The recommendation rule passed its unit tests. The step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2734,8 +2734,6 @@ terraform/
 
   **Ready for my review.** The seven actions are grouped under a comment explaining how an instance profile gives EC2 its role. The profile ARN is scoped to my AWS account and the tutorial name prefix.
 
-<a id="current-step"></a>
-
 - [ ] **0c. Allow creation of service-linked roles.**
 
   - Rename `CreateElastiCacheServiceRole` to `CreateServiceLinkedRoles`, keeping its `iam:CreateServiceLinkedRole` action.
@@ -2762,7 +2760,7 @@ terraform/
 
 Keep these checks local: use the in-memory repository in unit tests and call `/health` without querying DynamoDB. Run unit tests from `golang/` with `go test -tags unit ./...`.
 
-- [ ] **1. The recommendation rule.**
+- [x] **1. The recommendation rule.**
 
   - Add `internal/recommend` with a plain function accepting a product and the products in its category.
   - Exclude the product itself.
@@ -2773,7 +2771,11 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
   **Check:** unit tests cover `prod_001` getting `prod_002`, an empty result, exclusion of the original product, stable ordering and the three-product limit.
 
+  **Check passed, 2026-12-10.** `go test -tags unit ./...` passed. With plain Go data, I checked that `prod_001` gets `prod_002`, a product alone returns an empty slice, and a shuffled list returns the first three other products in ID order.
+
   *Files:* `internal/recommend/recommend.go`, `internal/recommend/recommend_test.go`.
+
+<a id="current-step"></a>
 
 - [ ] **2. The HTTP handler.**
 
