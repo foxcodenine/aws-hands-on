@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 2. Review the HTTP handler](#current-step). The recommendation rule passed its unit tests. The step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 2b. Return product recommendations](#current-step). The `/health` route passed its unit check. The step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2775,25 +2775,37 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
   *Files:* `internal/recommend/recommend.go`, `internal/recommend/recommend_test.go`.
 
+**Step 2 — The HTTP handler.** A container handles HTTP directly. Build the routes and request ID handling in three substeps using `internal/api/recommendation_handler.go` and `internal/api/recommendation_handler_test.go`.
+
+- [x] **2a. Add the router and health check.**
+
+  - Create a Go `http.ServeMux` and register `GET /health` so the load balancer can check that the server is running.
+  - Return 200 with `{"status":"ok"}` without calling the repository.
+  - Use `httptest` to send a request through the router and record the response. Label Arrange, Act, and Assert in the test.
+
+  **Check** — A unit test confirms that `GET /health` returns 200 with the expected JSON. *New:* `net/http` routing and `httptest`.
+
+  **Check passed, 2026-12-10.** `go test -tags unit ./...` passed. The test sends `GET /health` through the router and checks the status, JSON content type, and body.
+
 <a id="current-step"></a>
 
-- [ ] **2. The HTTP handler.**
+- [ ] **2b. Return product recommendations.**
 
-  - Add `RecommendationHandler` in `internal/api`, using the existing `ProductStore` interface.
-  - Register `GET /health` and `GET /recommendations/{id}` with Go's `http.ServeMux`.
-  - Read the product ID with `r.PathValue("id")`, available since Go 1.22. The Lambda handlers use `PathParameters` for the same purpose.
+  - Add `RecommendationHandler` in `internal/api` using the existing `ProductStore` interface.
+  - Register `GET /recommendations/{id}` and read the ID with `r.PathValue("id")`. The Lambda handlers use `PathParameters` for the same purpose.
   - Look up the product and its category's products, then call step 1's recommendation function.
   - Return 404 in 06's error shape when the product is missing.
-  - Make `/health` return 200 with `{"status":"ok"}` without calling the repository.
-  - Use `X-Amzn-Trace-Id` as the `request_id` behind the ALB; generate an ID when the header is absent, as with local requests.
 
-  **Why:** a container serves HTTP directly, so it needs `net/http` handlers. The ALB adds or updates the [trace header](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-request-tracing.html), providing a value to correlate requests with logs.
+  *Recap from lesson 4:* inject the repository through its interface and use the in-memory repository in tests.
 
-  *Recap from lesson 4:* inject the repository through its interface and use the in-memory repository in tests. Use `httptest` to create requests and record responses; label Arrange / Act / Assert the first time.
+  **Check** — Unit tests cover a 200 response recommending `prod_002` for `prod_001` and a 404 for a missing product.
 
-  **Check:** unit tests cover 200 with `prod_002`, 404, `/health` returning 200 without a repository call, and request IDs with and without the header.
+- [ ] **2c. Add request IDs.**
 
-  *Files:* `internal/api/recommendation_handler.go`, `internal/api/recommendation_handler_test.go`. *New:* `net/http` handlers, `httptest`.
+  - Use `X-Amzn-Trace-Id` as the `request_id` behind the ALB. Generate an ID when the header is absent, as with local requests.
+  - Use the ID in error responses so the request can be matched to its logs. [ALB trace header](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-request-tracing.html)
+
+  **Check** — Unit tests cover request IDs with and without the trace header.
 
 - [ ] **3. The program that listens.**
 
