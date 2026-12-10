@@ -147,8 +147,7 @@ resource "aws_iam_role_policy" "apply_write" {
           "logs:*",
           "s3:*",
 
-          # Added for 06's later lessons, all at once so this role only
-          # changes once:
+          # Services added as the tutorial grows.
           "ec2:*",         # lesson 6: the VPC and everything in it
           "elasticache:*", # lesson 6: the cache
           "ssm:*",         # lesson 7: settings in Parameter Store
@@ -156,7 +155,13 @@ resource "aws_iam_role_policy" "apply_write" {
           "sns:*",         # lesson 8: topics, for the email
           "events:*",      # lesson 8: EventBridge
           "pipes:*",       # lesson 8: EventBridge Pipes
-          "firehose:*"     # lesson 9: the stream of product views
+          "firehose:*",    # lesson 9: the stream of product views
+
+          # Lessons 10 and 11 deploy the recommendations service.
+          "ecr:*",                  # Create the repository and push container images.
+          "ecs:*",                  # Register task definitions and run the Fargate service.
+          "elasticloadbalancing:*", # Route traffic through the shared load balancer.
+          "autoscaling:*"           # Manage the EC2 instance group in lesson 11.
         ],
         "Resource" : "*"
       },

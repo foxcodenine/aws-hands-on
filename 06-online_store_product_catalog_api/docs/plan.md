@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 9, module 2 — 12. Notes and clean-up](#current-step). The live Firehose transform checks passed. My 4a code review is still open.
+**Continue here:** [Lesson 10 — 0a. Add AWS service permissions for CI](#current-step). I agreed the three Lesson 10 choices. My Lesson 9 step 4a code review is still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2540,15 +2540,15 @@ Returning `ProcessingFailed` rejects that record without retrying it. If the Lam
 
   *From course 12, to consider when agreeing this lesson:* add an end-to-end test that sends a broken record and polls `errors/` until it appears. Allow for buffering in the test's timeout.
 
-<a id="current-step"></a>
-
-- [ ] **12. Notes and clean-up.**
+- [x] **12. Notes and clean-up.**
 
   - Add lesson 9 to the README: what I built and what tripped me up.
   - Write `docs/notes/09-1-streaming.md`.
   - Run the **destroy** workflow when finished.
 
-  **Write-up complete, 2026-12-08.** I recorded what I built and what tripped me up in the [README](../README.md) and added my [Lesson 9 streaming notes](./notes/09-1-streaming.md). The last confirmed state of the dev stack is deployed. My destroy check is still open.
+  **Write-up complete, 2026-12-08.** I recorded what I built and what tripped me up in the [README](../README.md) and added my [Lesson 9 streaming notes](./notes/09-1-streaming.md).
+
+  **Cleanup confirmed, 2026-12-10.** I reported that I had already destroyed the Lesson 9 dev stack. This completes step 12. My step 4a code review remains open.
 
 Not built, and why (proposed 2026-10-04):
 
@@ -2582,7 +2582,7 @@ Course reference: [Containerized Applications](../../aws-skill-builder/training/
 - **2026-10-11:** run one recommendations platform at a time, selected by `recommendations_platform`: `none`, `fargate` or `ec2`.
 - Give each platform its own Terraform module. Build Fargate in this lesson, destroy it, then build EC2 in lesson 11. Choose the default after trying both.
 
-**The steps and three choices below are proposed, not agreed yet. Agree them before starting the build.**
+**I agreed the three choices below on 2026-12-10. Review the proposed steps before starting the build.**
 
 Work one small step at a time, reviewing each change and its check. Each step includes a **why**. Create the separate image registry in Part C; deploy the running service in Part F. Check the earlier service steps locally or with `terraform plan`.
 
@@ -2670,23 +2670,23 @@ terraform/
 - With the switch at `none`, the recommendations tasks, ALB and NAT charges stop; other resources in the stack still have their own costs.
 - Keep the registry between sessions. Stored images continue to incur [ECR storage charges](https://aws.amazon.com/ecr/pricing/), based on their total size.
 
-#### Three choices to agree before building
+#### Choices before building
 
-1. **Where to keep ECR. Recommended: `terraform/registry/`, with separate state.**
+1. **Where to keep ECR — agreed 2026-12-10.** Use `terraform/registry/` with separate state.
 
    - Create and apply it manually once; keep it between sessions.
    - Let CI push to the existing repository before deploying the service.
    - Keep images available for later sessions and phase 5's shared dev/prod image.
    - Alternative: include ECR in the main stack and add a targeted apply in CI to create it before pushing the image.
 
-2. **How tasks reach ECR and CloudWatch. Recommended: private subnets and one NAT gateway.**
+2. **How tasks reach ECR and CloudWatch — agreed 2026-12-10.** Use private subnets and one NAT gateway.
 
    - Give tasks no public IP addresses, following the course's network design.
    - Create the NAT only while a recommendations platform is selected.
    - Keep lessons 7 and 9's Parameter Store and Firehose interface endpoints; the Lambdas must still work with the switch at `none`.
    - Alternative: use public subnets and public task IPs, as in the course's `08-service_definition.json` (`assignPublicIp: ENABLED`). This avoids NAT charges but adds public IPv4 charges; the security group still limits incoming requests to the ALB.
 
-3. **How to identify an image. Recommended: unique, immutable tags.**
+3. **How to identify an image — agreed 2026-12-10.** Use unique, immutable tags.
 
    - Give each new image a new tag and configure ECR to reject overwriting tags.
    - Use `github.sha` in CI and `local-<date-time>` for manual builds.
@@ -2704,9 +2704,11 @@ terraform/
 
 ##### Before starting (I write and apply this myself)
 
-- [ ] **0. Extend the CI apply role for lessons 10 and 11.**
+**Step 0 — Extend the CI apply role for lessons 10 and 11.** I edit [`iam-apply.tf`](../../00-setup/github-oidc/terraform/iam-apply.tf), review and commit each change separately, then run one plan and apply after 0c.
 
-  File to edit: [00-setup/github-oidc/terraform/iam-apply.tf](../../00-setup/github-oidc/terraform/iam-apply.tf).
+<a id="current-step"></a>
+
+- [ ] **0a. Add AWS service permissions for CI.**
 
   - Add these actions to `ManageTutorialResources`, following its existing service-wide permissions:
 
@@ -2717,8 +2719,23 @@ terraform/
     | `elasticloadbalancing:*` | The ALB, listeners and target groups shared by lessons 10 and 11 |
     | `autoscaling:*` | Lesson 11's Auto Scaling group |
 
+  - Update the comments for these services and remove the claim that the policy will only change once.
+
+  **Check (mine)** — Review the diff for the four new actions in `ManageTutorialResources`.
+
+  **Ready for my review.** The four actions are grouped below Firehose, with a comment explaining what each service does for the recommendations app.
+
+- [ ] **0b. Add EC2 instance profile permissions.**
+
   - Add the instance-profile actions to `ManageTutorialIAM`: `iam:CreateInstanceProfile`, `iam:DeleteInstanceProfile`, `iam:GetInstanceProfile`, `iam:AddRoleToInstanceProfile`, `iam:RemoveRoleFromInstanceProfile`, `iam:TagInstanceProfile` and `iam:UntagInstanceProfile`.
   - Add `arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/aws-hands-on-*` to that statement's resources, alongside the existing role and policy ARN patterns.
+
+  An **instance profile** holds the IAM role passed to an EC2 instance. CI needs these actions to create or delete the profile, add or remove its role, and manage its tags. [Instance profiles](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html)
+
+  **Check (mine)** — Review the diff for all seven actions and the `aws-hands-on-*` instance profile ARN pattern in `ManageTutorialIAM`.
+
+- [ ] **0c. Allow creation of service-linked roles.**
+
   - Rename `CreateElastiCacheServiceRole` to `CreateServiceLinkedRoles`, keeping its `iam:CreateServiceLinkedRole` action.
   - Replace its single resource ARN with four service-linked role ARNs. Use the format `arn:aws:iam::<account-id>:role/aws-service-role/<service>/<role>`, deriving the account ID as the file already does:
 
@@ -2729,18 +2746,13 @@ terraform/
     | `elasticloadbalancing.amazonaws.com` | `AWSServiceRoleForElasticLoadBalancing` |
     | `autoscaling.amazonaws.com` | `AWSServiceRoleForAutoScaling` |
 
-  - Update the comments to describe the additional services and four service-linked roles; remove the claim that the policy will only change once.
-  - Use `export AWS_PROFILE=developer` and `aws login --profile developer`, then plan and apply this setup change manually from `00-setup/github-oidc/terraform/`.
-
-  **Why:** CI needs permission to push images and manage the resources in both lessons. Preparing both lessons together keeps this as one update to the setup stack.
-
-  An **instance profile** holds the IAM role passed to an EC2 instance; lesson 11 introduces it. CI needs these actions to create or delete the profile, add or remove its role, and manage its tags. See [instance profiles](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html).
+  - Update the comments above the policy and the statement to describe the four service-linked roles.
 
   A **service-linked role** lets an AWS service manage resources on my behalf. AWS creates it when needed, but the caller needs permission to trigger that creation. These AWS-named roles fall outside the `aws-hands-on-*` pattern, so list their ARNs separately. *Recap from lesson 6:* the policy already does this for ElastiCache. See the service roles for [ECS](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/using-service-linked-roles.html), [load balancing](https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/elb-service-linked-roles.html) and [Auto Scaling](https://docs.aws.amazon.com/autoscaling/ec2/userguide/autoscaling-service-linked-role.html).
 
-  **Check (mine):** `terraform plan` in the setup folder shows only `aws_iam_role_policy.apply_write` changing in place. Review the added actions and ARN patterns, then apply the change manually.
+  **Check (mine)** — Review the diff for `iam:CreateServiceLinkedRole` and the four specific role ARNs, including the existing ElastiCache role.
 
-  *File:* `00-setup/github-oidc/terraform/iam-apply.tf`. *Seen in lesson 6.*
+**Plan and apply after 0c.** Run `export AWS_PROFILE=developer` and `aws login --profile developer`. Run `terraform plan` from `00-setup/github-oidc/terraform/` and confirm only `aws_iam_role_policy.apply_write` changes in place. Review the added actions and ARN patterns, then apply the setup change manually. *Seen in lesson 6.*
 
 ##### Part A — The Go service, on my machine
 
