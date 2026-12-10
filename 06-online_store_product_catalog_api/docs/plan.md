@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 2b. Return product recommendations](#current-step). The `/health` route passed its unit check. The step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 2c. Add request IDs](#current-step). The recommendations route passed its unit checks. The step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2787,9 +2787,7 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
   **Check passed, 2026-12-10.** `go test -tags unit ./...` passed. The test sends `GET /health` through the router and checks the status, JSON content type, and body.
 
-<a id="current-step"></a>
-
-- [ ] **2b. Return product recommendations.**
+- [x] **2b. Return product recommendations.**
 
   - Add `RecommendationHandler` in `internal/api` using the existing `ProductStore` interface.
   - Register `GET /recommendations/{id}` and read the ID with `r.PathValue("id")`. The Lambda handlers use `PathParameters` for the same purpose.
@@ -2799,6 +2797,10 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
   *Recap from lesson 4:* inject the repository through its interface and use the in-memory repository in tests.
 
   **Check** — Unit tests cover a 200 response recommending `prod_002` for `prod_001` and a 404 for a missing product.
+
+  **Check passed, 2026-12-10.** `go test -tags unit ./...` passed. With the in-memory repository, `GET /recommendations/prod_001` returned a JSON list containing `prod_002`, and `GET /recommendations/prod_999` returned 404 with `error.code = "not_found"`. The health route test also passed.
+
+<a id="current-step"></a>
 
 - [ ] **2c. Add request IDs.**
 
