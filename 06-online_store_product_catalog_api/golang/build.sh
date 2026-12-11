@@ -23,6 +23,11 @@ rm -rf build
 for dir in cmd/*/; do
 	name=$(basename "$dir")
 
+	# The recommendations HTTP server is built separately for Docker.
+	if [[ "$name" == "recommendations" ]]; then
+		continue
+	fi
+
 	# -buildvcs=false: no commit id in the binary. -trimpath: no folder paths.
 	# Without them, every commit changes every binary, and every Lambda redeploys.
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \

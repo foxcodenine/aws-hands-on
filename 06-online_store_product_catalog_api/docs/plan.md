@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 3. The program that listens](#current-step). The recommendations handler passed its request ID checks. The step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 4. Stop cleanly](#current-step). The recommendations server answered the local health check. The step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2809,9 +2809,7 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
   **Check passed, 2026-12-10.** `go test -tags unit ./...` passed. A missing-product response includes the load balancer's trace header in `error.request_id` when supplied and a valid UUID when the header is absent.
 
-<a id="current-step"></a>
-
-- [ ] **3. The program that listens.**
+- [x] **3. The program that listens.**
 
   - Add `cmd/recommendations/main.go`.
   - Read `PRODUCTS_TABLE` and `PORT`, defaulting the port to 8000.
@@ -2823,7 +2821,11 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
   **Check:** from `golang/`, run `PRODUCTS_TABLE=none AWS_REGION=eu-west-1 go run ./cmd/recommendations`. In another terminal, `curl localhost:8000/health` returns `{"status":"ok"}` without accessing a real table.
 
+  **Check passed, 2026-12-11.** I started the server locally with `PRODUCTS_TABLE=none` and no `PORT` override. `GET /health` on port 8000 returned HTTP 200 and `{"status":"ok"}`. The unit suite and `bash -n build.sh` also passed.
+
   *Files:* `cmd/recommendations/main.go`, `golang/build.sh`. *New:* a long-running HTTP server.
+
+<a id="current-step"></a>
 
 - [ ] **4. Stop cleanly.**
 
