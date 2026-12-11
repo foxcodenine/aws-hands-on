@@ -52,10 +52,10 @@ For continuing in a new session, the [session handover](./docs/handover.md) reco
 
 ## Project structure
 
-- [`golang/cmd/`](./golang/cmd/README.md) — one entrypoint per Lambda
+- [`golang/cmd/`](./golang/cmd/README.md) — the Lambda entrypoints and the recommendations HTTP server
 - `golang/internal/` — `api` (the handlers and response helpers), `models` (the product, and the input rules), `repository` (DynamoDB, the cached wrapper in front of it, and an in-memory copy for the tests), `cache` (Valkey, plus an in-memory cache for the tests), `settings` (cache options and Parameter Store refresh), `awsconfig` (shared SDK configuration, retries and HTTP timeout), `storage` (presigned links for the photos), `db` (the DynamoDB client) and `logging` (copied from 05)
 - `golang/e2e/` — the end-to-end tests, run against the deployed API
-- `golang/build.sh` — compiles every folder in `cmd/` into `build/<name>/bootstrap`
+- `golang/build.sh` — compiles the Lambda entrypoints into `build/<name>/bootstrap` and skips the recommendations server
 - `http/products.http` — requests for trying the deployed API by hand
 - `terraform/` — the table, the photos bucket, the upload queue and DLQ, the queue-to-Lambda mapping, the VPC and the cache, a role per kind of Lambda, the Lambdas, and the API Gateway wiring
 - `scripts/seed-products.sh` — puts the course's three products into the table

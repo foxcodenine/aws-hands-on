@@ -1,21 +1,21 @@
 # 06 — Session handover
 
-Updated 2026-12-08. Read [AGENTS.md](../../AGENTS.md) for working rules and the [active step in the plan](./plan.md#current-step) for checks and evidence.
+Updated 2026-12-11. Read [AGENTS.md](../../AGENTS.md) for working rules and the [active step in the plan](./plan.md#current-step) for checks and evidence.
 
 ## Resume here
 
-**Lesson 9, module 2, step 12. Notes and clean-up.** The [README wrap-up](../README.md), [streaming notes](./notes/09-1-streaming.md), [Lambda entrypoint guide](../golang/cmd/README.md) and [API package note](../golang/internal/api/README.md) are ready.
+**Lesson 10, step 6. Write the Dockerfile.** Next, explain how the two stages build the Go binary and package it for Linux amd64. Add the Dockerfile and `golang/.dockerignore` after my go-ahead. The Docker check is a local image build and size check. [Step 6](./plan.md#current-step)
 
-My next action is to run **destroy** on `main` in the tutorial 06 GitHub Actions workflow. The dev activity bucket uses `force_destroy`, so cleanup removes the test files too. Record the successful destroy and close step 12 when I share the result. For plan checks, the output I share counts as confirmation when it shows the expected changes.
+The Go service is complete through 5d. [routes.go](../golang/internal/recommendationapi/routes.go) is where I start reading. Chi registers the two endpoint handlers and applies request ID middleware before logging. The handlers and middleware have their own files in `recommendationapi`, and the selection rule stays in [`recommend`](../golang/internal/recommend/recommend.go). The unit suite, local HTTP and request log checks, and shutdown checks passed. The logging checks used a mock DynamoDB response.
 
-My earlier **4a** review of the [view fields and sender interface](../golang/internal/activity/activity.go) is still open. Lesson 10 is the next implementation lesson after cleanup.
+I agreed to keep ECR in separate Terraform state, run tasks in private subnets with one NAT gateway, and use immutable image tags. The step 0 CI permissions are committed. My diff reviews and combined Terraform plan and apply are still open. The plan output I share counts as confirmation when it shows the expected changes. My earlier **4a** review of the [view fields and sender interface](../golang/internal/activity/activity.go) is also open.
 
 ## Git and AWS
 
-- **Committed implementation.** `main` matches the local `origin/main` at `5b88968`, which connects Firehose to the transform Lambda. `bf30c71` defines the Lambda and `8c7d754` adds its IAM role. `8de2d87` splits startup into `main.go` and the handler into [transform.go](../golang/cmd/transform_views/transform.go). The transform package unit tests passed on 2026-12-08 after that split.
-- **Last confirmed deployment.** Lesson 9, module 2, step 11 on 2026-12-08 in `eu-west-1`. Both GitHub Actions end-to-end tests passed. Firehose was active on version 2 with `transform_views:$LATEST`. I verified enriched views, test-view filtering, malformed records in S3 and healthy monitoring. The live configuration matches 10c. The exact deployed commit remains unconfirmed. [Step 11 evidence](./plan.md)
-- **Cleanup is unconfirmed.** The dev stack was last verified deployed on 2026-12-08. The 2026-11-19 destroy was for lesson 8. The end-of-session cleanup rule still applies.
-- **Local work.** At handover preparation, the pending changes are the Lesson 9 documentation and the updated dev `@baseUrl` in [products.http](../http/products.http). That URL matches the step 11 workflow output and will change when the API is recreated.
+- **Committed implementation.** `main` matched local `origin/main` at `c8294f8` when I prepared this handover. That commit adds request logging and the Chi layout. Step 0 is in `d71a1f6`, `aa75b1e`, and `b1afade`. The Lesson 9 write-up and previous handover are in `eaa325d`.
+- **Last confirmed deployment and cleanup.** I verified the Lesson 9 Firehose transform in `eu-west-1` on 2026-12-08, including both end-to-end tests. The exact deployed commit is unknown. On 2026-12-10, I confirmed I had already destroyed the Lesson 9 dev stack.
+- **Lesson 10 has only run locally.** The committed Go server is ahead of the last verified deployment. The Dockerfile, image, ECR repository, and ECS deployment are still pending. The step 0 setup-stack apply is unconfirmed.
+- **Local work.** This handover and the two entrypoint README updates are the pending documentation changes. The implementation and tests are committed.
 
 ## Earlier work
 
