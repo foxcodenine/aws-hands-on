@@ -1,9 +1,11 @@
 //go:build unit
 
-package api
+package recommendationapi
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -16,7 +18,7 @@ import (
 
 func TestRecommendationHealth(t *testing.T) {
 	// Arrange
-	handler := WithRecommendationRequestID(NewRecommendationMux(nil))
+	handler := Routes(nil)
 	request := httptest.NewRequest(http.MethodGet, "/health", nil)
 	response := httptest.NewRecorder()
 
@@ -43,7 +45,7 @@ func TestRecommendationHealth(t *testing.T) {
 
 func TestRecommendationsReturnAnotherProductFromTheSameCategory(t *testing.T) {
 	repo := repository.NewMemoryProductRepository()
-	handler := WithRecommendationRequestID(NewRecommendationMux(repo))
+	handler := Routes(repo)
 	request := httptest.NewRequest(http.MethodGet, "/recommendations/prod_001", nil)
 	response := httptest.NewRecorder()
 
@@ -71,9 +73,32 @@ func TestRecommendationsReturnAnotherProductFromTheSameCategory(t *testing.T) {
 
 // ----
 
-func TestRecommendationsReturn404WithRequestID(t *testing.T) {
+func TestRecommendationRoutesSupportHEAD(t *testing.T) {
+	handler := Routes(repository.NewMemoryProductRepository())
+	for _, path := range []string{"/health", "/recommendations/prod_001"} {
+		request := httptest.NewRequest(http.MethodHead, path, nil)
+		response := httptest.NewRecorder()
+
+		handler.ServeHTTP(response, request)
+
+		if response.Code != http.StatusOK {
+			t.Errorf("HEAD %s: status = %d, want %d", path, response.Code, http.StatusOK)
+		}
+	}
+}
+
+// ----
+
+func TestRecommendationsReturnAndLogTheSameRequestID(t *testing.T) {
 	repo := repository.NewMemoryProductRepository()
-	mux := NewRecommendationMux(repo)
+	handler := Routes(repo)
+
+	var logOutput bytes.Buffer
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logOutput, nil)))
+	t.Cleanup(func() {
+		slog.SetDefault(previousLogger)
+	})
 
 	cases := []struct {
 		name    string
@@ -85,11 +110,7 @@ func TestRecommendationsReturn404WithRequestID(t *testing.T) {
 
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			var requestID string
-			handler := WithRecommendationRequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				requestID = RecommendationRequestID(r.Context())
-				mux.ServeHTTP(w, r)
-			}))
+			logOutput.Reset()
 
 			request := httptest.NewRequest(http.MethodGet, "/recommendations/prod_999", nil)
 			if test.traceID != "" {
@@ -120,8 +141,18 @@ func TestRecommendationsReturn404WithRequestID(t *testing.T) {
 				t.Errorf("error = %+v, want not_found with message Product not found", body.Error)
 			}
 
-			if body.Error.RequestID != requestID {
-				t.Errorf("error.request_id = %q, want the request context ID %q", body.Error.RequestID, requestID)
+			var requestLog struct {
+				Status    int    `json:"status"`
+				RequestID string `json:"request_id"`
+			}
+			err = json.Unmarshal(logOutput.Bytes(), &requestLog)
+
+			if err != nil {
+				t.Fatalf("decode request log: %v", err)
+			}
+
+			if requestLog.Status != response.Code || requestLog.RequestID != body.Error.RequestID {
+				t.Errorf("log = %+v, want status %d and request_id %q", requestLog, response.Code, body.Error.RequestID)
 			}
 
 			if test.traceID != "" {

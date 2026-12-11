@@ -1,6 +1,6 @@
 # CloudWatch Logs Insights: searching 06's logs
 
-How I search the Lambdas' logs, and the queries I keep. It's a living file: every query I run on 06 ends up here (see [Keeping this file up to date](#keeping-this-file-up-to-date)).
+How I search 06's logs and keep the queries I use. Every query I run on 06 ends up here. [Keeping this file up to date](#keeping-this-file-up-to-date)
 
 ## What it is
 
@@ -87,7 +87,7 @@ Two `filter` lines one after the other mean "and"; I use that to keep each line 
 | Field | What |
 |---|---|
 | `@timestamp` | when |
-| `@log` | which log group, so which Lambda (`<account>:/aws/lambda/<name>`) |
+| `@log` | which log group produced the entry, such as `<account>:/aws/lambda/<name>` |
 | `@message` | the whole raw line, for searching text that isn't in a field |
 
 **Lambda adds a `REPORT` line after every call**, with these fields: `@type` (`"REPORT"`), `@duration` (ms), `@billedDuration`, `@memorySize`, `@maxMemoryUsed`, and `@initDuration` (only on a cold start).
@@ -129,6 +129,18 @@ When caching is off, reads go straight to DynamoDB and do not emit `cache read`.
 | `detail.dynamodb.OldImage` | The product before an update or deletion, with DynamoDB attribute types |
 
 I matched the event at `2026-11-17T08:52:01Z` using `detail.dynamodb.Keys.id.S = prod_001`. It has `source = catalog.products`, `detail-type = Product Changed` and `detail.eventName = MODIFY`. The old price is 199.99 with version 1; the new price is 189.99 with version 2, matching my successful `PUT`. The numeric attributes appear as strings under DynamoDB's `N` key. I inspected the supplied log event without running a Logs Insights query. The Lambda queries below search the Lambda fields described above; no catalog-event query has been run yet.
+
+### Recommendations request logs (lesson 10, step 5b)
+
+The Go server prints one `request completed` JSON line to standard output after each request. When I deploy the service, ECS will send these logs to `/ecs/aws-hands-on-06-dev-recommendations`.
+
+| Field | What I use it for |
+|---|---|
+| `method` | The HTTP method, such as `GET`. |
+| `path` | The URL path, such as `/health` or `/recommendations/prod_001`. |
+| `status` | The HTTP status sent to the client, such as `200` or `404`. |
+| `duration_ms` | The elapsed time in whole milliseconds while the router handled the request. |
+| `request_id` | The load balancer's trace header or a generated UUID. It matches `error.request_id` in a recommendations error response. |
 
 ## Queries I've used
 

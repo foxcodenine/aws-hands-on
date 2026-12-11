@@ -11,11 +11,13 @@ import (
 	"syscall"
 	"time"
 
-	"06-online_store_product_catalog_api/internal/api"
+	"06-online_store_product_catalog_api/internal/logging"
+	"06-online_store_product_catalog_api/internal/recommendationapi"
 	"06-online_store_product_catalog_api/internal/repository"
 )
 
 func main() {
+	logging.Setup()
 	err := run()
 
 	if err != nil {
@@ -48,7 +50,7 @@ func run() error {
 	// Step 3. Give the server the router and start listening for requests.
 	server := &http.Server{
 		Addr:    ":" + port,
-		Handler: api.WithRecommendationRequestID(api.NewRecommendationMux(products)),
+		Handler: recommendationapi.Routes(products),
 	}
 	return serveUntilStopped(server)
 }

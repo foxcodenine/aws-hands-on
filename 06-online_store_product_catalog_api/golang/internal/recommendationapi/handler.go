@@ -1,73 +1,38 @@
-package api
+package recommendationapi
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 
 	"06-online_store_product_catalog_api/internal/recommend"
+	"06-online_store_product_catalog_api/internal/repository"
 
-	"github.com/google/uuid"
+	"github.com/go-chi/chi/v5"
 )
 
-// RecommendationHandler uses the product repository to serve recommendations.
-type RecommendationHandler struct {
-	repo ProductStore
+const (
+	codeNotFound      = "not_found"
+	codeInternalError = "internal_error"
+)
+
+type recommendationHandler struct {
+	repo repository.Store
 }
 
 // ----
 
-// NewRecommendationMux matches HTTP requests to handlers for the recommendations service.
-// Wrap the router with WithRecommendationRequestID to give each request an ID.
-func NewRecommendationMux(repo ProductStore) *http.ServeMux {
-	handler := RecommendationHandler{repo: repo}
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", recommendationHealth)
-	mux.HandleFunc("GET /recommendations/{id}", handler.getRecommendations)
-	return mux
-}
-
-// ----
-
-type recommendationRequestIDKey struct{}
-
-// WithRecommendationRequestID stores one ID in the request context before routing.
-func WithRecommendationRequestID(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Local requests get a UUID when the load balancer header is missing.
-		requestID := r.Header.Get("X-Amzn-Trace-Id")
-		if requestID == "" {
-			requestID = uuid.NewString()
-		}
-
-		ctx := context.WithValue(r.Context(), recommendationRequestIDKey{}, requestID)
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}
-
-// ----
-
-// RecommendationRequestID reads the ID stored by WithRecommendationRequestID.
-func RecommendationRequestID(ctx context.Context) string {
-	requestID, _ := ctx.Value(recommendationRequestIDKey{}).(string)
-	return requestID
-}
-
-// ----
-
-// recommendationHealth tells the load balancer that the HTTP server can answer.
-func recommendationHealth(w http.ResponseWriter, _ *http.Request) {
+// health tells the load balancer that the HTTP server can answer.
+func (handler recommendationHandler) health(w http.ResponseWriter, _ *http.Request) {
 	writeRecommendationJSON(w, http.StatusOK, []byte(`{"status":"ok"}`))
 }
 
 // ----
 
-func (handler RecommendationHandler) getRecommendations(w http.ResponseWriter, r *http.Request) {
-	requestID := RecommendationRequestID(r.Context())
+func (handler recommendationHandler) getRecommendations(w http.ResponseWriter, r *http.Request) {
+	requestID := requestIDFromContext(r.Context())
 
 	// Step 1. Read the product ID from the URL and look up that product.
-	productID := r.PathValue("id")
+	productID := chi.URLParam(r, "id")
 	product, found, err := handler.repo.GetProduct(r.Context(), productID)
 
 	if err != nil {

@@ -61,3 +61,8 @@ go get github.com/aws/aws-sdk-go-v2/service/firehose@4fef3455fe2dcb5ea3de4e9fbac
 
 # Mark Firehose as a direct dependency after the sender imports it (step 4c).
 go mod tidy
+
+# Install Chi for the recommendations HTTP routes in lesson 10, step 5d.
+# Use the same version as tutorial 03.
+go get github.com/go-chi/chi/v5@v5.3.1
+go mod tidy

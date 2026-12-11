@@ -1,6 +1,6 @@
 # api
 
-I use this package for the product API, S3 photo-upload notifications from SQS, and the recommendations HTTP routes. The handlers validate input, call the repository or photo signer, and build responses.
+I use this package for the Lambda handlers that serve the product API and process S3 photo-upload notifications from SQS. The handlers validate input, call the repository or photo signer, and build responses.
 
 ## Files
 
@@ -10,21 +10,19 @@ I use this package for the product API, S3 photo-upload notifications from SQS, 
 - [product_handler.go](./product_handler.go) — reads, lists, creates and updates products. `ProcessImage` also saves uploaded photo details.
 - [image_handler.go](./image_handler.go) — returns temporary S3 upload and download links.
 - [image_queue_handler.go](./image_queue_handler.go) — handles SQS batches containing S3 upload notifications and returns the IDs of messages that need a retry.
-- [recommendation_handler.go](./recommendation_handler.go) — registers the Go HTTP routes and returns recommendations as JSON.
 
 ## Where it fits
 
 - **Product and photo requests.** API Gateway selects the Lambda. The Lambda calls a handler here with the API Gateway event.
 - **Photo uploads.** S3 sends a notification to SQS. Lambda polls the queue and invokes [`process_image`](../../cmd/process_image/main.go) with a batch. The entrypoint calls `ProcessImageQueue` here to save the photo details.
-- **Recommendations.** Go's `http.ServeMux` selects a handler using the HTTP method and path. The handler reads an `http.Request` and writes the status and JSON to an `http.ResponseWriter`.
 
 The [`transform_views` Lambda](../../cmd/transform_views/transform.go) handles Firehose batches in its own entrypoint folder. The [entrypoint guide](../../cmd/README.md) shows where each Lambda starts.
 
-`ProductStore` and `ImageSigner` list the operations the handlers need, letting unit tests use simple replacements. The product API and the recommendations handler share `ProductStore`.
+`ProductStore` and `ImageSigner` list the operations the handlers need, letting unit tests use simple replacements.
 
 The [repository package](../repository/README.md) handles product storage and caching. The [storage package](../storage/README.md) creates the S3 links.
 
-The product and photo Lambda handlers use a request context with a deadline one second before Lambda's. They pass it to repository and signing calls and release its timer when they return. `ProcessImage` shares that context across the S3 records in a notification. For local calls and tests without a deadline, `requestContext` keeps the supplied context. The recommendations handler passes the HTTP request context to the repository.
+The product and photo Lambda handlers use a request context with a deadline one second before Lambda's. They pass it to repository and signing calls and release its timer when they return. `ProcessImage` shares that context across the S3 records in a notification. For local calls and tests without a deadline, `requestContext` keeps the supplied context.
 
 ## Products and photos
 
@@ -37,6 +35,8 @@ A successful `GET /products/{id}` sends a `product_view` when the activity sende
 
 ## Recommendations
 
+I use [`internal/recommendationapi`](../recommendationapi) for the recommendations server. The [Chi router](../recommendationapi/routes.go) maps HTTP methods and paths to the [handlers](../recommendationapi/handler.go) and attaches the [request ID and logging middleware](../recommendationapi/middleware.go).
+
 - `GET /health` returns `200` with `{"status":"ok"}` so the load balancer can check that the server answers.
 - `GET /recommendations/{id}` reads the product and its category, then calls [`recommend.ForProduct`](../recommend/recommend.go) to pick up to three other products. It returns a JSON array, or `404` if the requested product is missing.
 
@@ -48,10 +48,10 @@ The DynamoDB repository returns `ErrUnavailable` for throttling and timeouts, in
 
 ## Tests
 
-The unit tests cover responses, CORS, product requests, photo handling, request deadlines, and the recommendation routes. They use an in-memory repository and plain structs with fixed data or recorded contexts. The recommendations tests use `httptest` to send requests through the router.
+The unit tests cover responses, CORS, product requests, photo handling, and request deadlines. They use an in-memory repository and plain structs with fixed data or recorded contexts. The [recommendations tests](../recommendationapi/routes_test.go) use `httptest` to send requests through the router.
 
 From 06's `golang/` directory:
 
 ```bash
-go test -tags unit ./internal/api
+go test -tags unit ./internal/api ./internal/recommendationapi
 ```

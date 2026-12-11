@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 5b. Log completed requests](#current-step). The recommendations handler now uses the shared request ID. The step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 6. Write the Dockerfile](#current-step). The recommendations server uses its own HTTP package and Chi router. The step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2775,7 +2775,7 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
   *Files:* `internal/recommend/recommend.go`, `internal/recommend/recommend_test.go`.
 
-**Step 2 — The HTTP handler.** A container handles HTTP directly. Build the routes and request ID handling in three substeps using `internal/api/recommendation_handler.go` and `internal/api/recommendation_handler_test.go`.
+**Step 2 — The HTTP handler.** A container handles HTTP directly. I first built the routes and request ID handling in `internal/api` with Go's `ServeMux`. Steps 5c and 5d move the HTTP code to `internal/recommendationapi/` and switch the router to Chi.
 
 - [x] **2a. Add the router and health check.**
 
@@ -2853,9 +2853,7 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
   *Files:* `cmd/recommendations/main.go`, `internal/api/recommendation_handler.go`, `internal/api/recommendation_handler_test.go`.
 
-<a id="current-step"></a>
-
-- [ ] **5b. Log completed requests.**
+- [x] **5b. Log completed requests.**
 
   - Reuse `internal/logging` to write JSON to standard output.
   - Put the request logger between the request ID middleware and the router so it can read the shared ID.
@@ -2866,11 +2864,34 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
   **Check:** each `curl` produces one request-summary JSON line with all five fields and the returned HTTP status.
 
+  **Check passed, 2026-12-11.** I used `curl` against the local server with a mock DynamoDB response. `GET /health` returned 200 and logged one JSON line with all five fields. Each missing-product request returned 404 and logged the same ID as `error.request_id`, both with a supplied trace header and with a generated UUID. The unit suite passed.
+
   *Files:* `cmd/recommendations/main.go`, `docs/logs-insights.md`. *New:* middleware.
+
+- [x] **5c. Separate the recommendations HTTP code.**
+
+  - Put route registration, endpoint handlers, and middleware in separate files under `internal/recommendationapi/`. Have `cmd/recommendations/main.go` hand the repository to the router and start the server.
+  - Move the HTTP tests with the routes and check that recommendation errors still use the same request ID as the log.
+
+  **Check** — The unit suite passes with the same health and recommendation responses.
+
+  **Check passed, 2026-12-11.** `go test -tags unit ./...` passed after moving the code. The tests exercise the new router and check that the 404 response and request log carry the same ID.
+
+- [x] **5d. Use Chi for recommendations routes.**
+
+  - Register the endpoint handlers and attach the request ID and logging middleware in `routes.go`, following my `chess.log` layout.
+  - Read the product ID with `chi.URLParam` and use Chi's response writer wrapper to record the HTTP status.
+  - Record the Chi dependency in [go-setup.md](./go-setup.md).
+
+  **Check** — The unit suite passes and local HTTP requests still produce one log per completed request with the returned status and shared request ID.
+
+  **Check passed, 2026-12-11.** `go test -tags unit ./...` passed with Chi v5.3.1. Local `curl` checks returned 200 for GET and HEAD on `/health` and 404 for a missing product using a mock DynamoDB response. Chi logged one line per request, and the 404 log matched the response ID.
 
 ##### Part B — The image, on my machine (free)
 
 Run the commands below from `golang/`. These steps build and run the image locally; pushing it to ECR comes in Part C.
+
+<a id="current-step"></a>
 
 - [ ] **6. Write the Dockerfile.**
 
