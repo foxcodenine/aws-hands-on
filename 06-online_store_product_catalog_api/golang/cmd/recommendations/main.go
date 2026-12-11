@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"06-online_store_product_catalog_api/internal/api"
 	"06-online_store_product_catalog_api/internal/repository"
@@ -47,5 +50,33 @@ func run() error {
 		Addr:    ":" + port,
 		Handler: api.NewRecommendationMux(products),
 	}
-	return server.ListenAndServe()
+	return serveUntilStopped(server)
+}
+
+// ----
+
+func serveUntilStopped(server *http.Server) error {
+	// Ctrl+C sends an interrupt. ECS sends SIGTERM when it stops a task.
+	stopContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Run the server in the background so we can wait for a signal or a server error.
+	serverErrors := make(chan error, 1)
+	go func() {
+		serverErrors <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serverErrors:
+		return err
+	case <-stopContext.Done():
+	}
+
+	slog.Info("shutting down")
+
+	// The signal canceled stopContext. Start a fresh timer for active requests.
+	shutdownContext, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	return server.Shutdown(shutdownContext)
 }

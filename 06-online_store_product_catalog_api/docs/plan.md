@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 4. Stop cleanly](#current-step). The recommendations server answered the local health check. The step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 5. Log each request](#current-step). The recommendations server stopped cleanly on Ctrl+C and SIGTERM. The step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2825,9 +2825,7 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
   *Files:* `cmd/recommendations/main.go`, `golang/build.sh`. *New:* a long-running HTTP server.
 
-<a id="current-step"></a>
-
-- [ ] **4. Stop cleanly.**
+- [x] **4. Stop cleanly.**
 
   - Handle `SIGINT` from Ctrl+C and `SIGTERM` from ECS.
   - Log `shutting down` and call `http.Server.Shutdown` with a **20-second deadline**.
@@ -2838,7 +2836,11 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
   **Check:** run the built server and stop it with Ctrl+C; restart it and send `SIGTERM` to its process. Both produce the shutdown log and a clean exit.
 
+  **Check passed, 2026-12-11.** I started the built server twice and confirmed `GET /health` returned 200 each time. Ctrl+C in a terminal and a direct `SIGTERM` both produced `shutting down` and exit code 0. The unit suite also passed.
+
   *File:* `cmd/recommendations/main.go`. *New:* signals, [`http.Server.Shutdown`](https://pkg.go.dev/net/http#Server.Shutdown).
+
+<a id="current-step"></a>
 
 - [ ] **5. Log each request.**
 
