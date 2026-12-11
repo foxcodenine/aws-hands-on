@@ -16,12 +16,12 @@ import (
 
 func TestRecommendationHealth(t *testing.T) {
 	// Arrange
-	mux := NewRecommendationMux(nil)
+	handler := WithRecommendationRequestID(NewRecommendationMux(nil))
 	request := httptest.NewRequest(http.MethodGet, "/health", nil)
 	response := httptest.NewRecorder()
 
 	// Act
-	mux.ServeHTTP(response, request)
+	handler.ServeHTTP(response, request)
 
 	// Assert
 	if response.Code != http.StatusOK {
@@ -43,11 +43,11 @@ func TestRecommendationHealth(t *testing.T) {
 
 func TestRecommendationsReturnAnotherProductFromTheSameCategory(t *testing.T) {
 	repo := repository.NewMemoryProductRepository()
-	mux := NewRecommendationMux(repo)
+	handler := WithRecommendationRequestID(NewRecommendationMux(repo))
 	request := httptest.NewRequest(http.MethodGet, "/recommendations/prod_001", nil)
 	response := httptest.NewRecorder()
 
-	mux.ServeHTTP(response, request)
+	handler.ServeHTTP(response, request)
 
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
@@ -85,13 +85,19 @@ func TestRecommendationsReturn404WithRequestID(t *testing.T) {
 
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
+			var requestID string
+			handler := WithRecommendationRequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requestID = RecommendationRequestID(r.Context())
+				mux.ServeHTTP(w, r)
+			}))
+
 			request := httptest.NewRequest(http.MethodGet, "/recommendations/prod_999", nil)
 			if test.traceID != "" {
 				request.Header.Set("X-Amzn-Trace-Id", test.traceID)
 			}
 			response := httptest.NewRecorder()
 
-			mux.ServeHTTP(response, request)
+			handler.ServeHTTP(response, request)
 
 			if response.Code != http.StatusNotFound {
 				t.Fatalf("status = %d, want %d", response.Code, http.StatusNotFound)
@@ -112,6 +118,10 @@ func TestRecommendationsReturn404WithRequestID(t *testing.T) {
 
 			if body.Error.Code != "not_found" || body.Error.Message != "Product not found" {
 				t.Errorf("error = %+v, want not_found with message Product not found", body.Error)
+			}
+
+			if body.Error.RequestID != requestID {
+				t.Errorf("error.request_id = %q, want the request context ID %q", body.Error.RequestID, requestID)
 			}
 
 			if test.traceID != "" {

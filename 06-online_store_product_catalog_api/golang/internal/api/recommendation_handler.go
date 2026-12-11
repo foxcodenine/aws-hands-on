@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 
@@ -17,6 +18,7 @@ type RecommendationHandler struct {
 // ----
 
 // NewRecommendationMux matches HTTP requests to handlers for the recommendations service.
+// Wrap the router with WithRecommendationRequestID to give each request an ID.
 func NewRecommendationMux(repo ProductStore) *http.ServeMux {
 	handler := RecommendationHandler{repo: repo}
 
@@ -24,6 +26,32 @@ func NewRecommendationMux(repo ProductStore) *http.ServeMux {
 	mux.HandleFunc("GET /health", recommendationHealth)
 	mux.HandleFunc("GET /recommendations/{id}", handler.getRecommendations)
 	return mux
+}
+
+// ----
+
+type recommendationRequestIDKey struct{}
+
+// WithRecommendationRequestID stores one ID in the request context before routing.
+func WithRecommendationRequestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Local requests get a UUID when the load balancer header is missing.
+		requestID := r.Header.Get("X-Amzn-Trace-Id")
+		if requestID == "" {
+			requestID = uuid.NewString()
+		}
+
+		ctx := context.WithValue(r.Context(), recommendationRequestIDKey{}, requestID)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// ----
+
+// RecommendationRequestID reads the ID stored by WithRecommendationRequestID.
+func RecommendationRequestID(ctx context.Context) string {
+	requestID, _ := ctx.Value(recommendationRequestIDKey{}).(string)
+	return requestID
 }
 
 // ----
@@ -36,11 +64,7 @@ func recommendationHealth(w http.ResponseWriter, _ *http.Request) {
 // ----
 
 func (handler RecommendationHandler) getRecommendations(w http.ResponseWriter, r *http.Request) {
-	// Local requests get a UUID when the load balancer header is missing.
-	requestID := r.Header.Get("X-Amzn-Trace-Id")
-	if requestID == "" {
-		requestID = uuid.NewString()
-	}
+	requestID := RecommendationRequestID(r.Context())
 
 	// Step 1. Read the product ID from the URL and look up that product.
 	productID := r.PathValue("id")

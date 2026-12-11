@@ -48,7 +48,7 @@ func run() error {
 	// Step 3. Give the server the router and start listening for requests.
 	server := &http.Server{
 		Addr:    ":" + port,
-		Handler: api.NewRecommendationMux(products),
+		Handler: api.WithRecommendationRequestID(api.NewRecommendationMux(products)),
 	}
 	return serveUntilStopped(server)
 }

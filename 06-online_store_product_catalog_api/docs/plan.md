@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 5. Log each request](#current-step). The recommendations server stopped cleanly on Ctrl+C and SIGTERM. The step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 5b. Log completed requests](#current-step). The recommendations handler now uses the shared request ID. The step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2840,16 +2840,29 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
   *File:* `cmd/recommendations/main.go`. *New:* signals, [`http.Server.Shutdown`](https://pkg.go.dev/net/http#Server.Shutdown).
 
+**Step 5 — Log each request.** First share the request ID, then record the completed request. A function that wraps an HTTP handler is called **middleware**.
+
+- [x] **5a. Share the request ID.**
+
+  - Choose the ID from `X-Amzn-Trace-Id` or generate a UUID, as in 2c. Store it in the request context before routing.
+  - Read that same ID when writing a recommendation error. The request logger will read it from the context in 5b.
+
+  **Check** — Both a trace header and a generated UUID reach the router and match the ID in the 404 response.
+
+  **Check passed, 2026-12-11.** `go test -tags unit ./...` passed. The two missing-product cases compare `error.request_id` with the ID available in the request context. One preserves the supplied header and the other verifies a UUID.
+
+  *Files:* `cmd/recommendations/main.go`, `internal/api/recommendation_handler.go`, `internal/api/recommendation_handler_test.go`.
+
 <a id="current-step"></a>
 
-- [ ] **5. Log each request.**
+- [ ] **5b. Log completed requests.**
 
   - Reuse `internal/logging` to write JSON to standard output.
-  - Wrap the handlers with a small function that records each completed request.
+  - Put the request logger between the request ID middleware and the router so it can read the shared ID.
   - Include `method`, `path`, `status`, `duration_ms` and `request_id` in that log line.
   - Update the fields table in `docs/logs-insights.md` for the service's planned log group, explaining what these fields mean on its request logs.
 
-  **Why:** the server needs its own request logs; containers do not receive Lambda's `START`, `END` and `REPORT` lines. The wrapper is called **middleware**: a handler around another handler.
+  **Why:** the Go server needs its own request logs. Each summary helps me match a response to the request that produced it.
 
   **Check:** each `curl` produces one request-summary JSON line with all five fields and the returned HTTP status.
 
