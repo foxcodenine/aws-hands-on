@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 6. Write the Dockerfile](#current-step). The recommendations server uses its own HTTP package and Chi router. The step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 7. Run the container locally](#current-step). The Linux amd64 recommendations image builds locally. The step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2891,9 +2891,7 @@ Keep these checks local: use the in-memory repository in unit tests and call `/h
 
 Run the commands below from `golang/`. These steps build and run the image locally; pushing it to ECR comes in Part C.
 
-<a id="current-step"></a>
-
-- [ ] **6. Write the Dockerfile.**
+- [x] **6. Write the Dockerfile.**
 
   - Add `cmd/recommendations/Dockerfile` and use `golang/` as the **build context**, the folder Docker can copy files from.
   - Use two stages: one to compile the program, one to run it.
@@ -2910,7 +2908,11 @@ Run the commands below from `golang/`. These steps build and run the image local
 
   **Check:** `docker build --platform linux/amd64 -f cmd/recommendations/Dockerfile -t recommendations:dev .` succeeds. Inspect its size with `docker images recommendations`; record the measured size rather than requiring exactly 15 MB.
 
+  **Check passed, 2026-12-12.** I built `recommendations:dev` locally for Linux amd64. `docker images recommendations` showed 31.3 MB of disk usage and 9.33 MB of content size.
+
   *Files:* `cmd/recommendations/Dockerfile`, `golang/.dockerignore`. *New:* a Dockerfile, a multi-stage build.
+
+<a id="current-step"></a>
 
 - [ ] **7. Run the container locally.**
 
