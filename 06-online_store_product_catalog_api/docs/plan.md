@@ -2941,6 +2941,8 @@ Run the commands below from `golang/`. These steps build and run the image local
 
   **Check:** the test job is green and its log shows the image build succeeding.
 
+  **Ready for the CI check.** I added `Build recommendations image` to the `test` job and checked the workflow YAML and Dockerfile path locally. I still need to see the new step pass in GitHub Actions after pushing.
+
   *File:* `.github/workflows/06-online_store_product_catalog_api.yaml`. *Seen in the CI interlude.*
 
 ##### Part C — The image shelf (ECR), kept between sessions

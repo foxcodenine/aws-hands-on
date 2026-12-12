@@ -85,6 +85,9 @@ jobs:
       - name: Build
         run: ./build.sh
 
+      - name: Build recommendations image
+        run: docker build --platform linux/amd64 -f cmd/recommendations/Dockerfile -t recommendations:dev .
+
   plan:
     runs-on: ubuntu-latest
     if: ${{ inputs.action != 'destroy' }}
