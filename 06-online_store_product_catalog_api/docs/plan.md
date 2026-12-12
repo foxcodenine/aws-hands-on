@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 7. Run the container locally](#current-step). The Linux amd64 recommendations image builds locally. The step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 8. Build the image in CI](#current-step). The recommendations container passed its local Compose checks. The step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2912,24 +2912,24 @@ Run the commands below from `golang/`. These steps build and run the image local
 
   *Files:* `cmd/recommendations/Dockerfile`, `golang/.dockerignore`. *New:* a Dockerfile, a multi-stage build.
 
-<a id="current-step"></a>
+- [x] **7. Run the container locally.**
 
-- [ ] **7. Run the container locally.**
-
-  - Run `docker run --rm --name recommendations-local -p 127.0.0.1:8000:8000 -e PRODUCTS_TABLE=none -e AWS_REGION=eu-west-1 recommendations:dev`.
-  - In another terminal, run `curl localhost:8000/health`.
-  - Stop it with `docker stop --timeout 30 recommendations-local` and look for step 4's shutdown log in the first terminal.
-  - Make a temporary change to the Go source and repeat step 6's build command. Check that the dependency-download layer is marked `CACHED`, then restore the temporary change.
+  - Add `golang/docker-compose.yaml` with one `recommendations` service. Use step 6's Dockerfile and Linux amd64 image, set `PRODUCTS_TABLE=none` and `AWS_REGION=eu-west-1`, and map port 8000 on localhost to port 8000 in the container.
+  - Run `docker compose up --build -d` from `golang/`. Call `curl -fsS http://127.0.0.1:8000/health`.
+  - Run `docker compose stop`. Look for `shutting down` with `docker compose logs recommendations` and `Exited (0)` with `docker compose ps -a`. Then run `docker compose down` to remove the container and its network.
+  - Make a temporary change to the Go source and run `docker compose --progress plain build`. Check that `RUN go mod download` is marked `CACHED`. Restore the temporary change and rebuild to leave the image in sync with the source.
 
   **Why:** this checks that the image starts, serves HTTP and stops cleanly before deployment. `/health` does not query DynamoDB, so the check needs no AWS credentials. HTTPS access to DynamoDB is checked after deployment.
 
-  `-p 127.0.0.1:8000:8000` connects the laptop's local port 8000 to the container's port 8000.
-
-  *Recap from Part A:* the program handles `SIGTERM` with a 20-second shutdown. Docker sends that signal when stopping; the explicit 30-second timeout gives it time to finish. See [Docker stop behaviour](https://docs.docker.com/reference/cli/docker/container/stop/).
+  *Recap from Part A:* the program handles `SIGTERM` with a 20-second shutdown. Docker sends that signal when stopping. Compose's 30-second `stop_grace_period` gives the program time to finish.
 
   **Check:** `/health` returns `{"status":"ok"}`, stopping produces the shutdown log and a clean exit, and a source-only rebuild reuses the dependency layer.
 
-  *No permanent file changes.* *New:* running a container, port mapping.
+  **Check passed, 2026-12-12.** I got HTTP 200 with `{"status":"ok"}` on port 8000. Compose logged `shutting down` and showed `Exited (0)`. After a temporary Go edit, Docker compiled the server again and marked `RUN go mod download` as `CACHED`. I restored the source and removed the check container and network.
+
+  *File:* `golang/docker-compose.yaml`. *New:* Compose, port mapping.
+
+<a id="current-step"></a>
 
 - [ ] **8. Build the image in CI.**
 
