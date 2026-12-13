@@ -67,7 +67,7 @@ For continuing in a new session, the [session handover](./docs/handover.md) reco
 
 | Job | Runs on | Does |
 |---|---|---|
-| `test` | every push touching 06 | `go vet`, a `gofmt` check, unit tests, integration tests against DynamoDB Local and Valkey, `./build.sh` |
+| `test` | pushes touching 06 or its workflow, manual **apply** | `go vet`, a `gofmt` check, unit tests, integration tests against DynamoDB Local and Valkey, `./build.sh`, and the recommendations image build |
 | `plan` | after `test` | build, then `terraform fmt -check`, `init`, `validate`, `plan` with the read-only role |
 | `apply` | the Run workflow button on `main`, **apply** | build, `terraform apply`, seed, then the end-to-end tests, with the apply role |
 | `destroy` | the Run workflow button on `main`, **destroy** | build, `terraform destroy`, with the apply role |

@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 8. Build the image in CI](#current-step). The recommendations container passed its local Compose checks. The step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 8. Build the image in CI](#current-step). The workflow change is committed and awaits my GitHub Actions confirmation. The step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2941,7 +2941,7 @@ Run the commands below from `golang/`. These steps build and run the image local
 
   **Check:** the test job is green and its log shows the image build succeeding.
 
-  **Ready for the CI check.** I added `Build recommendations image` to the `test` job and checked the workflow YAML and Dockerfile path locally. I still need to see the new step pass in GitHub Actions after pushing.
+  **Committed, CI check pending.** `1594c87` adds `Build recommendations image` to the `test` job. I checked the workflow YAML and Dockerfile path locally. I still need to confirm the `test` job and the new build step passed in GitHub Actions.
 
   *File:* `.github/workflows/06-online_store_product_catalog_api.yaml`. *Seen in the CI interlude.*
 

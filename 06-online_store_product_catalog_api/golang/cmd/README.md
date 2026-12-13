@@ -18,4 +18,4 @@ For the Firehose transform, I start with `main.go` to see how it sets up DynamoD
 
 ## Recommendations HTTP server
 
-The [recommendations entrypoint](./recommendations/main.go) sets up the product repository and starts the HTTP server. I follow [routes.go](../internal/recommendationapi/routes.go) to see which handler and middleware run for each route. The Lambda build script skips this folder. I run it locally with Go and will package it with Docker in Lesson 10.
+The recommendations entrypoint sets up the product repository and starts the HTTP server. I follow `routes.go` to see which handler and middleware run for each route. The Lambda build script skips this folder. From `golang/`, I run `docker compose up --build` and check `http://localhost:8000/health`. I run `docker compose down` from the same directory when I finish. [Entrypoint](./recommendations/main.go) · [Routes](../internal/recommendationapi/routes.go) · [Docker Compose](../docker-compose.yaml)
