@@ -24,6 +24,7 @@ for dir in cmd/*/; do
 	name=$(basename "$dir")
 
 	# The recommendations HTTP server is built separately for Docker.
+	# The Dockerfile compiles the recommendations server.
 	if [[ "$name" == "recommendations" ]]; then
 		continue
 	fi

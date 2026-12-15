@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 8. Build the image in CI](#current-step). The workflow change is committed and awaits my GitHub Actions confirmation. The step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 9a. Create the ECR repository](#current-step). ECR lists the repository and my Terraform URL matches. My plan result still needs confirmation. I confirmed the step 8 image build and still need to confirm the overall `test` job. The step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2674,7 +2674,7 @@ terraform/
 
 1. **Where to keep ECR — agreed 2026-12-10.** Use `terraform/registry/` with separate state.
 
-   - Create and apply it manually once; keep it between sessions.
+   - Create the repository and lifecycle policy manually in 9a and 9b. Check that GitHub Actions can apply, destroy and recreate the registry in 9c before I push any images. Keep it between sessions after that check.
    - Let CI push to the existing repository before deploying the service.
    - Keep images available for later sessions and phase 5's shared dev/prod image.
    - Alternative: include ECR in the main stack and add a targeted apply in CI to create it before pushing the image.
@@ -2929,8 +2929,6 @@ Run the commands below from `golang/`. These steps build and run the image local
 
   *File:* `golang/docker-compose.yaml`. *New:* Compose, port mapping.
 
-<a id="current-step"></a>
-
 - [ ] **8. Build the image in CI.**
 
   - Add step 6's Docker build command to the workflow's `test` job, which already runs from `golang/`.
@@ -2941,13 +2939,15 @@ Run the commands below from `golang/`. These steps build and run the image local
 
   **Check:** the test job is green and its log shows the image build succeeding.
 
-  **Committed, CI check pending.** `1594c87` adds `Build recommendations image` to the `test` job. I checked the workflow YAML and Dockerfile path locally. I still need to confirm the `test` job and the new build step passed in GitHub Actions.
+  **CI image build passed, 2026-12-15.** `1594c87` adds `Build recommendations image` to the `test` job. My GitHub Actions log shows the Linux amd64 compile completed and Docker exported and tagged `recommendations:dev`. I still need to confirm the overall `test` job is green.
 
   *File:* `.github/workflows/06-online_store_product_catalog_api.yaml`. *Seen in the CI interlude.*
 
 ##### Part C — The image shelf (ECR), kept between sessions
 
 Create the repository before pushing an image. Keep this separate Terraform setup between sessions, as proposed in choice 1. Before local Terraform or AWS commands, run `export AWS_PROFILE=developer` and `aws login --profile developer`.
+
+<a id="current-step"></a>
 
 - [ ] **9a. Create the ECR repository.**
 
@@ -2963,6 +2963,8 @@ Create the repository before pushing an image. Keep this separate Terraform setu
   **Why:** the repository must exist before Docker can push an image. Separate state keeps it outside the main stack's destroy workflow, ready for the next session. *Recap from `00-setup/`:* each independent Terraform setup has its own state.
 
   **Check:** the plan shows one new ECR repository. After applying, `aws ecr describe-repositories --repository-names aws-hands-on-06-recommendations --region eu-west-1` lists it, and the Terraform output shows its URL.
+
+  **ECR and URL checks passed, 2026-12-15.** My `describe-repositories` output lists `aws-hands-on-06-recommendations` in `eu-west-1` with `IMMUTABLE` tags and `scanOnPush: true`. My `terraform output -raw repository_url` value matches the ECR URI. The Terraform files passed `terraform fmt -check`. I still need to confirm that my plan showed one repository to add.
 
   *Files:* `terraform/registry/providers.tf`, `terraform/registry/ecr.tf`, `terraform/registry/outputs.tf`. *New:* ECR.
 
@@ -2985,6 +2987,19 @@ Create the repository before pushing an image. Keep this separate Terraform setu
   **Check:** the plan adds the lifecycle policy. After applying, the preview matches the two rules; the new repository has no images to expire yet. Eligible images are removed asynchronously, within 24 hours of meeting the criteria. See [ECR lifecycle policies](https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html).
 
   *File:* `terraform/registry/ecr.tf`. *New:* lifecycle policies.
+
+- [ ] **9c. Test the registry workflow.**
+
+  - Add three manual choices to the existing tutorial workflow: `registry-test`, `registry-apply` and `registry-destroy`. Run their Terraform commands from `terraform/registry/` so that they use the registry's state.
+  - For `registry-test`, use the existing read-only OIDC role to run `terraform fmt -check`, `terraform init`, `terraform validate` and `terraform plan`.
+  - For `registry-apply` and `registry-destroy`, use the existing apply role from `main`. I finish the step 0 IAM plan and apply first so that the role has ECR permissions.
+  - After apply, check the repository and its lifecycle policy in ECR and print `repository_url`. After destroy, confirm ECR reports that the repository is gone.
+
+  **Why:** give the registry its own manual controls within the tutorial workflow. The usual `apply` and `destroy` choices continue to use the main stack's state.
+
+  **Check (mine):** before pushing any images in step 10, run `registry-test`, `registry-apply`, `registry-destroy`, then `registry-apply` again from GitHub Actions. Check that the runs pass, that destroy removes the empty repository and its policy, and that the final apply recreates both. Leave the recreated repository available for step 10.
+
+  *File:* `.github/workflows/06-online_store_product_catalog_api.yaml`. *Seen in the CI interlude:* manual Terraform jobs and OIDC roles.
 
 - [ ] **10. Build, tag and push an image manually.**
 
