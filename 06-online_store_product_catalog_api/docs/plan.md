@@ -2986,11 +2986,13 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
   **Check:** the plan adds the lifecycle policy. After applying, the preview matches the two rules; the new repository has no images to expire yet. Eligible images are removed asynchronously, within 24 hours of meeting the criteria. See [ECR lifecycle policies](https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html).
 
-  **Ready for my plan, apply and preview.** The policy uses the repository name from 9a and defines both cleanup rules in priority order. The registry files passed `terraform fmt -check`.
+  **Committed, ready for my plan, apply and preview.** `c5eff7e` adds both cleanup rules in priority order to the repository from 9a. The registry files passed `terraform fmt -check`.
 
   *File:* `terraform/registry/ecr.tf`. *New:* lifecycle policies.
 
 - [ ] **9c. Test the registry workflow.**
+
+  I write the workflow change with guidance and ask for a review of my diff.
 
   - Add three manual choices to the existing tutorial workflow: `registry-test`, `registry-apply` and `registry-destroy`. Run their Terraform commands from `terraform/registry/` so that they use the registry's state.
   - For `registry-test`, use the existing read-only OIDC role to run `terraform fmt -check`, `terraform init`, `terraform validate` and `terraform plan`.
