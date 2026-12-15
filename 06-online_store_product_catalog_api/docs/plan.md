@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 9a. Create the ECR repository](#current-step). ECR lists the repository and my Terraform URL matches. My plan result still needs confirmation. I confirmed the step 8 image build and still need to confirm the overall `test` job. The step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 9b. Add the lifecycle policy](#current-step). The policy is ready for my Terraform plan, apply and preview. My 9a plan result, the overall step 8 `test` job, the step 0 checks and my Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2947,8 +2947,6 @@ Run the commands below from `golang/`. These steps build and run the image local
 
 Create the repository before pushing an image. Keep this separate Terraform setup between sessions, as proposed in choice 1. Before local Terraform or AWS commands, run `export AWS_PROFILE=developer` and `aws login --profile developer`.
 
-<a id="current-step"></a>
-
 - [ ] **9a. Create the ECR repository.**
 
   - Add `terraform/registry/` with its own Terraform configuration.
@@ -2968,6 +2966,8 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
   *Files:* `terraform/registry/providers.tf`, `terraform/registry/ecr.tf`, `terraform/registry/outputs.tf`. *New:* ECR.
 
+<a id="current-step"></a>
+
 - [ ] **9b. Add the lifecycle policy.**
 
   - Add `aws_ecr_lifecycle_policy` for this repository in `terraform/registry/ecr.tf`.
@@ -2985,6 +2985,8 @@ Create the repository before pushing an image. Keep this separate Terraform setu
   **Why:** stored images accumulate and incur storage charges. Keeping a count of tagged images preserves recent versions even after a long break; an age-only rule could remove the last good image.
 
   **Check:** the plan adds the lifecycle policy. After applying, the preview matches the two rules; the new repository has no images to expire yet. Eligible images are removed asynchronously, within 24 hours of meeting the criteria. See [ECR lifecycle policies](https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html).
+
+  **Ready for my plan, apply and preview.** The policy uses the repository name from 9a and defines both cleanup rules in priority order. The registry files passed `terraform fmt -check`.
 
   *File:* `terraform/registry/ecr.tf`. *New:* lifecycle policies.
 
