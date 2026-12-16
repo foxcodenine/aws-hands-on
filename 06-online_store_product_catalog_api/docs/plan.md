@@ -3003,6 +3003,10 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
   **Check (mine):** before pushing any images in step 10, run `registry-test`, `registry-apply`, `registry-destroy`, then `registry-apply` again from GitHub Actions. Check that the runs pass, that destroy removes the empty repository and its policy, and that the final apply recreates both. Leave the recreated repository available for step 10.
 
+  **Workflow check in progress, 2026-12-16.** My `registry-test` run passed. The first `registry-apply` run refreshed the existing repository and planned one lifecycle policy addition. AWS denied `ecr:PutLifecyclePolicy` for the apply role, so Terraform could not create the policy. The step 0 setup already includes `ecr:*` in Git.
+
+  I reported a successful apply before trying `registry-destroy`. The destroy job stopped during init because its command included the extra argument `can`. I need to remove that argument, rerun `registry-destroy`, and confirm the repository is gone before recreating it with `registry-apply`.
+
   *File:* `.github/workflows/06-online_store_product_catalog_api.yaml`. *Seen in the CI interlude:* manual Terraform jobs and OIDC roles.
 
 - [ ] **10. Build, tag and push an image manually.**

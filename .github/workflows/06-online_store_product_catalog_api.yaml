@@ -343,6 +343,6 @@ jobs:
     - name: Setup Terraform
       uses: hashicorp/setup-terraform@v4
     - name: Init
-      run: terraform init   can 
+      run: terraform init 
     - name: Destroy
       run: terraform destroy -auto-approve
