@@ -13,6 +13,9 @@ on:
         options:
           - "apply"
           - "destroy"
+          - "registry-test"
+          - "registry-apply"
+          - "registry-destroy"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -21,16 +24,19 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    if: ${{ inputs.action != 'destroy' }}
+    if: ${{ github.event_name == 'push' || inputs.action == 'apply' }}
+
     services:
       dynamodb-local:
         image: amazon/dynamodb-local:latest
         ports:
           - 8000:8000
 
-      # A throwaway Valkey for the cache's integration tests - version 8, the
-      # same major version as ElastiCache's. The health check makes GitHub wait
-      # until it answers PING before any step runs.
+      # Start a temporary Valkey container for the cache integration tests.
+      # The tests connect to localhost:6379. Valkey 8 matches our ElastiCache version.
+      # GitHub Actions waits for Valkey to answer PING with PONG before running steps.
+      # Docker checks every 2 seconds, waits up to 2 seconds for a reply,
+      # and marks the container unhealthy after 10 failed checks in a row.
       valkey:
         image: valkey/valkey:8
         ports:
@@ -57,10 +63,18 @@ jobs:
       - name: Vet
         run: go vet -tags unit ./...
 
-      # Fails if any Go file is not formatted, and names the files in the log.
-      # gofmt -l only lists them and never fails by itself, so test -z does the
-      # failing: it passes only when that list is empty.
-      # Fix locally with: gofmt -w .
+      # This step checks whether any Go files need formatting.
+
+      # 1. gofmt -l . lists the Go files in this directory and its subdirectories
+      #    that need formatting. $(...) captures that list as text.
+      # 2. test -z passes when the captured text is empty. This means gofmt
+      #    found no files to fix. Listing unformatted files is a successful
+      #    operation for gofmt, so test -z checks the list itself.
+      # 3. || runs the right-hand side when that check fails. gofmt -l . runs
+      #    again to print the filenames in the CI log. If it prints the list
+      #    successfully, && runs exit 1 to mark the step as failed.
+      # To fix the files locally, run gofmt -w . from golang/.
+
       - name: Check formatting
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
 
@@ -90,7 +104,8 @@ jobs:
 
   plan:
     runs-on: ubuntu-latest
-    if: ${{ inputs.action != 'destroy' }}
+    if: ${{ github.event_name == 'push' || inputs.action == 'apply' }}
+
 
     needs: [test]
 
@@ -230,5 +245,104 @@ jobs:
     - name: Init
       run: terraform init
 
+    - name: Destroy
+      run: terraform destroy -auto-approve
+
+  
+  registry-test:
+    
+    runs-on: ubuntu-latest
+    if: ${{  inputs.action == 'registry-test' }}
+
+    defaults:
+      run:
+        working-directory: 06-online_store_product_catalog_api/terraform/registry
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v6
+      with:
+        role-to-assume: arn:aws:iam::725211237961:role/aws-hands-on-github-actions
+        aws-region: eu-west-1
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v4
+    - name: Check formatting
+      run: terraform fmt -check
+    - name: Init
+      run: terraform init      
+    - name: Validate
+      run: terraform validate      
+    - name: plan
+      run: terraform plan   
+  
+  registry-apply:
+    
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'registry-apply'
+
+    defaults:
+      run:
+        working-directory: 06-online_store_product_catalog_api/terraform/registry
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v6
+      with:
+        role-to-assume: arn:aws:iam::725211237961:role/aws-hands-on-github-actions-apply
+        aws-region: eu-west-1
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v4
+    - name: Check formatting
+      run: terraform fmt -check
+    - name: Init
+      run: terraform init      
+    - name: Validate
+      run: terraform validate      
+    - name: Apply
+      run: terraform apply -auto-approve
+    - name: Show registry URL
+      run: terraform output -raw repository_url
+
+  
+  registry-destroy:
+    
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'registry-destroy'
+
+    defaults:
+      run:
+        working-directory: 06-online_store_product_catalog_api/terraform/registry
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v6
+      with:
+        role-to-assume: arn:aws:iam::725211237961:role/aws-hands-on-github-actions-apply
+        aws-region: eu-west-1
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v4
+    - name: Init
+      run: terraform init   can 
     - name: Destroy
       run: terraform destroy -auto-approve
