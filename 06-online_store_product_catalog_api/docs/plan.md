@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 9b. Add the lifecycle policy](#current-step). The policy is ready for my Terraform plan, apply and preview. My 9a plan result, the overall step 8 `test` job, the step 0 checks and my Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 9b. Add the lifecycle policy](#current-step). My Terraform plan passed. The apply and preview are still open, along with my 9a plan result, the overall step 8 `test` job, the step 0 checks and my Lesson 9 step 4a code review.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2986,7 +2986,7 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
   **Check:** the plan adds the lifecycle policy. After applying, the preview matches the two rules; the new repository has no images to expire yet. Eligible images are removed asynchronously, within 24 hours of meeting the criteria. See [ECR lifecycle policies](https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html).
 
-  **Committed, ready for my plan, apply and preview.** `c5eff7e` adds both cleanup rules in priority order to the repository from 9a. The registry files passed `terraform fmt -check`.
+  **Plan check passed, 2026-12-16.** My Terraform plan shows one addition, `aws_ecr_lifecycle_policy.recommendations`, with zero changes or destroys. It targets the existing `aws-hands-on-06-recommendations` repository in `eu-west-1` and shows both expiration rules in the expected priority order. The registry files in `c5eff7e` passed `terraform fmt -check`. My apply and preview checks are still open.
 
   *File:* `terraform/registry/ecr.tf`. *New:* lifecycle policies.
 
