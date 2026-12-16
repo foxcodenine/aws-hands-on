@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 9b. Add the lifecycle policy](#current-step). My Terraform plan passed. The apply and preview are still open, along with my 9a plan result, the overall step 8 `test` job, the step 0 checks and my Lesson 9 step 4a code review.
+**Continue here:** [Lesson 10 — 10b. Build, tag and push the first image locally](#current-step). My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2933,7 +2933,7 @@ Run the commands below from `golang/`. These steps build and run the image local
 
   - Add step 6's Docker build command to the workflow's `test` job, which already runs from `golang/`.
   - Build the image on pushes that match 06's path filter, on any branch.
-  - Keep this step as a build check; add the ECR push in the later deployment steps.
+  - Keep this step as a build check. Add the ECR push in step 10c.
 
   **Why:** a broken Dockerfile should fail the test job before deployment. *Recap from the CI interlude:* the test job runs on matching pushes; deployment is a manual workflow action.
 
@@ -2966,9 +2966,7 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
   *Files:* `terraform/registry/providers.tf`, `terraform/registry/ecr.tf`, `terraform/registry/outputs.tf`. *New:* ECR.
 
-<a id="current-step"></a>
-
-- [ ] **9b. Add the lifecycle policy.**
+- [x] **9b. Add the lifecycle policy.**
 
   - Add `aws_ecr_lifecycle_policy` for this repository in `terraform/registry/ecr.tf`.
   - Use the course's two cleanup rules:
@@ -2980,17 +2978,17 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
   - Set `tagPatternList = ["*"]` on the tagged rule; ECR requires a tag pattern or prefix for tagged-image rules.
   - Plan and apply this change from `terraform/registry/`.
-  - Open the repository's lifecycle policy preview in the ECR console and inspect which images would expire.
+  - Verify both rules in the ECR console and check that the new repository is empty.
 
   **Why:** stored images accumulate and incur storage charges. Keeping a count of tagged images preserves recent versions even after a long break; an age-only rule could remove the last good image.
 
-  **Check:** the plan adds the lifecycle policy. After applying, the preview matches the two rules; the new repository has no images to expire yet. Eligible images are removed asynchronously, within 24 hours of meeting the criteria. See [ECR lifecycle policies](https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html).
+  **Check:** the plan adds the lifecycle policy. After applying, both rules appear in ECR and the new repository has no images to expire. A lifecycle preview shows which existing images would expire. Eligible images are removed asynchronously, within 24 hours of meeting the criteria. [ECR lifecycle policies](https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html)
 
-  **Plan check passed, 2026-12-16.** My Terraform plan shows one addition, `aws_ecr_lifecycle_policy.recommendations`, with zero changes or destroys. It targets the existing `aws-hands-on-06-recommendations` repository in `eu-west-1` and shows both expiration rules in the expected priority order. The registry files in `c5eff7e` passed `terraform fmt -check`. My apply and preview checks are still open.
+  **Check passed, 2026-12-16.** My Terraform plan showed one lifecycle policy addition with zero changes or destroys. The registry files in `c5eff7e` passed `terraform fmt -check`. After the final `registry-apply`, I confirmed both rules in ECR for `aws-hands-on-06-recommendations` in `eu-west-1`. The Images tab was empty, so there were no images to expire.
 
   *File:* `terraform/registry/ecr.tf`. *New:* lifecycle policies.
 
-- [ ] **9c. Test the registry workflow.**
+- [x] **9c. Test the registry workflow.**
 
   I write the workflow change with guidance and ask for a review of my diff.
 
@@ -3005,24 +3003,53 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
   **Workflow check in progress, 2026-12-16.** My `registry-test` run passed. The first `registry-apply` run refreshed the existing repository and planned one lifecycle policy addition. AWS denied `ecr:PutLifecyclePolicy` for the apply role, so Terraform could not create the policy. The step 0 setup already includes `ecr:*` in Git.
 
-  I reported a successful apply before trying `registry-destroy`. The destroy job stopped during init because its command included the extra argument `can`. I need to remove that argument, rerun `registry-destroy`, and confirm the repository is gone before recreating it with `registry-apply`.
+  **Workflow check passed, 2026-12-16.** I reported a successful apply before trying `registry-destroy`. The first destroy job stopped during init because its command included the extra argument `can`. Commit `ec9b527` removed it, and I confirmed the destroy retry succeeded. I saw the repository disappear from ECR after destroy and reappear after the final apply. I confirmed the recreated lifecycle policy has both planned rules and left the repository available for step 10.
 
   *File:* `.github/workflows/06-online_store_product_catalog_api.yaml`. *Seen in the CI interlude:* manual Terraform jobs and OIDC roles.
 
-- [ ] **10. Build, tag and push an image manually.**
+**Step 10 — Build, tag and push an image.** Push once locally, then do the same thing through GitHub Actions while I’m still working on ECR.
+
+- [x] **10a. Find the registry and log Docker in.**
 
   - Add `scripts/push-recommendations-image.sh`.
   - Read the account ID with `aws sts get-caller-identity` and use `eu-west-1` to form the registry address.
   - Log Docker in with `aws ecr get-login-password --region eu-west-1 | docker login --username AWS --password-stdin <registry-address>`.
+  - Print the repository URL so I can check it against the ECR console.
+
+  **Why:** Docker needs ECR registry credentials. The AWS CLI uses the current IAM identity to obtain a password valid for **12 hours**. Docker uses it with username `AWS`. [ECR authentication](https://docs.aws.amazon.com/AmazonECR/latest/userguide/registry_auth.html)
+
+  **Check (mine)** — Run `./scripts/push-recommendations-image.sh` from the tutorial 06 directory after signing in to AWS. Confirm Docker prints `Login Succeeded` and the URL matches the recommendations repository.
+
+  **Passed, 2026-12-16.** Docker printed `Login Succeeded` and the script printed the expected URL for `aws-hands-on-06-recommendations` in `eu-west-1`.
+
+  *File:* `scripts/push-recommendations-image.sh`. *New:* ECR login.
+
+<a id="current-step"></a>
+
+- [ ] **10b. Build, tag and push the first image locally.**
+
+  - Extend the script from 10a with the image build and push.
   - Build the image using Part B's Dockerfile, `golang/` build context and `linux/amd64` platform.
   - Give each build a unique `local-<date-time>` tag and tag the image as `<repository-url>:<tag>`.
   - Push that image with `docker push` and print the tag for the later deployment step.
 
-  **Why:** Docker needs ECR registry credentials. The AWS CLI uses the current IAM identity to obtain a password valid for **12 hours**; Docker uses it with username `AWS`. The repository URL in the image name tells Docker where to push. See [ECR authentication](https://docs.aws.amazon.com/AmazonECR/latest/userguide/registry_auth.html).
+  **Why:** The repository URL in the image name tells Docker where to push. The unique tag identifies the build I will deploy.
 
   **Check:** run the script and confirm its printed tag appears in `aws ecr list-images --repository-name aws-hands-on-06-recommendations --region eu-west-1`. Repeat after a source change with a new tag: unchanged layers report `Layer already exists`, while changed layers are uploaded.
 
-  *File:* `scripts/push-recommendations-image.sh`. *New:* ECR login, image tagging and pushing.
+  *File:* `scripts/push-recommendations-image.sh`. *New:* image tagging and pushing.
+
+- [ ] **10c. Build, tag and push the image from GitHub Actions.**
+
+  - Add a manual `registry-push` choice in the tutorial workflow. Run the job from `main` using the existing apply role from step 0.
+  - Use the same Dockerfile, `golang/` build context and `linux/amd64` target as for the local push. Tag the image with `github.sha` so it identifies the source commit.
+  - Check ECR for the commit tag. Reuse an existing image. For a missing tag, log in with [the ECR login action](https://github.com/aws-actions/amazon-ecr-login) and build and push the image. Report other lookup errors as failures.
+
+  **Why:** I can compare the local login and push with how the workflow does the same job. Reusing an existing commit tag lets me rerun the workflow with immutable tags.
+
+  **Check (mine)** — Run `registry-push` on `main` and confirm ECR contains the commit tag. Run it again for the same commit and confirm it reuses that image.
+
+  *File:* `.github/workflows/06-online_store_product_catalog_api.yaml`. *Seen in step 9c:* manual jobs and OIDC roles.
 
 ##### Part D — The switch, and the network: a front door and a way out
 
@@ -3335,16 +3362,14 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 
   *File:* the workflow. *New:* a `choice` input feeding Terraform.
 
-- [ ] **22b. Prepare the image in the apply job.**
+- [ ] **22b. Connect the image job to Fargate apply.**
 
   - Keep the Go build before `terraform apply`.
-  - After assuming the existing apply role, run the image steps only when `inputs.recommendations_platform == 'fargate'`.
-  - Check ECR for an image tagged with `github.sha`. Reuse it if present; build and push only when that tag is missing. Fail the job on other lookup errors.
-  - For a missing tag, log in with `aws-actions/amazon-ecr-login`, then build and push using Part B's Dockerfile, `golang/` context and `linux/amd64` platform.
-  - Apply with the selected platform and that same commit tag.
+  - Reuse the image job from step 10c for manual apply runs with `recommendations_platform == 'fargate'`. Wait for it to have the commit-tagged image ready before Terraform starts.
+  - Pass that commit tag into Terraform. Keep apply available with `none` while the image job is skipped.
   - Keep the existing product seed step after apply.
 
-  **Why:** the image must exist before ECS starts the service. Reusing a tag lets the same commit be deployed again without trying to overwrite Part C's immutable tag. See [ECR tag immutability](https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-tag-mutability.html) and the [ECR login action](https://github.com/aws-actions/amazon-ecr-login).
+  **Why:** ECS needs the image before it starts the service. The apply workflow can use the image job I already tested in step 10c.
 
   **Check:** applying with `fargate` succeeds and ECR contains the commit tag. Repeating the run for the same commit reuses that image. With `none`, the image steps are skipped.
 
