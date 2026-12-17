@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 10b. Build, tag and push the first image locally](#current-step). My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 10c. Build, tag and push the image from GitHub Actions](#current-step). My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3024,9 +3024,7 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
   *File:* `scripts/push-recommendations-image.sh`. *New:* ECR login.
 
-<a id="current-step"></a>
-
-- [ ] **10b. Build, tag and push the first image locally.**
+- [x] **10b. Build, tag and push the first image locally.**
 
   - Extend the script from 10a with the image build and push.
   - Build the image using Part B's Dockerfile, `golang/` build context and `linux/amd64` platform.
@@ -3037,7 +3035,11 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
   **Check:** run the script and confirm its printed tag appears in `aws ecr list-images --repository-name aws-hands-on-06-recommendations --region eu-west-1`. Repeat after a source change with a new tag: unchanged layers report `Layer already exists`, while changed layers are uploaded.
 
+  **Passed, 2026-12-16.** I saw both tags in ECR, `local-20261216-180130-001580642` and `local-20261216-181604-598166539`. On the second push, Docker reported `Layer already exists` for unchanged layers and `35df3a16422b: Pushed` for the new layer.
+
   *File:* `scripts/push-recommendations-image.sh`. *New:* image tagging and pushing.
+
+<a id="current-step"></a>
 
 - [ ] **10c. Build, tag and push the image from GitHub Actions.**
 
