@@ -61,7 +61,7 @@ func imageTagExists(repository string, tag string) (bool, error) {
 		return false, fmt.Errorf("read ECR image list: %w", err)
 	}
 
-	// The workflow uses the full commit SHA as the tag, so look for an exact match.
+	// Match the entire tag, including any prefix supplied by the workflow.
 	for _, image := range images.ImageIDs {
 		if image.Tag == tag {
 			return true, nil

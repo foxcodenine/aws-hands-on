@@ -2689,7 +2689,7 @@ terraform/
 3. **How to identify an image — agreed 2026-12-10.** Use unique, immutable tags.
 
    - Give each new image a new tag and configure ECR to reject overwriting tags.
-   - Use `github.sha` in CI and `local-<date-time>` for manual builds.
+   - Use `git-${{ github.sha }}` in CI and `local-<date-time>` for manual builds.
    - Pass that tag into the task definition so Terraform sees the change and ECS deploys a new revision.
    - Avoid `:latest`: pushing new contents under an unchanged tag alone gives Terraform no task-definition change to deploy, similar to lesson 3's stale Go binary problem.
 
@@ -3044,7 +3044,7 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 - [ ] **10c. Build, tag and push the image from GitHub Actions.**
 
   - Add a manual `registry-push` choice in the tutorial workflow. Run the job from `main` using the existing apply role from step 0.
-  - Use the same Dockerfile, `golang/` build context and `linux/amd64` target as for the local push. Tag the image with `github.sha` so it identifies the source commit.
+  - Use the same Dockerfile, `golang/` build context and `linux/amd64` target as for the local push. Tag the image with `git-${{ github.sha }}` so it identifies the source commit.
   - Check ECR for the commit tag. Reuse an existing image. For a missing tag, log in with [the ECR login action](https://github.com/aws-actions/amazon-ecr-login) and build and push the image. Report other lookup errors as failures.
 
   **Why:** I can compare the local login and push with how the workflow does the same job. Reusing an existing commit tag lets me rerun the workflow with immutable tags.
@@ -3355,7 +3355,7 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
   - Explain in its description: switch through `none` before changing platforms; `ec2` is available after lesson 11.
   - On a manual run, pass the selected platform to the plan and apply jobs with `-var`.
   - On a matching push, have the plan job use `fargate` to check this lesson's configuration.
-  - Pass `github.sha` as `recommendations_image_tag` in both plan and apply.
+  - Pass `git-${{ github.sha }}` as `recommendations_image_tag` in both plan and apply.
   - Keep the destroy job working from the main stack's state, without platform or image-tag arguments. The registry has separate state and stays outside this destroy.
 
   **Why:** the dropdown supplies the same platform choice as the local Terraform command. A plan can refer to the commit's image tag before it is pushed: it reads the repository metadata but does not start a task or download that image.

@@ -1,6 +1,6 @@
 # Does ECR already have an image for this commit?
 
-I use the full Git commit SHA as the image tag. If I rerun the workflow for the same commit, I can reuse the image already in Amazon Elastic Container Registry (ECR).
+In the job’s `env` section, I set `REPOSITORY` to `aws-hands-on-06-recommendations` and `IMAGE_TAG` to `git-${{ github.sha }}`. If I rerun the workflow for the same commit, I can reuse the image already in Amazon Elastic Container Registry (ECR).
 
 ## Files in this action
 
@@ -19,8 +19,8 @@ In the [tutorial workflow](../../workflows/06-online_store_product_catalog_api.y
   id: check-image
   uses: ./.github/actions/check-ecr-image
   with:
-    repository: aws-hands-on-06-recommendations
-    image-tag: ${{ github.sha }}
+    repository: ${{ env.REPOSITORY }}
+    image-tag: ${{ env.IMAGE_TAG }}
 ```
 
 I use the step ID `check-image` to read its `exists` output. I add this condition to the Docker login, build and push steps so they run only when the tag is missing.
@@ -73,8 +73,8 @@ Here’s an example of the JSON in `output`. I’ve shortened the tags and diges
 ```json
 {
   "imageIds": [
-    {"imageDigest": "sha256:123...", "imageTag": "abc123"},
-    {"imageDigest": "sha256:456...", "imageTag": "def456"}
+    {"imageDigest": "sha256:123...", "imageTag": "git-abc123"},
+    {"imageDigest": "sha256:456...", "imageTag": "git-def456"}
   ]
 }
 ```
@@ -119,8 +119,8 @@ var images ImageList
 With the example above, I can read the two tags like this.
 
 ```go
-images.ImageIDs[0].Tag // "abc123"
-images.ImageIDs[1].Tag // "def456"
+images.ImageIDs[0].Tag // "git-abc123"
+images.ImageIDs[1].Tag // "git-def456"
 ```
 
 ## 5. Look for an exact match
@@ -139,8 +139,8 @@ The loop stops as soon as it finds the tag. It reaches `return false, nil` only 
 
 | Tag I look for | Go returns | Workflow decision |
 |---|---|---|
-| `abc123` or `def456` | `true, nil` | Reuse the image. |
-| `xyz789` | `false, nil` | Build and push an image. |
+| `git-abc123` or `git-def456` | `true, nil` | Reuse the image. |
+| `git-xyz789` | `false, nil` | Build and push an image. |
 | Any tag when AWS denies access | `false, error` | Stop the job. |
 
 ## How the answer reaches the workflow

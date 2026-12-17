@@ -351,6 +351,10 @@ jobs:
   registry-push:
     runs-on: ubuntu-latest
     if: ${{  github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'registry-push' }}
+    env:
+      REPOSITORY: aws-hands-on-06-recommendations
+      IMAGE_TAG: git-${{ github.sha }}
+
     defaults:
       run:
         working-directory: "06-online_store_product_catalog_api/golang"
@@ -376,7 +380,29 @@ jobs:
       id: check-image
       uses: ./.github/actions/check-ecr-image
       with:
-        repository: aws-hands-on-06-recommendations
-        image-tag: ${{ github.sha }}
+        repository: ${{ env.REPOSITORY }}
+        image-tag: ${{ env.IMAGE_TAG }}
 
+    - name: Log in to Amazon ECR
+      id: login-ecr
+      if: steps.check-image.outputs.exists == 'false'
+      uses: aws-actions/amazon-ecr-login@v2
 
+    - name: Build recommendations image
+      if: steps.check-image.outputs.exists == 'false'
+      env:
+        REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+      run: |
+        docker build \
+          --platform linux/amd64 \
+          --file cmd/recommendations/Dockerfile \
+          --tag "$REGISTRY/$REPOSITORY:$IMAGE_TAG" \
+          .
+
+    - name: Push recommendations image to ECR
+      if: steps.check-image.outputs.exists == 'false'
+      env:
+        REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+      run: |
+        docker push "$REGISTRY/$REPOSITORY:$IMAGE_TAG"
+        echo "Pushed $REGISTRY/$REPOSITORY:$IMAGE_TAG"
