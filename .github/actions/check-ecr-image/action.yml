@@ -1,0 +1,29 @@
+name: Check ECR image tag
+description: Check whether an image tag exists in an ECR repository.
+
+inputs:
+  repository:
+    description: ECR repository name
+    required: true
+  image-tag:
+    description: Image tag to look up
+    required: true
+
+outputs:
+  exists:
+    description: Whether the image tag exists
+    value: ${{ steps.lookup.outputs.exists }}
+
+runs:
+  using: composite
+  steps:
+    - name: Look up the tag
+      id: lookup
+      shell: bash
+      env:
+        ECR_REPOSITORY: ${{ inputs.repository }}
+        IMAGE_TAG: ${{ inputs.image-tag }}
+      run: |
+        image_exists=$(go run "$GITHUB_ACTION_PATH/main.go" "$ECR_REPOSITORY" "$IMAGE_TAG")
+        echo "Image tag $IMAGE_TAG exists in $ECR_REPOSITORY ($image_exists)"
+        echo "exists=$image_exists" >> "$GITHUB_OUTPUT"

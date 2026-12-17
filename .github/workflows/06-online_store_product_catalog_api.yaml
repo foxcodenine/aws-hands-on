@@ -16,6 +16,7 @@ on:
           - "registry-test"
           - "registry-apply"
           - "registry-destroy"
+          - "registry-push"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -346,3 +347,36 @@ jobs:
       run: terraform init 
     - name: Destroy
       run: terraform destroy -auto-approve
+
+  registry-push:
+    runs-on: ubuntu-latest
+    if: ${{  github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'registry-push' }}
+    defaults:
+      run:
+        working-directory: "06-online_store_product_catalog_api/golang"
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+    - name: Setup Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: 06-online_store_product_catalog_api/golang/go.mod
+        cache: false
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v6
+      with:
+        role-to-assume: arn:aws:iam::725211237961:role/aws-hands-on-github-actions-apply
+        aws-region: eu-west-1
+    - name: Check whether this commit has an image
+      id: check-image
+      uses: ./.github/actions/check-ecr-image
+      with:
+        repository: aws-hands-on-06-recommendations
+        image-tag: ${{ github.sha }}
+
+
