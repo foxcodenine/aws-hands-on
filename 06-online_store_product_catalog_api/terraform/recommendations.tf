@@ -13,10 +13,28 @@ resource "aws_eip" "nat" {
   count = local.recommendations_on ? 1 : 0
 
   # Reserve the address for use with VPC resources.
-  # We'll assign it to our NAT gateway when we create the gateway in step 11c.2.
   domain = "vpc"
 
   tags = {
     Name = "${local.name}-nat-eip"
+  }
+}
+
+# The NAT gateway lets private resources make outgoing internet requests.
+resource "aws_nat_gateway" "recommendations" {
+  count = local.recommendations_on ? 1 : 0
+
+  # Place the gateway in public subnet A so it can reach the internet gateway.
+  connectivity_type = "public"
+  subnet_id         = aws_subnet.public["eu-west-1a"].id
+
+  # The Elastic IP uses count, so [0] selects the one address we reserved.
+  allocation_id = aws_eip.nat[0].id
+
+  # Attach the internet gateway to the VPC before creating the NAT gateway.
+  depends_on = [aws_internet_gateway.main]
+
+  tags = {
+    Name = "${local.name}-nat"
   }
 }

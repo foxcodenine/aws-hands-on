@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 11c.1. Allocate an Elastic IP when a platform is selected](#current-step). My 11a.1–11a.3 and 11b plan checks, 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 11c.2. Create the public NAT gateway](#current-step). My 11a.1–11a.3, 11b and 11c.1 plan checks, 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3121,8 +3121,6 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
 **Checks for 11c.1–11c.3** — At each substep, compare `terraform plan` (default `none`) with `terraform plan -var='recommendations_platform=fargate'`. Use `count = local.recommendations_on ? 1 : 0` on each new resource. A count of 1 creates one instance and 0 leaves it out.
 
-<a id="current-step"></a>
-
 - [ ] **11c.1. Allocate an Elastic IP when a platform is selected.**
 
   - Add an Elastic IP for the VPC using the conditional count above.
@@ -3135,6 +3133,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   *File:* `terraform/recommendations.tf`. *New:* Elastic IP and conditional resources with `count`.
 
+<a id="current-step"></a>
+
 - [ ] **11c.2. Create the public NAT gateway.**
 
   - Create one conditional NAT gateway in the public subnet in `eu-west-1a`. Assign the Elastic IP from 11c.1.
@@ -3142,6 +3142,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
   **Why:** the NAT gateway lets private tasks initiate internet connections and receive replies. I’ll use one gateway to limit learning costs. Once both private subnets use it, their internet access depends on its availability zone. [NAT gateway availability](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html)
 
   **Check (mine)** — Confirm the default plan omits the gateway and address. In the Fargate plan, check that one public NAT gateway uses the planned address and public subnet in `eu-west-1a`.
+
+  **Ready for my plan check.** I configured `aws_nat_gateway.recommendations` in public subnet A with the Elastic IP from 11c.1. The route from the private subnets comes in 11c.3.
 
   *File:* `terraform/recommendations.tf`. *New:* public NAT gateway.
 

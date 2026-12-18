@@ -133,7 +133,7 @@ where needed rather than repeating those details in every diagram.
 
 ## Recommendations networking
 
-34. **[Public and private networking](./34-public-and-private-networking.md) — route tables and subnets.** My Step 11a design shows which subnets use the internet gateway and which keep the VPC’s main route table. I’ll add the NAT gateway, load balancer and Fargate tasks as I build them.
+34. **[Public and private networking](./34-public-and-private-networking.md) — route tables and subnets.** My Step 11a design shows which subnets use the internet gateway and which keep the VPC’s main route table. The Step 11c example follows a private Fargate task’s request and reply through the NAT gateway and internet gateway.
 
 ## Where I want to start
 

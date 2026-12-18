@@ -23,7 +23,7 @@
 
 I’ve drawn the two route tables separately because only the public route table will have a route to the internet gateway. All four subnets belong to the same VPC.
 
-## Which route table does each subnet use?
+## Step 11a — Which route table does each subnet use?
 
 Follow the dotted lines from each subnet to its route table. The solid arrows show where selected routes lead.
 
@@ -31,21 +31,21 @@ Follow the dotted lines from each subnet to its route table. The solid arrows sh
 flowchart TB
     subgraph vpc["VPC · 10.0.0.0/16 · eu-west-1"]
         subgraph a["eu-west-1a"]
-            pubA["Public A · planned<br/>10.0.101.0/24"]
+            pubA["Public A<br/>10.0.101.0/24"]
             privA["Private A<br/>10.0.1.0/24"]
         end
         subgraph b["eu-west-1b"]
-            pubB["Public B · planned<br/>10.0.102.0/24"]
+            pubB["Public B<br/>10.0.102.0/24"]
             privB["Private B<br/>10.0.2.0/24"]
         end
 
-        pubA -.-> publicRT["Public route table · planned"]
+        pubA -.-> publicRT["Public<br/>route table"]
         pubB -.-> publicRT
-        privA -.-> mainRT["Main route table<br/>No default internet route"]
+        privA -.-> mainRT["Main route table<br/>No default<br/>route"]
         privB -.-> mainRT
 
-        publicRT -->|"0.0.0.0/0"| igw["Internet gateway · planned"]
-        mainRT -->|"DynamoDB destinations"| endpoint["DynamoDB gateway endpoint"]
+        publicRT -->|"0.0.0.0/0"| igw["Internet<br/>gateway"]
+        mainRT -->|"DynamoDB"| endpoint["DynamoDB<br/>Gateway VPC<br/>Endpoint"]
     end
     igw --> internet["Internet"]
     endpoint --> db["DynamoDB"]
@@ -109,3 +109,81 @@ AWS picks the most specific matching route. Once Public A uses this table, I can
 ## What I’ll check in the Terraform plan
 
 I’ll look for the internet gateway, two public subnets, one public route table, its default route and two subnet associations. I’ll check that the default route goes on the public table and that the private subnets keep using the main table.
+
+## Step 11c — How a private task will reach the internet
+
+NAT stands for **Network Address Translation**.
+
+### Why do we need it?
+
+Our Fargate tasks will have private IP addresses. In our setup, they need internet access to download Docker images from ECR and send logs to CloudWatch.
+
+The NAT Gateway allows them to make outgoing requests and receive responses without exposing them directly to incoming internet connections.
+
+### Step 11c.3 — Planned routes with Fargate or EC2 enabled
+
+In 11c.2, I configured the NAT gateway in Public A with an Elastic IP. The **orange arrow** shows the route I still need to add in 11c.3. Both private subnets will share it. With the platform set to `none`, the Step 11a diagram applies.
+
+```mermaid
+flowchart TB
+    subgraph network["VPC · 10.0.0.0/16 · eu-west-1"]
+        privateA["Private A<br/>10.0.1.0/24"] -.-> mainTable["Main<br/>route table"]
+        privateB["Private B<br/>10.0.2.0/24"] -.-> mainTable
+
+        subgraph publicA["Public A · 10.0.101.0/24"]
+            nat["NAT gateway<br/>+ Elastic IP"]
+        end
+
+        mainTable -->|"0.0.0.0/0"| nat
+        mainTable -->|"DynamoDB"| ddbEndpoint["DynamoDB<br/>Gateway VPC<br/>Endpoint"]
+        nat --> publicTable["Public<br/>route table"]
+        publicB["Public B<br/>10.0.102.0/24"] -.-> publicTable
+        publicTable -->|"0.0.0.0/0"| gateway["Internet<br/>gateway"]
+    end
+    gateway --> web["Internet"]
+    ddbEndpoint --> dynamo["DynamoDB"]
+    linkStyle 2 stroke:#d97706,stroke-width:3px
+```
+
+The NAT gateway uses Public A’s route table to reach the internet gateway. DynamoDB traffic still takes the more specific route through the DynamoDB endpoint.
+
+### How it works
+
+```text
+              Internet
+                  ↑
+          Internet Gateway
+                  ↑
+            NAT Gateway
+           54.72.123.45
+           (Public Subnet)
+                  ↑
+          Main Route Table
+                  ↑
+           Fargate Task
+            10.0.1.25
+          (Private Subnet)
+```
+
+In this example, `10.0.1.25` is the task’s private IP address and `54.72.123.45` is the NAT Gateway’s public address, called an Elastic IP.
+
+### Internet Gateway vs NAT Gateway
+
+| | Internet Gateway | NAT Gateway |
+|---|---|---|
+| Purpose | Connects a VPC to the internet | Provides outbound access for private resources |
+| Location | Attached to the VPC | Inside a public subnet (in our setup) |
+| Outgoing connections | Yes | Yes |
+| Unsolicited incoming connections | Possible with proper configuration | No |
+
+### A simple example
+
+Imagine your Fargate task wants to download something from the internet.
+
+1. The task sends a request to the NAT Gateway.
+2. The NAT Gateway replaces the task’s private IP address with its own private IP address.
+3. The Internet Gateway translates the NAT Gateway’s private address to its Elastic IP.
+4. The destination sees the Elastic IP.
+5. The response travels back to the Fargate task.
+
+**The private task can initiate a connection to the internet, but someone on the internet cannot initiate a connection to the task through the NAT Gateway.**
