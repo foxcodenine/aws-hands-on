@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 11b. Add the platform switch](#current-step). My 11a.1–11a.3 plan checks, 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 11c.1. Allocate an Elastic IP when a platform is selected](#current-step). My 11a.1–11a.3 and 11b plan checks, 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3105,8 +3105,6 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   *File:* `terraform/vpc.tf`. *New:* explicit route table associations.
 
-<a id="current-step"></a>
-
 - [ ] **11b. Add the platform switch.**
 
   - Add `recommendations_platform`, defaulting to `none`.
@@ -3123,6 +3121,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
 **Checks for 11c.1–11c.3** — At each substep, compare `terraform plan` (default `none`) with `terraform plan -var='recommendations_platform=fargate'`. Use `count = local.recommendations_on ? 1 : 0` on each new resource. A count of 1 creates one instance and 0 leaves it out.
 
+<a id="current-step"></a>
+
 - [ ] **11c.1. Allocate an Elastic IP when a platform is selected.**
 
   - Add an Elastic IP for the VPC using the conditional count above.
@@ -3130,6 +3130,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
   **Why:** the public NAT gateway will use this public IPv4 address for outgoing internet connections. I only need it while recommendations are on.
 
   **Check (mine)** — Confirm the default plan omits the Elastic IP and the Fargate plan includes one.
+
+  **Ready for my plan check.** I added `aws_eip.nat` with a conditional count. I’ll use its allocation ID for the NAT gateway in 11c.2.
 
   *File:* `terraform/recommendations.tf`. *New:* Elastic IP and conditional resources with `count`.
 
