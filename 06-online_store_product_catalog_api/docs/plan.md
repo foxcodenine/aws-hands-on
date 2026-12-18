@@ -3077,6 +3077,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   **Check (mine)** — In `terraform plan`, find the gateway attached to my VPC and match both new subnet ranges and zones to the table above.
 
+  **Ready for my plan check.** I added `aws_internet_gateway.main` and `aws_subnet.public` in Terraform. Both new subnets use the main route table until 11a.3.
+
   *File:* `terraform/vpc.tf`. *New:* internet gateway. *Recap:* subnet addressing from Lesson 6.
 
 - [ ] **11a.2. Create the public route table and internet route.**

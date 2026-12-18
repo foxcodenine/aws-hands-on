@@ -1,4 +1,4 @@
-# A private network for the Lambdas and the Valkey cache.
+# The catalog VPC and its subnets for Lambdas, Valkey and the future load balancer.
 # Background: docs/notes/06-2-vpc.md.
 
 # --- VPC ------------------------------------------------------------------------------------------
@@ -42,6 +42,40 @@ resource "aws_subnet" "private" {
   }
 }
 
+# --- Internet gateway -----------------------------------------------------------------------------
+
+# Attach one gateway to the VPC. A subnet needs a route to this gateway to be public.
+resource "aws_internet_gateway" "main" {
+  vpc_id = aws_vpc.main.id
+
+  tags = {
+    Name = "${local.name}-igw"
+  }
+}
+
+# --- Subnets for the public load balancer ---------------------------------------------------------
+
+# The load balancer will use one subnet in each availability zone.
+locals {
+  public_subnets = {
+    "eu-west-1a" = "10.0.101.0/24"
+    "eu-west-1b" = "10.0.102.0/24"
+  }
+}
+
+# These subnets use the main route table until we associate them with the public one.
+resource "aws_subnet" "public" {
+  for_each = local.public_subnets
+
+  vpc_id            = aws_vpc.main.id
+  availability_zone = each.key
+  cidr_block        = each.value
+
+  tags = {
+    Name = "${local.name}-public-${each.key}"
+  }
+}
+
 # --- DynamoDB endpoint ----------------------------------------------------------------------------
 
 # Let the Lambdas reach DynamoDB from the private subnets without internet access.
@@ -51,7 +85,7 @@ resource "aws_vpc_endpoint" "dynamodb" {
   service_name      = "com.amazonaws.eu-west-1.dynamodb"
   vpc_endpoint_type = "Gateway"
 
-  # The VPC's main route table: the one both subnets use (see above).
+  # Both private subnets use the VPC's main route table.
   route_table_ids = [aws_vpc.main.main_route_table_id]
 
   tags = {
