@@ -63,7 +63,7 @@ locals {
   }
 }
 
-# These subnets use the main route table until we associate them with the public one.
+# The route table associations below make these subnets public.
 resource "aws_subnet" "public" {
   for_each = local.public_subnets
 
@@ -93,6 +93,15 @@ resource "aws_route" "public_internet" {
   route_table_id         = aws_route_table.public.id
   destination_cidr_block = "0.0.0.0/0"
   gateway_id             = aws_internet_gateway.main.id
+}
+
+# Each public subnet gets its own association with the same public route table.
+# The two private subnets keep using the VPC's main route table.
+resource "aws_route_table_association" "public" {
+  for_each = aws_subnet.public
+
+  subnet_id      = each.value.id
+  route_table_id = aws_route_table.public.id
 }
 
 # --- DynamoDB endpoint ----------------------------------------------------------------------------

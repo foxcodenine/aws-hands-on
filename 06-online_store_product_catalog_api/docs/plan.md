@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 11a.2. Create the public route table and internet route](#current-step). My 11a.1 plan check, 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 11a.3. Associate the two new subnets with the public route table](#current-step). My 11a.1 and 11a.2 plan checks, 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3079,8 +3079,6 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   *File:* `terraform/vpc.tf`. *New:* internet gateway. *Recap:* subnet addressing from Lesson 6.
 
-<a id="current-step"></a>
-
 - [ ] **11a.2. Create the public route table and internet route.**
 
   - Create a separate route table in the VPC.
@@ -3094,6 +3092,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   *File:* `terraform/vpc.tf`. *New:* custom route table and default route.
 
+<a id="current-step"></a>
+
 - [ ] **11a.3. Associate the two new subnets with the public route table.**
 
   - Add one `aws_route_table_association` per new subnet. Point both at the table from 11a.2.
@@ -3102,6 +3102,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
   **Why:** the new subnets become public when they use the table with the route to the internet gateway.
 
   **Check (mine)** — In `terraform plan`, confirm both associations use the new table and only the two new subnets. Compare the result with the planned network diagram.
+
+  **Ready for my plan check.** I used `for_each = aws_subnet.public` to create one association per availability zone with the same public route table.
 
   *File:* `terraform/vpc.tf`. *New:* explicit route table associations.
 
