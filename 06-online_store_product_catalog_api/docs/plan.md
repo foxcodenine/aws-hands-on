@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 11a.1. Attach the internet gateway and create two subnets](#current-step). My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 11a.2. Create the public route table and internet route](#current-step). My 11a.1 plan check, 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3059,8 +3059,6 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
 Run these checks from `terraform/`. Deploy the main stack in Part F; plans here include earlier changes that have not been applied yet, so check what each step adds rather than expecting "No changes".
 
-<a id="current-step"></a>
-
 - [ ] **11a.1. Attach the internet gateway and create two subnets.**
 
   - Attach an internet gateway to the existing VPC.
@@ -3081,6 +3079,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   *File:* `terraform/vpc.tf`. *New:* internet gateway. *Recap:* subnet addressing from Lesson 6.
 
+<a id="current-step"></a>
+
 - [ ] **11a.2. Create the public route table and internet route.**
 
   - Create a separate route table in the VPC.
@@ -3089,6 +3089,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
   **Why:** the default route tells AWS where to send traffic when no more specific route matches. I’ll connect the new subnets to this table in 11a.3.
 
   **Check (mine)** — In `terraform plan`, find the new table and its route to the internet gateway. Confirm the main table still has no default route.
+
+  **Ready for my plan check.** I added `aws_route_table.public` and `aws_route.public_internet`. I’ll associate the two new subnets in 11a.3.
 
   *File:* `terraform/vpc.tf`. *New:* custom route table and default route.
 

@@ -76,6 +76,25 @@ resource "aws_subnet" "public" {
   }
 }
 
+# --- Public route table ---------------------------------------------------------------------------
+
+# A separate table lets us give only the load balancer subnets a direct internet route.
+resource "aws_route_table" "public" {
+  vpc_id = aws_vpc.main.id
+
+  tags = {
+    Name = "${local.name}-public"
+  }
+}
+
+# Send IPv4 traffic to the internet gateway when no more specific route matches.
+# Traffic within 10.0.0.0/16 still follows the VPC's local route.
+resource "aws_route" "public_internet" {
+  route_table_id         = aws_route_table.public.id
+  destination_cidr_block = "0.0.0.0/0"
+  gateway_id             = aws_internet_gateway.main.id
+}
+
 # --- DynamoDB endpoint ----------------------------------------------------------------------------
 
 # Let the Lambdas reach DynamoDB from the private subnets without internet access.
