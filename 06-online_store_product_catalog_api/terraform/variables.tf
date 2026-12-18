@@ -20,6 +20,18 @@ variable "product_changes_email" {
   }
 }
 
+variable "recommendations_platform" {
+  description = "Choose where to run recommendations. Use none to leave the service off."
+  type        = string
+  default     = "none"
+  nullable    = false
+
+  validation {
+    condition     = contains(["none", "fargate", "ec2"], var.recommendations_platform)
+    error_message = "Set recommendations_platform to none, fargate or ec2."
+  }
+}
+
 # Shared prefix for resource names, e.g. aws-hands-on-06-dev.
 # Keep it short because Lambda function names are limited to 64 characters.
 locals {

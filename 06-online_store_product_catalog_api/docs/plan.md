@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 11a.3. Associate the two new subnets with the public route table](#current-step). My 11a.1 and 11a.2 plan checks, 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 11b. Add the platform switch](#current-step). My 11a.1–11a.3 plan checks, 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3092,8 +3092,6 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   *File:* `terraform/vpc.tf`. *New:* custom route table and default route.
 
-<a id="current-step"></a>
-
 - [ ] **11a.3. Associate the two new subnets with the public route table.**
 
   - Add one `aws_route_table_association` per new subnet. Point both at the table from 11a.2.
@@ -3107,6 +3105,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   *File:* `terraform/vpc.tf`. *New:* explicit route table associations.
 
+<a id="current-step"></a>
+
 - [ ] **11b. Add the platform switch.**
 
   - Add `recommendations_platform`, defaulting to `none`.
@@ -3116,6 +3116,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
   **Why:** this implements the agreed one-platform-at-a-time design. The default leaves recommendations off, while validation catches typos before they can select the wrong configuration.
 
   **Check:** `terraform plan -var='recommendations_platform=fargte'` fails with the validation message. A plain `terraform plan` uses `none`; adding the variable and local introduces no managed resources beyond the earlier steps.
+
+  **Ready for my plan check.** I added the platform variable, its validation and the shared `recommendations_on` flag. I’ll use the flag in 11c.1 for the Elastic IP.
 
   *Files:* `terraform/variables.tf`, `terraform/recommendations.tf`. *New:* variable validation.
 
