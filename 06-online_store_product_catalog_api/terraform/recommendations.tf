@@ -38,3 +38,14 @@ resource "aws_nat_gateway" "recommendations" {
     Name = "${local.name}-nat"
   }
 }
+
+# "private_internet" is our Terraform name for the default route from the private subnets.
+# Both subnets share the main route table. It sends internet traffic to the NAT gateway.
+# DynamoDB traffic still follows its more specific route to the VPC endpoint.
+resource "aws_route" "private_internet" {
+  count = local.recommendations_on ? 1 : 0
+
+  route_table_id         = aws_vpc.main.main_route_table_id
+  destination_cidr_block = "0.0.0.0/0"
+  nat_gateway_id         = aws_nat_gateway.recommendations[0].id
+}

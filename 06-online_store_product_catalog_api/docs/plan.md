@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 11c.2. Create the public NAT gateway](#current-step). My 11a.1–11a.3, 11b and 11c.1 plan checks, 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 11c.3. Route private subnet traffic through NAT](#current-step). My 11a.1–11a.3, 11b and 11c.1–11c.2 plan checks, 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3133,8 +3133,6 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   *File:* `terraform/recommendations.tf`. *New:* Elastic IP and conditional resources with `count`.
 
-<a id="current-step"></a>
-
 - [ ] **11c.2. Create the public NAT gateway.**
 
   - Create one conditional NAT gateway in the public subnet in `eu-west-1a`. Assign the Elastic IP from 11c.1.
@@ -3147,6 +3145,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   *File:* `terraform/recommendations.tf`. *New:* public NAT gateway.
 
+<a id="current-step"></a>
+
 - [ ] **11c.3. Route outbound traffic from the private subnets through NAT.**
 
   - Add a conditional `aws_route` to the main route table. Point `0.0.0.0/0` at the NAT gateway from 11c.2.
@@ -3155,6 +3155,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
   **Why:** private tasks need outbound access to download images from ECR and send logs to CloudWatch. Both private subnets share the main table, so their Lambdas also gain outbound internet access while the platform is on. The more specific DynamoDB route still takes priority. [Route priority](https://docs.aws.amazon.com/vpc/latest/userguide/route-tables-priority.html)
 
   **Check (mine)** — Confirm the default plan omits the Elastic IP, NAT gateway and NAT route. Confirm the Fargate plan includes all three alongside the earlier public network resources. Check that the existing endpoint routes and connections are preserved.
+
+  **Ready for my plan check.** I added `aws_route.private_internet` to the main table with the same conditional count as the NAT gateway. See [diagram 34](diagrams/34-public-and-private-networking.md).
 
   *File:* `terraform/recommendations.tf`. *New:* outbound routing through NAT and route priority.
 

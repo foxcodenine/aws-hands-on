@@ -1,6 +1,6 @@
 # Public and private networking
 
-**Lesson 10, Step 11a · Planned layout** — I want to add two public subnets for a future internet-facing load balancer. This diagram combines the [private networking from Lesson 6](./03-private-networking.md) with the additions in [my plan](../plan.md).
+**Lesson 10, Step 11 · Terraform configuration** — The first diagram shows routing with recommendations off. The second shows how the private subnets reach the internet with Fargate or EC2 enabled. [Lesson 6 networking](./03-private-networking.md) · [Plan](../plan.md)
 
 ## Network at a glance
 
@@ -120,9 +120,9 @@ Our Fargate tasks will have private IP addresses. In our setup, they need intern
 
 The NAT Gateway allows them to make outgoing requests and receive responses without exposing them directly to incoming internet connections.
 
-### Step 11c.3 — Planned routes with Fargate or EC2 enabled
+### Step 11c.3 — Routes with Fargate or EC2 enabled
 
-In 11c.2, I configured the NAT gateway in Public A with an Elastic IP. The **orange arrow** shows the route I still need to add in 11c.3. Both private subnets will share it. With the platform set to `none`, the Step 11a diagram applies.
+The **orange arrow** shows the default route I added in [recommendations.tf](../../terraform/recommendations.tf). Both private subnets use the main route table, so they share the NAT gateway in Public A. With `recommendations_platform = "none"`, Terraform leaves out this route, the NAT gateway and its Elastic IP.
 
 ```mermaid
 flowchart TB
@@ -146,6 +146,16 @@ flowchart TB
 ```
 
 The NAT gateway uses Public A’s route table to reach the internet gateway. DynamoDB traffic still takes the more specific route through the DynamoDB endpoint.
+
+### Which Terraform resources provide outbound internet access?
+
+I define these three resources in [recommendations.tf](../../terraform/recommendations.tf). Terraform creates them when I select Fargate or EC2.
+
+| Terraform resource | What it does |
+|---|---|
+| `aws_eip.nat` | Reserves the public IP address that websites see when my tasks connect to them. |
+| `aws_nat_gateway.recommendations` | Creates the NAT gateway in Public A and assigns it the Elastic IP. |
+| `aws_route.private_internet` | Adds a default route to the main route table so both private subnets send internet traffic through the NAT gateway. |
 
 ### How it works
 
