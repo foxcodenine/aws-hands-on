@@ -59,6 +59,7 @@ For continuing in a new session, the [session handover](./docs/handover.md) reco
 - `http/products.http` — requests for trying the deployed API by hand
 - `terraform/` — the table, the photos bucket, the upload queue and DLQ, the queue-to-Lambda mapping, the VPC and the cache, a role per kind of Lambda, the Lambdas, and the API Gateway wiring
 - `terraform/registry/` — the recommendations ECR repository and lifecycle policy. I keep this registry between sessions in its own Terraform state. [Registry configuration](./terraform/registry/ecr.tf)
+- I publish recommendations images with [my local script](./scripts/push-recommendations-image.sh) or the manual `registry-push` workflow on `main`. Local tags use a timestamp. The workflow uses `git-<commit-sha>` and [checks for an existing image](../.github/actions/check-ecr-image/README.md) before building.
 - `scripts/seed-products.sh` — puts the course's three products into the table
 - `docs/` — [`plan.md`](./docs/plan.md), [`go-setup.md`](./docs/go-setup.md), [`logs-insights.md`](./docs/logs-insights.md) (the CloudWatch log queries I use), and `notes/` for what I learn along the way ([testing](./docs/notes/05-1-testing.md), [error handling](./docs/notes/05-2-error-handling.md), a [checklist](./docs/notes/05-3-checklist.md) of both for a new project, [S3](./docs/notes/06-1-s3.md), the [VPC](./docs/notes/06-2-vpc.md), [security groups](./docs/notes/06-2-security-groups.md), and [caching](./docs/notes/06-2-caching.md)), each named after its lesson and module
 
