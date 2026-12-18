@@ -131,6 +131,10 @@ where needed rather than repeating those details in every diagram.
 
 33. **[Product-change events](./33-product-change-events.md) — flowchart.** DynamoDB stream → Pipe → catalog bus, branching to the catch-all rule and CloudWatch Logs, and the planned product-change rule → SNS → email. The logging branch is deployed and checked; the email branch is planned.
 
+## Recommendations networking
+
+34. **[Public and private networking](./34-public-and-private-networking.md) — route tables and subnets.** My Step 11a design shows which subnets use the internet gateway and which keep the VPC’s main route table. I’ll add the NAT gateway, load balancer and Fargate tasks as I build them.
+
 ## Where I want to start
 
 Start with **1 → 5 → 3 → 15**, then work through the eight Lambda diagrams, **7–14**.

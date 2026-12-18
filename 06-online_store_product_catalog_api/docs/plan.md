@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 10c. Build, tag and push the image from GitHub Actions](#current-step). My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 11a.1. Attach the internet gateway and create two subnets](#current-step). My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3039,9 +3039,7 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
   *File:* `scripts/push-recommendations-image.sh`. *New:* image tagging and pushing.
 
-<a id="current-step"></a>
-
-- [ ] **10c. Build, tag and push the image from GitHub Actions.**
+- [x] **10c. Build, tag and push the image from GitHub Actions.**
 
   - Add a manual `registry-push` choice in the tutorial workflow. Run the job from `main` using the existing apply role from step 0.
   - Use the same Dockerfile, `golang/` build context and `linux/amd64` target as for the local push. Tag the image with `git-${{ github.sha }}` so it identifies the source commit.
@@ -3051,6 +3049,8 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
   **Check (mine)** — Run `registry-push` on `main` and confirm ECR contains the commit tag. Run it again for the same commit and confirm it reuses that image.
 
+  **Passed, 2026-12-17.** I saw `git-2b7124730b1a0021f2988ca3ff9d5a910b51dddd` in ECR. On rerun, the lookup found the same tag and GitHub Actions skipped Docker login, build and push.
+
   *File:* `.github/workflows/06-online_store_product_catalog_api.yaml`. *Seen in step 9c:* manual jobs and OIDC roles.
 
 ##### Part D — The switch, and the network: a front door and a way out
@@ -3059,7 +3059,9 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
 Run these checks from `terraform/`. Deploy the main stack in Part F; plans here include earlier changes that have not been applied yet, so check what each step adds rather than expecting "No changes".
 
-- [ ] **11a. Add an internet gateway and two public subnets.**
+<a id="current-step"></a>
+
+- [ ] **11a.1. Attach the internet gateway and create two subnets.**
 
   - Attach an internet gateway to the existing VPC.
   - Add the two public subnets:
@@ -3069,16 +3071,35 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
     | `eu-west-1a` | `10.0.101.0/24` |
     | `eu-west-1b` | `10.0.102.0/24` |
 
-  - Create a separate public route table with `0.0.0.0/0` pointing to the internet gateway.
-  - Associate both public subnets with it using `aws_route_table_association`.
+  - Keep these resources and the routing in 11a.2–11a.3 available for every platform setting. The subnets, route table and internet gateway have no hourly charge of their own.
+
+  **Why:** the future internet-facing load balancer needs a subnet in each of two availability zones. At this stage both new subnets still use the main route table. [Planned network diagram](diagrams/34-public-and-private-networking.md)
+
+  **Check (mine)** — In `terraform plan`, find the gateway attached to my VPC and match both new subnet ranges and zones to the table above.
+
+  *File:* `terraform/vpc.tf`. *New:* internet gateway. *Recap:* subnet addressing from Lesson 6.
+
+- [ ] **11a.2. Create the public route table and internet route.**
+
+  - Create a separate route table in the VPC.
+  - Add a default IPv4 route (`0.0.0.0/0`) pointing to the internet gateway from 11a.1.
+
+  **Why:** the default route tells AWS where to send traffic when no more specific route matches. I’ll connect the new subnets to this table in 11a.3.
+
+  **Check (mine)** — In `terraform plan`, find the new table and its route to the internet gateway. Confirm the main table still has no default route.
+
+  *File:* `terraform/vpc.tf`. *New:* custom route table and default route.
+
+- [ ] **11a.3. Associate the two new subnets with the public route table.**
+
+  - Add one `aws_route_table_association` per new subnet. Point both at the table from 11a.2.
   - Keep the existing private subnets on the main route table.
-  - Include these public-network resources regardless of the platform switch; the subnets, route table and internet gateway have no hourly charge of their own.
 
-  **Why:** the internet-facing ALB needs public subnets in two availability zones. The route to the internet gateway makes these subnets public. A subnet without an explicit association uses the VPC's main route table; its routes determine where traffic can go.
+  **Why:** the new subnets become public when they use the table with the route to the internet gateway.
 
-  **Check:** `terraform plan` shows the internet gateway, two public subnets, their route table, internet route and associations. The existing private subnets keep their main-table routing.
+  **Check (mine)** — In `terraform plan`, confirm both associations use the new table and only the two new subnets. Compare the result with the planned network diagram.
 
-  *File:* `terraform/vpc.tf`. *New:* internet gateway, public subnets and route-table associations.
+  *File:* `terraform/vpc.tf`. *New:* explicit route table associations.
 
 - [ ] **11b. Add the platform switch.**
 
@@ -3092,22 +3113,38 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   *Files:* `terraform/variables.tf`, `terraform/recommendations.tf`. *New:* variable validation.
 
-- [ ] **11c. Add a NAT gateway while a platform is selected.**
+**Checks for 11c.1–11c.3** — At each substep, compare `terraform plan` (default `none`) with `terraform plan -var='recommendations_platform=fargate'`. Use `count = local.recommendations_on ? 1 : 0` on each new resource. A count of 1 creates one instance and 0 leaves it out.
 
-  - Allocate an **Elastic IP**, the public IPv4 address the NAT gateway will use.
-  - Create one public NAT gateway in the `eu-west-1a` public subnet, using that address.
-  - Add an `aws_route` to the VPC's main route table: `0.0.0.0/0` pointing to the NAT gateway.
-  - Set `count = local.recommendations_on ? 1 : 0` on the address, gateway and route: `1` creates them, `0` leaves them out.
-  - Keep the existing DynamoDB endpoint route. It is more specific than `0.0.0.0/0`, so DynamoDB traffic continues through the endpoint.
-  - Keep the Parameter Store and Firehose interface endpoints; the Lambdas must still work when the platform is `none`.
+- [ ] **11c.1. Allocate an Elastic IP when a platform is selected.**
 
-  **Why:** private tasks need outbound access to download images from ECR and send logs to CloudWatch. The NAT gateway allows outgoing connections and replies without accepting new internet connections to the tasks. Creating it only while a platform is selected limits its running cost.
+  - Add an Elastic IP for the VPC using the conditional count above.
 
-  Both private subnets use the main route table, so this also gives their Lambdas outbound internet access while the platform is on. Use one NAT gateway here to limit learning costs; both subnets then depend on its availability zone for internet access. See [NAT gateway availability](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html) and [route priority](https://docs.aws.amazon.com/vpc/latest/userguide/route-tables-priority.html).
+  **Why:** the public NAT gateway will use this public IPv4 address for outgoing internet connections. I only need it while recommendations are on.
 
-  **Check:** a plain `terraform plan` omits the NAT gateway, Elastic IP and NAT route. `terraform plan -var='recommendations_platform=fargate'` includes all three, alongside the earlier public-network changes.
+  **Check (mine)** — Confirm the default plan omits the Elastic IP and the Fargate plan includes one.
 
-  *File:* `terraform/recommendations.tf`. *New:* NAT gateway, Elastic IP and conditional resources with `count`.
+  *File:* `terraform/recommendations.tf`. *New:* Elastic IP and conditional resources with `count`.
+
+- [ ] **11c.2. Create the public NAT gateway.**
+
+  - Create one conditional NAT gateway in the public subnet in `eu-west-1a`. Assign the Elastic IP from 11c.1.
+
+  **Why:** the NAT gateway lets private tasks initiate internet connections and receive replies. I’ll use one gateway to limit learning costs. Once both private subnets use it, their internet access depends on its availability zone. [NAT gateway availability](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html)
+
+  **Check (mine)** — Confirm the default plan omits the gateway and address. In the Fargate plan, check that one public NAT gateway uses the planned address and public subnet in `eu-west-1a`.
+
+  *File:* `terraform/recommendations.tf`. *New:* public NAT gateway.
+
+- [ ] **11c.3. Route outbound traffic from the private subnets through NAT.**
+
+  - Add a conditional `aws_route` to the main route table. Point `0.0.0.0/0` at the NAT gateway from 11c.2.
+  - Keep the DynamoDB gateway endpoint route and the Parameter Store and Firehose interface endpoints so the Lambdas can reach these services even with `none`.
+
+  **Why:** private tasks need outbound access to download images from ECR and send logs to CloudWatch. Both private subnets share the main table, so their Lambdas also gain outbound internet access while the platform is on. The more specific DynamoDB route still takes priority. [Route priority](https://docs.aws.amazon.com/vpc/latest/userguide/route-tables-priority.html)
+
+  **Check (mine)** — Confirm the default plan omits the Elastic IP, NAT gateway and NAT route. Confirm the Fargate plan includes all three alongside the earlier public network resources. Check that the existing endpoint routes and connections are preserved.
+
+  *File:* `terraform/recommendations.tf`. *New:* outbound routing through NAT and route priority.
 
 - [ ] **12. Add the ALB security group.**
 
