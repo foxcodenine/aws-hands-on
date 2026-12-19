@@ -72,3 +72,15 @@ resource "aws_vpc_security_group_ingress_rule" "alb_http" {
   to_port           = 80
   cidr_ipv4         = "0.0.0.0/0"
 }
+
+module "recommendations_fargate" {
+  source = "./modules/recommendations-fargate"
+  count  = var.recommendations_platform == "fargate" ? 1 : 0
+
+  name_prefix           = local.name
+  vpc_id                = aws_vpc.main.id
+  private_subnet_ids    = [for subnet in aws_subnet.private : subnet.id]
+  table_name            = aws_dynamodb_table.products.name
+  table_arn             = aws_dynamodb_table.products.arn
+  alb_security_group_id = aws_security_group.alb[0].id
+}

@@ -3198,6 +3198,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** run `terraform init` to register the new module, then the plan command above. The empty module adds no managed resources; earlier pending changes remain visible. CI already runs `init` on each run.
 
+  **Ready for my plan check.** I connected the six existing inputs and left `image_tag` and `alb_arn` empty for later steps. Formatting passed. I still need to initialise the module and compare the Fargate plan with Step 12’s 145 additions.
+
   *Files:* `variables.tf`, `outputs.tf`, `terraform/recommendations.tf`. *New:* modules, `count` on a module.
 
 - [ ] **13b. Add the tasks' security group.**
