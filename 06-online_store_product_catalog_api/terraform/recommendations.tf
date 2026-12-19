@@ -49,3 +49,26 @@ resource "aws_route" "private_internet" {
   destination_cidr_block = "0.0.0.0/0"
   nat_gateway_id         = aws_nat_gateway.recommendations[0].id
 }
+
+resource "aws_security_group" "alb" {
+  count = local.recommendations_on ? 1 : 0
+
+  name        = "${local.name}-recommendations-alb"
+  description = "Recommendations application load balancer"
+  vpc_id      = aws_vpc.main.id
+
+  tags = {
+    Name = "${local.name}-recommendations-alb"
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "alb_http" {
+  count = local.recommendations_on ? 1 : 0
+
+  security_group_id = aws_security_group.alb[0].id
+  description       = "HTTP from the internet"
+  ip_protocol       = "tcp"
+  from_port         = 80
+  to_port           = 80
+  cidr_ipv4         = "0.0.0.0/0"
+}

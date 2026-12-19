@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 11c.3. Route private subnet traffic through NAT](#current-step). My 11a.1–11a.3, 11b and 11c.1–11c.2 plan checks, 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 12. Add the ALB security group](#current-step). My Step 11 networking plan checks passed. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3059,7 +3059,7 @@ Create the repository before pushing an image. Keep this separate Terraform setu
 
 Run these checks from `terraform/`. Deploy the main stack in Part F; plans here include earlier changes that have not been applied yet, so check what each step adds rather than expecting "No changes".
 
-- [ ] **11a.1. Attach the internet gateway and create two subnets.**
+- [x] **11a.1. Attach the internet gateway and create two subnets.**
 
   - Attach an internet gateway to the existing VPC.
   - Add the two public subnets:
@@ -3075,11 +3075,11 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   **Check (mine)** — In `terraform plan`, find the gateway attached to my VPC and match both new subnet ranges and zones to the table above.
 
-  **Ready for my plan check.** I added `aws_internet_gateway.main` and `aws_subnet.public` in Terraform. Both new subnets use the main route table until 11a.3.
+  **Plan check passed, 2026-12-19.** My saved default plan includes the internet gateway and both public subnets with the ranges and zones above. The saved configuration attaches the gateway to the catalog VPC.
 
   *File:* `terraform/vpc.tf`. *New:* internet gateway. *Recap:* subnet addressing from Lesson 6.
 
-- [ ] **11a.2. Create the public route table and internet route.**
+- [x] **11a.2. Create the public route table and internet route.**
 
   - Create a separate route table in the VPC.
   - Add a default IPv4 route (`0.0.0.0/0`) pointing to the internet gateway from 11a.1.
@@ -3088,11 +3088,11 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   **Check (mine)** — In `terraform plan`, find the new table and its route to the internet gateway. Confirm the main table still has no default route.
 
-  **Ready for my plan check.** I added `aws_route_table.public` and `aws_route.public_internet`. I’ll associate the two new subnets in 11a.3.
+  **Plan check passed, 2026-12-19.** My default plan includes the public route table and its `0.0.0.0/0` route. The saved configuration points it to the internet gateway. The main table has no planned default route.
 
   *File:* `terraform/vpc.tf`. *New:* custom route table and default route.
 
-- [ ] **11a.3. Associate the two new subnets with the public route table.**
+- [x] **11a.3. Associate the two new subnets with the public route table.**
 
   - Add one `aws_route_table_association` per new subnet. Point both at the table from 11a.2.
   - Keep the existing private subnets on the main route table.
@@ -3101,11 +3101,11 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   **Check (mine)** — In `terraform plan`, confirm both associations use the new table and only the two new subnets. Compare the result with the planned network diagram.
 
-  **Ready for my plan check.** I used `for_each = aws_subnet.public` to create one association per availability zone with the same public route table.
+  **Plan check passed, 2026-12-19.** I found both public subnet associations in the plan. The saved configuration links both to the public table and leaves the private subnets on the main table, matching diagram 34.
 
   *File:* `terraform/vpc.tf`. *New:* explicit route table associations.
 
-- [ ] **11b. Add the platform switch.**
+- [x] **11b. Add the platform switch.**
 
   - Add `recommendations_platform`, defaulting to `none`.
   - Add validation allowing only `none`, `fargate` or `ec2`.
@@ -3115,13 +3115,13 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   **Check:** `terraform plan -var='recommendations_platform=fargte'` fails with the validation message. A plain `terraform plan` uses `none`; adding the variable and local introduces no managed resources beyond the earlier steps.
 
-  **Ready for my plan check.** I added the platform variable, its validation and the shared `recommendations_on` flag. I’ll use the flag in 11c.1 for the Elastic IP.
+  **Checks passed, 2026-12-19.** My saved configuration defaults to `none`. The plan omits the Elastic IP, NAT gateway and private default route. My `fargte` plan failed validation and listed the three allowed values.
 
   *Files:* `terraform/variables.tf`, `terraform/recommendations.tf`. *New:* variable validation.
 
 **Checks for 11c.1–11c.3** — At each substep, compare `terraform plan` (default `none`) with `terraform plan -var='recommendations_platform=fargate'`. Use `count = local.recommendations_on ? 1 : 0` on each new resource. A count of 1 creates one instance and 0 leaves it out.
 
-- [ ] **11c.1. Allocate an Elastic IP when a platform is selected.**
+- [x] **11c.1. Allocate an Elastic IP when a platform is selected.**
 
   - Add an Elastic IP for the VPC using the conditional count above.
 
@@ -3129,11 +3129,11 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   **Check (mine)** — Confirm the default plan omits the Elastic IP and the Fargate plan includes one.
 
-  **Ready for my plan check.** I added `aws_eip.nat` with a conditional count. I’ll use its allocation ID for the NAT gateway in 11c.2.
+  **Plan check passed, 2026-12-19.** My Fargate plan adds one `aws_eip.nat[0]` for the VPC. My default plan omits it.
 
   *File:* `terraform/recommendations.tf`. *New:* Elastic IP and conditional resources with `count`.
 
-- [ ] **11c.2. Create the public NAT gateway.**
+- [x] **11c.2. Create the public NAT gateway.**
 
   - Create one conditional NAT gateway in the public subnet in `eu-west-1a`. Assign the Elastic IP from 11c.1.
 
@@ -3141,13 +3141,11 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   **Check (mine)** — Confirm the default plan omits the gateway and address. In the Fargate plan, check that one public NAT gateway uses the planned address and public subnet in `eu-west-1a`.
 
-  **Ready for my plan check.** I configured `aws_nat_gateway.recommendations` in public subnet A with the Elastic IP from 11c.1. The route from the private subnets comes in 11c.3.
+  **Plan check passed, 2026-12-19.** Only my Fargate plan includes a public NAT gateway. The saved configuration connects it to the Elastic IP and the public subnet in `eu-west-1a`.
 
   *File:* `terraform/recommendations.tf`. *New:* public NAT gateway.
 
-<a id="current-step"></a>
-
-- [ ] **11c.3. Route outbound traffic from the private subnets through NAT.**
+- [x] **11c.3. Route outbound traffic from the private subnets through NAT.**
 
   - Add a conditional `aws_route` to the main route table. Point `0.0.0.0/0` at the NAT gateway from 11c.2.
   - Keep the DynamoDB gateway endpoint route and the Parameter Store and Firehose interface endpoints so the Lambdas can reach these services even with `none`.
@@ -3156,9 +3154,11 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   **Check (mine)** — Confirm the default plan omits the Elastic IP, NAT gateway and NAT route. Confirm the Fargate plan includes all three alongside the earlier public network resources. Check that the existing endpoint routes and connections are preserved.
 
-  **Ready for my plan check.** I added `aws_route.private_internet` to the main table with the same conditional count as the NAT gateway. See [diagram 34](diagrams/34-public-and-private-networking.md).
+  **Plan check passed, 2026-12-19.** My Fargate plan adds exactly three resources compared with the default plan. They are the Elastic IP, NAT gateway and `0.0.0.0/0` route through NAT on the main table. Both plans show the same public networking and DynamoDB, Parameter Store and Firehose endpoints. See [diagram 34](diagrams/34-public-and-private-networking.md).
 
   *File:* `terraform/recommendations.tf`. *New:* outbound routing through NAT and route priority.
+
+<a id="current-step"></a>
 
 - [ ] **12. Add the ALB security group.**
 
@@ -3169,6 +3169,8 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
   **Why:** clients reach the ALB, which forwards requests to the private tasks. Keep the ALB group in the main stack so lesson 11's EC2 platform can use it too. *Recap from lesson 6:* security groups control which connections are allowed.
 
   **Check:** `terraform plan -var='recommendations_platform=fargate'` adds the ALB security group and its port-80 inbound rule. With the default `none`, both are omitted.
+
+  **Ready for my plan check.** I added `aws_security_group.alb` and `aws_vpc_security_group_ingress_rule.alb_http` using the Step 11 platform switch. The file passed `terraform fmt -check`. I still need to compare the default and Fargate plans.
 
   *File:* `terraform/recommendations.tf`. *Seen in lesson 6.*
 
