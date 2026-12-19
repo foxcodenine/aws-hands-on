@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 12. Add the ALB security group](#current-step). My Step 11 networking plan checks passed. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 13a. Add the empty Fargate module](#current-step). My Step 12 security group checks passed. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3158,9 +3158,7 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   *File:* `terraform/recommendations.tf`. *New:* outbound routing through NAT and route priority.
 
-<a id="current-step"></a>
-
-- [ ] **12. Add the ALB security group.**
+- [x] **12. Add the ALB security group.**
 
   - Create the group in the main stack with `count = local.recommendations_on ? 1 : 0`.
   - Allow incoming TCP traffic on port **80** from `0.0.0.0/0`.
@@ -3170,7 +3168,7 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 
   **Check:** `terraform plan -var='recommendations_platform=fargate'` adds the ALB security group and its port-80 inbound rule. With the default `none`, both are omitted.
 
-  **Ready for my plan check.** I added `aws_security_group.alb` and `aws_vpc_security_group_ingress_rule.alb_http` using the Step 11 platform switch. The file passed `terraform fmt -check`. I still need to compare the default and Fargate plans.
+  **Plan check passed, 2026-12-19.** My default plan shows 140 additions and omits both resources. My Fargate plan shows 145 additions, including the three Step 11 NAT resources, the ALB security group and its inbound rule allowing TCP port 80 from `0.0.0.0/0`.
 
   *File:* `terraform/recommendations.tf`. *Seen in lesson 6.*
 
@@ -3184,6 +3182,8 @@ Run the checks from `terraform/`:
 Use `test` only as a plan placeholder; deployment needs a tag pushed in Part C. Keep the earlier pending changes in the plan and apply the main stack in Part F, after all pieces are connected.
 
 File names below are inside `terraform/modules/recommendations-fargate/` unless a full path is given.
+
+<a id="current-step"></a>
 
 - [ ] **13a. Add the empty Fargate module.**
 
