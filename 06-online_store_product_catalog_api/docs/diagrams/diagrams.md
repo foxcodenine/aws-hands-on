@@ -1,141 +1,83 @@
-# Diagram ideas for 06
+# Tutorial 06 diagram index
 
-I want diagrams to help me understand the Go code, AWS resources and how they work together.
-This list is based on the eight Lambda entrypoints, shared Go packages, eleven Terraform files,
-build script, tests and GitHub Actions workflow reviewed on 2026-10-20.
+I start with **[01 · Overall application architecture](./01-architecture.md)** to see how the catalog fits together. For a closer look, I pick a topic below.
 
-This is a catalog of ideas, not a requirement to create everything at once.
-I will keep the diagrams in Markdown files using Mermaid under `docs/diagrams/`, with a short
-explanation for each. SVG exports can be added if I need standalone images.
+## Available diagrams
 
-## Overall architecture and AWS resources
+I have 12 diagrams. The numbers are stable so I can find the same diagram from my lesson notes. The gaps are [ideas for future diagrams](#ideas-for-future-diagrams).
 
-1. **Overall application architecture — resource map.** Client, API Gateway, eight Lambdas,
-   DynamoDB, Valkey, S3 and CloudWatch, with arrows showing their connections.
+### Catalog and AWS permissions
 
-2. **API routes — route tree.** URL paths, HTTP methods and their Lambdas, including the four
-   routes sharing `options`.
+| Diagram | What I can trace |
+| --- | --- |
+| [01 · Overall application architecture](./01-architecture.md) | Catalog requests, photos, product changes and product views across nine Lambdas. Dotted arrows in the full map show the planned Fargate connections. |
+| [02 · API routes](./02-api-routes.md) | Which Lambda handles each of the ten REST routes and why four routes share `options`. |
+| [03 · Private networking](./03-private-networking.md) | How my Lambdas reach Valkey, DynamoDB, Parameter Store and Firehose without internet access. |
+| [04 · Security groups](./04-security-groups.md) | Which requests pass or fail the Valkey and interface endpoint rules, and why replies are allowed. |
+| [05 · Lambda roles and policies](./05-lambda-roles-and-policies.md) | How nine Lambdas share six execution roles, who can assume them and what my policies and AWS-managed policies allow. |
+| [06 · Invocation permissions](./06-invocation-permissions.md) | Where I grant permission for API Gateway to invoke functions, Lambda to poll SQS for photo notifications and Firehose to call `transform_views`. |
 
-3. **Private networking — network diagram.** VPC, two private subnets, Lambda network interfaces,
-   Valkey and the DynamoDB gateway endpoint.
+### Go code, settings and events
 
-4. **Security-group traffic — connection diagram.** Lambda outgoing rules, cache incoming rules,
-   ports 6379–6380 and automatically allowed replies.
+| Diagram | What I can trace |
+| --- | --- |
+| [15 · Go package relationships](./15-go-package-relationships.md) | How nine Lambdas and the recommendations server use twelve internal packages. |
+| [16 · Lambda startup and reuse](./16-lambda-startup-and-reuse.md) | What `get_product` prepares once per execution environment and what it repeats for each request. |
+| [32 · Cache settings refresh](./32-cache-settings-refresh.md) | When a read triggers a Parameter Store call, why a failed refresh starts another five-minute wait and how that differs from product expiry. |
+| [33 · Product-change events](./33-product-change-events.md) | How a DynamoDB change reaches the EventBridge catalog bus through a Pipe. I verified both branches by matching SNS emails to CloudWatch log events. |
 
-5. **Lambda roles and policies — relationship diagram.** Which functions use each of the five
-   roles, their trust policy and their attached permission policies.
+### Recommendations networking
 
-6. **Invocation versus resource access — permission diagram.** API Gateway/S3 calling Lambda,
-   compared with Lambda accessing DynamoDB/S3. These require different permissions.
+| Diagram | What I can trace |
+| --- | --- |
+| [34 · Public and private networking](./34-public-and-private-networking.md) | How Terraform routes traffic across four subnets. Selecting `fargate` or `ec2` adds a NAT gateway and a default route for both private subnets. |
+| [35 · Load balancer and Fargate security groups](./35-load-balancer-and-fargate-security-groups.md) | **Planned Fargate setup.** A browser reaches the public load balancer on port 80. The load balancer connects to a private task on port 8000. |
 
-## One diagram for each Lambda
+I use the [build plan](../plan.md#current-step) for implementation progress and deployment checks.
 
-I want these to show each handler's own decisions, linking to shared cache and error diagrams
-where needed rather than repeating those details in every diagram.
+## Ideas for future diagrams
 
-7. **`get_product` — flowchart.** Check the ID, look up the product, then return the product,
-   not-found response or an error.
+These 23 ideas have reserved numbers. I can pick one when I need a closer look at that part of the project.
 
-8. **`query_products` — flowchart.** Choose all products or a category; show the difference
-   between the table scan and category-index query.
+### Catalog Lambda handlers
 
-9. **`insert_product` — flowchart.** Decode and validate input, reject a supplied ID, generate
-   server fields, save conditionally and invalidate cached lists.
+| No. | Handler | What I want to show |
+| --- | --- | --- |
+| 07 | `get_product` | Check the ID, look up the product, handle missing products and errors, and send a view to Firehose after a successful read. |
+| 08 | `query_products` | Choose between scanning all products and querying the category index. |
+| 09 | `insert_product` | Validate input, reject a supplied ID, generate server fields, save conditionally and invalidate cached lists. |
+| 10 | `update_product` | Validate the version, distinguish a missing product from a conflict and clear cached copies after a successful update. |
+| 11 | `options` | Follow a browser preflight through API Gateway to the CORS response without a product lookup. |
+| 12 | `upload_url` | Check that the product exists, build its S3 key and sign an upload link with the required `Content-Type`. |
+| 13 | `image_url` | Find the product and photo key, then return a signed download link or a 404. |
+| 14 | `process_image` | Read S3 notifications from an SQS batch, check photo keys, save metadata, clear cached copies and report failed message IDs for retry. |
 
-10. **`update_product` — flowchart.** Validate input and version, attempt the update, distinguish
-    missing products from version conflicts, then invalidate cached copies.
+### Shared Go code and behavior
 
-11. **`options` — sequence diagram.** Browser preflight → API Gateway → Lambda → CORS headers.
-    No product lookup is needed.
+| No. | Topic | What I want to show |
+| --- | --- | --- |
+| 17 | Terraform to Go | Follow resource names and addresses through environment variables into Go clients and repositories. |
+| 18 | Cache-aside reads | Compare a disabled cache, a hit, a miss, unreadable JSON and a cache error. Show when DynamoDB supplies a fresh copy. |
+| 19 | Cache invalidation | Identify which keys each write removes and what happens if a stale copy survives until expiry. |
+| 20 | Concurrent updates | Follow two clients editing the same product version and see why only one update succeeds. |
+| 21 | Product fields | Distinguish client input, server-generated ID, version and audit fields, and photo details from S3. |
+| 22 | Errors and logs | Trace validation failures, missing products, conflicts and throttling to HTTP responses and JSON logs with request IDs. |
 
-12. **`upload_url` — flowchart.** Check that the product exists, build its S3 key and return a
-    signed upload link with the required Content-Type.
+### Product data and photos
 
-13. **`image_url` — flowchart.** Find the product and saved photo key, then return a signed
-    download link or a not-found response.
+| No. | Topic | What I want to show |
+| --- | --- | --- |
+| 23 | Complete photo journey | Follow a signed upload to S3, the notification through SQS, the DynamoDB and cache updates, and a signed download. |
+| 24 | Product storage | Connect the DynamoDB key `id`, the `category-index` and the `image_key` pointing to the photo in S3. |
+| 25 | Photo versioning and lifecycle | Track a replacement photo, storage transitions, expiry and cleanup of older versions. |
+| 26 | Signing the content type | Show how `addContentTypeStage` and `setContentType` restore the header before signing and why the upload must match it. |
 
-14. **`process_image` — flowchart.** Read S3 event records, decode and check keys, save photo
-    details, invalidate cached copies and return processing errors.
+### Building, deploying and testing
 
-## Shared Go code and behavior
-
-15. **Go package relationships — component diagram.** How `cmd`, `api`, `models`, `repository`,
-    `cache`, `storage`, `db` and `logging` fit together. Settings will be added again during lesson 7's rebuild.
-
-16. **[Lambda startup and reuse](./16-lambda-startup-and-reuse.md) — lifecycle diagram.** Environment variables → clients →
-    repository/signer → handler → request loop. Separate startup work from work repeated per
-    invocation.
-
-17. **Terraform-to-Go configuration — mapping diagram.** Resource names and addresses → Lambda
-    environment variables → Go entrypoints → clients and repositories.
-
-18. **Cache-aside reads — flowchart.** Caching disabled, cache hit, miss, unreadable JSON or
-    cache error; DynamoDB fallback and saving a temporary copy.
-
-19. **Cache invalidation — sequence diagram.** Which keys inserts, updates and photo updates
-    remove. Include what happens when deletion fails and old copies remain until expiry.
-
-20. **Two clients updating one product — sequence diagram.** Both read the same version; one
-    update succeeds, while the other gets a conflict instead of overwriting it.
-
-21. **Who sets each product field — data-flow diagram.** Client-supplied fields, server-generated
-    ID/version/audit fields, and photo details supplied by the S3 event.
-
-22. **Errors, responses and logs — flowchart.** Validation, missing products, conflicts,
-    throttling and other failures becoming HTTP responses and JSON logs, including the request ID.
-
-## Product data and photos
-
-23. **Complete photo journey — sequence diagram.** Request an upload link → upload directly to
-    S3 → process the event → update DynamoDB and invalidate cache → request a download link →
-    download directly from S3.
-
-24. **Product storage and category index — data relationship diagram.** The product table keyed
-    by `id`, its `category-index`, and `image_key` pointing to photo bytes stored separately in S3.
-
-25. **Photo versioning and lifecycle — timeline.** Re-uploading a photo, retaining older
-    versions, eligible storage transitions, current-version expiry and old-version cleanup.
-
-26. **Signing the Content-Type header — processing pipeline.** How `addContentTypeStage` and
-    `setContentType` restore the header before signing, and why the upload must send the matching
-    header.
-
-## Building, deploying and testing
-
-27. **Go source to deployed Lambda — build pipeline.** `cmd/` → Linux `bootstrap` binaries →
-    Terraform ZIP files → code hashes → Lambda updates. Clearly show that Terraform packages but
-    never compiles.
-
-28. **Terraform resource dependencies — dependency diagram.** Why roles, permissions,
-    networking, functions, integrations and notifications depend on one another—not on file order.
-
-29. **Terraform state and locking — sequence diagram.** Local Terraform and GitHub Actions
-    sharing the existing S3 state backend and lock file. Distinguish this bucket from the
-    product-images bucket.
-
-30. **GitHub Actions workflow — flowchart.** Push → test and plan; manual apply → build, deploy,
-    seed and e2e tests; manual destroy. Include the separate OIDC deployment roles.
-
-31. **Three test environments — comparison diagram.** Unit tests with memory implementations
-    and fakes, integration tests with DynamoDB Local and Valkey, and e2e tests against the deployed
-    API.
-
-## Runtime settings
-
-32. **[Cache-settings refresh](./32-cache-settings-refresh.md) — flowchart and timeline.** First read, five-minute reuse, refresh,
-    one-second read limit, defaults and keeping previous settings after failure.
-
-    Loading, refresh, repository support and startup wiring are implemented. The diagram shows the refresher itself; the local build script check and AWS infrastructure remain pending.
-
-## Product-change events
-
-33. **[Product-change events](./33-product-change-events.md) — flowchart.** DynamoDB stream → Pipe → catalog bus, branching to the catch-all rule and CloudWatch Logs, and the planned product-change rule → SNS → email. The logging branch is deployed and checked; the email branch is planned.
-
-## Recommendations networking
-
-34. **[Public and private networking](./34-public-and-private-networking.md) — route tables and subnets.** My Step 11a design shows which subnets use the internet gateway and which keep the VPC’s main route table. The Step 11c example follows a private Fargate task’s request and reply through the NAT gateway and internet gateway.
-
-## Where I want to start
-
-Start with **1 → 5 → 3 → 15**, then work through the eight Lambda diagrams, **7–14**.
-The remaining diagrams provide focused explanations when I need them.
+| No. | Topic | What I want to show |
+| --- | --- | --- |
+| 27 | Go build and Lambda deployment | Follow the Linux `bootstrap` binaries from `build.sh` through Terraform ZIP packaging, code hashes and Lambda updates. Docker builds the recommendations server separately. |
+| 28 | Terraform dependencies | Trace how roles, permissions, networking, functions, integrations and notifications determine creation order. |
+| 29 | Terraform state and locking | Show how local Terraform and GitHub Actions share S3 state and lock files, with separate state for the catalog and ECR registry. Distinguish the state bucket from photo and activity storage. |
+| 30 | GitHub Actions | Follow push checks, manual apply, seeding, end-to-end tests, destroy and separate registry actions. Show which OIDC role each job uses. |
+| 31 | Test environments | Compare unit tests with fakes, integration tests with DynamoDB Local and Valkey, and end-to-end tests against the deployed API. |

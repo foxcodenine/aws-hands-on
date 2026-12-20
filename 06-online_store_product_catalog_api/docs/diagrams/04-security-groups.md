@@ -1,85 +1,76 @@
 # Security groups
 
-I use this map to follow a connection from a Lambda to my Valkey cache.
-The request must be allowed out by the Lambda security group and in by the cache security group.
+A security group controls which network connections are allowed. I check two things for each request. Can it leave Lambda? Can it enter the destination?
+
+## Which connections are allowed?
 
 ```mermaid
----
-config:
-  themeVariables:
-    fontSize: 18px
-  flowchart:
-    nodeSpacing: 28
-    rankSpacing: 40
-    curve: linear
----
-flowchart LR
-    lambda["Lambda VPC connections<br/>All 8 functions use the lambdas group"]
-    outgoing["Lambda group - OUT<br/>lambdas_out<br/>Any IPv4 destination<br/>All protocols and ports"]
-    incoming{"Cache group - IN<br/>cache_from_lambdas<br/>Source: lambdas group?<br/>TCP destination port: 6379 or 6380?"}
-    cache[("ElastiCache Serverless<br/>Valkey cache")]
-    blocked["Blocked<br/>No matching allow rule"]
+flowchart TD
+    lambda["Lambda<br/>get_product"] --> outgoing["Lambda security group<br/>Allows all outgoing IPv4 traffic"]
+    outgoing -->|"To Valkey"| cacheRule["Cache security group<br/>Allows TCP 6379 and 6380"]
+    outgoing -->|"To an interface endpoint"| endpointRule["Endpoint security group<br/>Allows HTTPS on TCP 443"]
+    cacheRule -->|"Match"| cache["Valkey"]
+    cacheRule -->|"No match"| blocked["Connection blocked"]
+    endpointRule -->|"No match"| blocked
+    endpointRule -->|"Match"| settings["Parameter Store"]
+    endpointRule -->|"Match"| views["Firehose"]
 
-    lambda --> outgoing
-    outgoing -->|"Cache connection request"| incoming
-    incoming -->|"Source and TCP port match"| cache
-    incoming -->|"Source or TCP port does not match"| blocked
-    cache -.->|"Reply allowed automatically"| lambda
-
-    classDef function fill:#fff1df,stroke:#b56516,color:#1f2937;
-    classDef rule fill:#e8f1fc,stroke:#416791,color:#1f2937;
-    classDef storage fill:#e8f4ea,stroke:#397746,color:#1f2937;
-    classDef rejected fill:#fdecec,stroke:#b84a4a,color:#1f2937;
-
-    class lambda function;
-    class outgoing,incoming rule;
-    class cache storage;
-    class blocked rejected;
+    classDef compute fill:#fff1df,stroke:#b56516,color:#1f2937
+    classDef rule fill:#e8f1fc,stroke:#416791,color:#1f2937,stroke-width:2px
+    classDef service fill:#e8f4ea,stroke:#397746,color:#1f2937
+    class lambda compute
+    class outgoing,cacheRule,endpointRule rule
+    class cache,settings,views service
+    style blocked fill:#fdecec,stroke:#b84a4a,color:#1f2937
 ```
 
-Solid arrows follow a new connection through the rule checks. The dotted arrow shows the reply.
-The rule boxes represent checks on traffic, not extra network hops.
+**Match** means the request comes from the **Lambda security group** and uses a protocol and port the destination allows. **No match** means the destination blocks the connection.
+
+- **Left branch** — I read a cached product from Valkey on port **6379**. Port **6380** is also available for reads.
+- **Right branch** — I use port **443** to read cache settings from Parameter Store or send a product view to Firehose.
+
+For example, TCP port **443** works for Firehose. If I try the same port on Valkey, the Lambda group lets the request out, but the cache group blocks it.
 
 ## My Terraform rules
 
-| Security group | Incoming traffic (ingress) | Outgoing traffic (egress) |
-| --- | --- | --- |
-| `aws_security_group.lambdas` | No rules for new connections | All protocols and ports to any IPv4 destination (`0.0.0.0/0`) |
-| `aws_security_group.cache` | TCP ports 6379–6380 from resources with the `lambdas` group | No rules for new connections |
+| Security group | New connections in (ingress) | New connections out (egress) | Rule in [vpc.tf](../../terraform/vpc.tf) |
+| --- | --- | --- | --- |
+| `lambdas` | None | All protocols and ports to any IPv4 address (`0.0.0.0/0`) | `lambdas_out` |
+| `cache` | TCP 6379–6380 from `lambdas` | None | `cache_from_lambdas` |
+| `endpoints` | TCP 443 from `lambdas` | None | `endpoints_from_lambdas` |
 
-`lambdas_out` defines the Lambda group's outgoing rule. `cache_from_lambdas` defines the cache
-group's incoming rule. Both are in `vpc.tf`.
+Terraform removes the initial allow-all outbound rule when it creates these groups. I add it back only for `lambdas`. [Terraform security group rules](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group#example-usage)
 
-Terraform removes AWS's initial allow-all outbound rule when creating these security groups.
-I explicitly add one back for the Lambda group; I add no outbound rule for the cache group.
-([Terraform security-group docs](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group#example-usage))
+### How does AWS know the request came from my Lambdas?
 
-## How I read it
+Both inbound rules use `referenced_security_group_id = aws_security_group.lambdas.id`. AWS checks whether the source network interface has that group attached. I don’t need to maintain a list of changing IP addresses. The source, protocol and destination port must all match. [AWS security group references](https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html#security-group-referencing)
 
-- **The source is a security group.** `referenced_security_group_id` points to the Lambda group,
-  so I allow connections from network interfaces with that group attached. I do not need to
-  list Lambda IP addresses. A source outside that group, or traffic using another protocol
-  or destination port, has no matching inbound rule on the cache.
-  ([AWS security-group rules](https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html#security-group-referencing))
-- **Both cache ports are allowed.** ElastiCache Serverless uses 6379 for its primary endpoint
-  (reads and writes) and 6380 for its reader endpoint. My Go client starts with the primary
-  endpoint passed through `CACHE_ENDPOINT`.
-  ([AWS ElastiCache ports](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/set-up.html))
-- **Replies are automatic.** Security groups are stateful: they remember an allowed connection.
-  The cache can reply without an outbound rule, and Lambda can receive that reply without
-  an inbound rule.
-  ([AWS security-group basics](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html#vpc-security-groups-basics))
-- **Routes still determine where traffic can go.** The Lambda group's `0.0.0.0/0` rule permits
-  outgoing IPv4 traffic, but my private subnets have no internet route. The cache uses the
-  VPC's local route; DynamoDB uses the gateway endpoint shown in [03-private-networking.md](03-private-networking.md).
+My seven API Lambdas and `process_image` share this group. That includes `options`, even though it only handles CORS. The ninth Lambda, `transform_views`, runs outside my VPC and doesn’t use this group.
 
-All eight Lambdas receive the same group in `lambda.tf`, including `options`. The diagram
-shows the network permissions available to them; `options` does not open a cache connection.
-Execution roles and their AWS permissions are in [05-lambda-roles-and-policies.md](05-lambda-roles-and-policies.md).
+### Why these ports?
 
-## Source files
+- **6379 and 6380** — My Go client uses TLS and starts with the primary Valkey address in `CACHE_ENDPOINT`. Port 6379 supports reads and writes. Port 6380 is for the reader endpoint. [ElastiCache ports](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/set-up.html)
+- **443** — My code reads cache settings from Parameter Store and sends product views to Firehose over HTTPS. Each service has its own interface endpoint. Both use the same `endpoints` group.
 
-- Groups, rules and routes: [vpc.tf](../../terraform/vpc.tf).
-- Lambda group attachment: [lambda.tf](../../terraform/lambda.tf).
-- Cache group attachment and connection address: [elasticache.tf](../../terraform/elasticache.tf).
-- Go cache client: [valkey.go](../../golang/internal/cache/valkey.go).
+### How can the cache and endpoints reply without outbound rules?
+
+Security groups are **stateful**. AWS remembers an allowed connection. The destination can reply on that connection, and Lambda can receive the reply without an inbound rule. A new connection in the opposite direction would need its own rules. [AWS security group basics](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html#vpc-security-groups-basics)
+
+## Does allowing all outbound traffic give Lambda internet access?
+
+Only if the subnet also has a route. My Lambda security group stays the same when I change `recommendations_platform`.
+
+| Platform | What happens to internet traffic from either private subnet? |
+| --- | --- |
+| `none` (default) | There’s no default internet route. The public subnets’ Internet Gateway route applies only to those public subnets. |
+| `fargate` or `ec2` | Both private subnets use the main route table’s default route through one NAT gateway in Public A. The VPC-connected Lambdas can use it too. |
+
+In both cases, Valkey and the interface endpoints use private VPC addresses. DynamoDB uses a **gateway endpoint** with a more specific route in the main route table. It needs no endpoint security group. All four services remain reachable without NAT.
+
+I still need [IAM permissions](./05-lambda-roles-and-policies.md) for AWS API calls. For example, reaching Firehose on port 443 lets me connect. The Lambda execution role determines whether I can send a record.
+
+## Where I can follow the details
+
+- [Diagram 03 · Private connections](./03-private-networking.md) · [Diagram 34 · Routes and NAT](./34-public-and-private-networking.md) · [Diagram 35 · Load balancer and Fargate security groups](./35-load-balancer-and-fargate-security-groups.md)
+- [Groups and endpoints](../../terraform/vpc.tf) · [Lambda group attachment](../../terraform/lambda.tf) · [Conditional NAT route](../../terraform/recommendations.tf)
+- [Cache group and address](../../terraform/elasticache.tf) · [Go Valkey client](../../golang/internal/cache/valkey.go)

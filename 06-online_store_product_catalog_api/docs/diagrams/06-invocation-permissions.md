@@ -1,14 +1,18 @@
 # Invocation permissions
 
-I read each example from left to right: a service calls Lambda, Lambda checks whether the
-call is allowed, then the selected function runs. The permission is stored on that function.
+To **invoke** a Lambda means to ask AWS to run the function. My nine Go Lambdas start in three ways. I first look at who starts the work, then where I granted permission.
 
-## API Gateway: ten routes, seven permissions, seven Lambdas
+| What starts the work? | Which Lambda runs? | Where did I grant permission? |
+| --- | --- | --- |
+| API Gateway receives an HTTP request | Seven API functions, one per request | On each function |
+| Lambda finds photo notifications in SQS | `process_image` | On the queue for S3, and on the function’s execution role for polling |
+| Firehose collects a batch of product views | `transform_views` | On the Firehose delivery role |
 
-Terraform: [api_gateway.tf](../../terraform/api_gateway.tf#L124), `aws_lambda_permission.api_gateway`.
+I follow the arrows from left to right. **Blue** shows the services or requests, **purple** shows the permissions and **orange** shows the Go function that runs.
 
-A request reaches my REST API. I follow the matching route from left to right: API Gateway
-calls its Lambda, Lambda checks that function's permission, then the function runs if allowed.
+## 1. API Gateway calls seven Lambdas through ten routes
+
+For example, the integration for `GET /products/{id}` selects `get_product`. Lambda checks whether my API can invoke that function. If the check fails, the Go handler never runs.
 
 ```mermaid
 ---
@@ -71,84 +75,74 @@ flowchart LR
     style functions fill:#fffaf2,stroke:#b56516,color:#1f2937;
 ```
 
-Each purple box represents a separate permission stored on the Lambda named in that box.
-All seven permissions allow the same action: my API may call that function. They share the
-same caller and source restriction, with a different target Lambda for each permission.
+### Why do ten routes need only seven permissions?
 
-The four `OPTIONS` routes share the bottom row: one `options` permission and one `options`
-Lambda. A request follows the row for its route and invokes that row's function.
+The four `OPTIONS` routes share one function. In [api_gateway.tf](../../terraform/api_gateway.tf#L124), `toset` removes repeated function names from `local.routes`. Terraform creates one `aws_lambda_permission.api_gateway` statement per distinct function. Each purple box represents one statement in that function’s resource-based policy.
 
-## S3 calls the photo Lambda
+| Terraform field | My value | What it means |
+| --- | --- | --- |
+| `principal` | `apigateway.amazonaws.com` | API Gateway may make the call. |
+| `action` | `lambda:InvokeFunction` | It may run the selected function. |
+| `function_name` | The Lambda for this route | The permission belongs to this function. |
+| `source_arn` | `${aws_api_gateway_rest_api.api.execution_arn}/*/*` | Only my REST API can use this grant, across its stages, methods and paths. |
 
-Terraform: [s3.tf](../../terraform/s3.tf#L75), `aws_lambda_permission.s3_process_image`.
+The route integration chooses the function. The permission allows the call. [My API routes](./02-api-routes.md) · [Lambda resource-based policies](https://docs.aws.amazon.com/lambda/latest/dg/access-control-resource-based.html) · [API Gateway permissions](https://docs.aws.amazon.com/lambda/latest/dg/services-apigateway.html#services-apigateway-permissions)
 
-A photo is uploaded to my bucket under `products/`, with a key ending in `.jpg`.
-The bucket's notification tells S3 to call `process_image`.
+## 2. Lambda polls SQS for photo uploads
+
+When I upload `products/prod_001/main.jpg`, the photo stays in S3. Only the notification goes to the queue. There are two separate permission checks.
 
 ```mermaid
----
-config:
-  themeVariables:
-    fontSize: 18px
-  flowchart:
-    nodeSpacing: 28
-    rankSpacing: 45
-    curve: linear
----
 flowchart LR
-    bucket["S3<br/>My product images bucket"]
-    permission{"Lambda checks its permission<br/>May my bucket call this function?"}
-    process_image["Run process_image<br/>Save the photo details"]
+    subgraph send["1 · Can S3 send the notification?"]
+        bucket["S3 photo bucket"] --> policy["Queue policy<br/>sqs:SendMessage"]
+        policy --> queue["SQS image uploads"]
+    end
+    subgraph receive["2 · Can Lambda read the queue?"]
+        role["Photo processing role<br/>image_uploads_consume"] --> poll["Lambda polls SQS"]
+        poll -->|"Batch of messages"| worker["process_image"]
+    end
+    queue -->|"Notifications"| poll
 
-    bucket -->|"Calls process_image"| permission
-    permission -->|"Allowed"| process_image
-
-    classDef caller fill:#e8f1fc,stroke:#416791,color:#1f2937;
-    classDef function fill:#fff1df,stroke:#b56516,color:#1f2937;
-    classDef permission fill:#f2ecfa,stroke:#76509d,color:#1f2937;
-
-    class bucket caller;
-    class process_image function;
-    class permission permission;
+    classDef service fill:#e8f1fc,stroke:#416791,color:#1f2937
+    classDef permission fill:#f2ecfa,stroke:#76509d,color:#1f2937
+    class bucket,queue,poll service
+    class policy,role permission
+    style worker fill:#fff1df,stroke:#b56516,color:#1f2937
+    style send fill:#f5f9ff,stroke:#416791,color:#1f2937
+    style receive fill:#fffaf2,stroke:#b56516,color:#1f2937
 ```
 
-In both pictures, the middle step is the permission check performed by Lambda. If the
-permission does not allow that call, Lambda refuses it and the function does not run.
+**S3 sends.** In [sqs.tf](../../terraform/sqs.tf#L21), `aws_sqs_queue_policy.image_uploads` allows `s3.amazonaws.com` to send messages from my photo bucket in my AWS account. It checks both `aws:SourceArn` and `aws:SourceAccount`.
 
-Terraform's `aws_lambda_permission` resources add these rules to each function's
-resource-based policy. The action `lambda:InvokeFunction` means permission to call the function.
-([AWS Lambda resource-based policies](https://docs.aws.amazon.com/lambda/latest/dg/access-control-resource-based.html))
+In [s3.tf](../../terraform/s3.tf#L75), `aws_s3_bucket_notification.product_images` selects `s3:ObjectCreated:*` events for keys starting with `products/` and ending in `.jpg`. Terraform creates the queue policy first because S3 checks the destination when it sets up the notification.
 
-## What my permissions allow
+**Lambda receives.** In [lambda.tf](../../terraform/lambda.tf#L149), `aws_lambda_event_source_mapping.image_uploads` tells Lambda which queue to poll and which function to run. Lambda uses the execution role of `process_image` to receive messages, read queue attributes and delete successful messages. Terraform waits for the [queue permissions](../../terraform/iam.tf#L141) before enabling polling.
 
-`principal` identifies the calling service. `source_arn` limits which API or bucket can use
-that permission.
+Lambda passes up to ten messages to `process_image`. The handler reports failed message IDs so Lambda can retry those messages. After five unsuccessful receives, SQS moves the message to the photo dead-letter queue.
 
-| Terraform resource | Caller (`principal`) | Target functions | Source restriction |
-| --- | --- | --- | --- |
-| `aws_lambda_permission.api_gateway` | `apigateway.amazonaws.com` | The seven API Lambdas | My REST API's execution ARN, followed by `/*/*` |
-| `aws_lambda_permission.s3_process_image` | `s3.amazonaws.com` | `process_image` | My product images bucket's ARN |
+**Why is there no S3 invocation permission?** S3’s job ends when it sends the notification to SQS. Lambda starts the function when its poller finds messages.
 
-The API permission uses `"${aws_api_gateway_rest_api.api.execution_arn}/*/*"`. This permits
-invocations from my API across its stages, HTTP methods and paths. The route integrations
-choose which Lambda handles each request.
-([AWS API Gateway invocation permissions](https://docs.aws.amazon.com/lambda/latest/dg/services-apigateway.html#services-apigateway-permissions))
+## 3. Firehose calls the product view transform
 
-## How I read it
+When `get_product` sends a view to Firehose, it needs `firehose:PutRecord`. Later, Firehose uses its own role to run the transform on a batch of views.
 
-- **Ten API routes need seven permissions.** The `for_each` in `api_gateway.tf` takes the
-  function names from `local.routes` and uses `toset` to remove duplicates. All four `OPTIONS`
-  routes share one `options` Lambda, so it gets one permission statement. The full mapping
-  is in [02-api-routes.md](02-api-routes.md).
-- **The permission allows the call; the trigger chooses when to call.** API Gateway's
-  integrations connect routes to Lambdas. For S3, `aws_s3_bucket_notification.product_images`
-  selects `s3:ObjectCreated:*` events whose keys start with `products/` and end with `.jpg`.
-  The S3 permission is scoped to the bucket; the key filters belong to the notification.
-  ([AWS S3 notification permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/grant-destinations-permissions-to-s3.html#grant-lambda-invoke-permission-to-s3))
-- **S3 needs the permission before the notification is configured.** The notification's
-  `depends_on` makes Terraform add `aws_lambda_permission.s3_process_image` first, so S3
-  can validate that it may invoke the function.
-- **The execution role controls the function's work after it starts.** Once invoked, a
-  Lambda uses its role to access DynamoDB, S3 and CloudWatch. Those permissions are in
-  [05-lambda-roles-and-policies.md](05-lambda-roles-and-policies.md).
+```mermaid
+flowchart LR
+    fire["Amazon Data Firehose"] --> role["Firehose delivery role<br/>lambda:InvokeFunction"]
+    role -->|"Run a batch"| transform["transform_views"]
+    transform -->|"Return results"| fire
+    fire -->|"Save files"| bucket[("S3 activity bucket")]
 
+    classDef service fill:#e8f1fc,stroke:#416791,color:#1f2937
+    class fire,bucket service
+    style role fill:#f2ecfa,stroke:#76509d,color:#1f2937
+    style transform fill:#fff1df,stroke:#b56516,color:#1f2937
+```
+
+### Why are two roles involved?
+
+- **Firehose delivery role** — In [iam.tf](../../terraform/iam.tf#L485), `aws_iam_role.firehose_delivery` trusts `firehose.amazonaws.com`. Its policy allows `lambda:GetFunctionConfiguration` and `lambda:InvokeFunction` on the `transform_views:$LATEST` ARN selected in [firehose.tf](../../terraform/firehose.tf#L14). Firehose also uses this role to save the results to S3 and log delivery errors.
+- **Lambda execution role** — Once `transform_views` starts, it uses `aws_iam_role.transform_views` to read products from DynamoDB and write CloudWatch logs. It returns the results to Firehose, which handles the S3 upload.
+
+I use [Diagram 05](./05-lambda-roles-and-policies.md) to check what each function can do and [Diagram 01](./01-architecture.md) to follow the full request.

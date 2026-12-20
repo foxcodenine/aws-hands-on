@@ -1,26 +1,23 @@
 # 06 — Session handover
 
-Updated 2026-12-18. Read [AGENTS.md](../../AGENTS.md) for working rules and the [active step in the plan](./plan.md#current-step) for checks and evidence.
+Updated 2026-12-20. Read [AGENTS.md](../../AGENTS.md) for working rules and the [active step in the plan](./plan.md#current-step) for checks and evidence.
 
 ## Resume here
 
-**Lesson 10, Step 11c.3 — verification pending.** All seven Step 11 substeps are implemented and committed. Formatting passed. I still need to confirm the Terraform plans for 11a.1 through 11c.3. [Network diagram](diagrams/34-public-and-private-networking.md) · [Platform and NAT resources](../terraform/recommendations.tf)
+**Lesson 10, Step 13a — module written, my check pending.** Commit `d1e859d` added the [conditional Fargate module](../terraform/recommendations.tf) and [inputs](../terraform/modules/recommendations-fargate/variables.tf). Six inputs are connected. The empty outputs file and empty defaults for `image_tag` and `alb_arn` are intentional. Formatting passed.
 
-**Next small action.** Review my plan output together. I run these commands from the main `terraform/` directory after building the Lambda binaries. Use the same three results for all seven checks.
+**Next small action.** I run `terraform init` from the main `terraform/` directory, then `terraform plan -var='recommendations_platform=fargate'`. On a fresh checkout I first set up the developer profile and run `./build.sh` from `golang/` for the Lambda binaries. Compare my new output with Step 12’s **145 additions**. The empty module should add zero resources. Leave 13a unticked until I confirm the result.
 
-- `terraform plan` — check the internet gateway, two new public subnets, public route table, default route and two associations. Both private subnets stay on the main table. With the default `none`, omit the Elastic IP, NAT gateway and main-table default route.
-- `terraform plan -var='recommendations_platform=fargate'` — check that one Elastic IP, one NAT gateway in Public A and the main table’s default route through NAT appear. Keep existing VPC endpoints and the DynamoDB route.
-- `terraform plan -var='recommendations_platform=fargte'` — the deliberate typo should trigger variable validation.
+**After confirmation**, move to Step 13b, the task security group and three rules shown in [Diagram 35](./diagrams/35-load-balancer-and-fargate-security-groups.md). The diagram includes planned resources. Main stack deployment comes in Part F.
 
-After confirmation, move to Step 12, the conditional ALB security group and inbound TCP port 80. Deployment comes in Part F. I’ll revisit the networking theory in the AWS course.
-
-**Earlier open checks.** Step 0 IAM review and plan evidence, the overall Step 8 test job, the original 9a plan count and Lesson 9 Step 4a review remain open. The registry workflow has already succeeded. Keep the existing repository and images between sessions.
+**Already checked.** Steps 11 and 12 passed on 2026-12-19, including the invalid platform check. Step 12 showed 140 additions with the default `none` and 145 with `fargate`. Don’t repeat those checks. Step 0 IAM review and plan evidence, the overall Step 8 test job, the original 9a plan count and Lesson 9 Step 4a review remain open.
 
 ## Git and AWS
 
-- **Git.** Before this handover, the working tree was clean and `main` matched local `origin/main` at `8a0dbe7`. Step 11 implementation spans `6e2e829` through `8a0dbe7`. Commit `5769d21` recorded the ECR checks and networking plan.
-- **Registry.** Steps 9b, 9c and 10 passed. I confirmed the lifecycle rules, registry recreation, local pushes and layer reuse. On 2026-12-17 I verified the ECR image tagged for commit `2b71247` in `eu-west-1`. Re-running the same commit skipped login, build and push. The registry has separate state. [Image lookup](../../.github/actions/check-ecr-image/README.md)
-- **Main stack.** I verified the Lesson 9 Firehose transform in `eu-west-1` on 2026-12-08, including both end-to-end tests. The exact deployed commit is unknown. On 2026-12-10, I confirmed I had already destroyed the Lesson 9 dev stack. The Step 11 network changes are in Git with no confirmed apply. The recommendations service has run locally and its ECS deployment is still pending.
+- **Git.** At handover, `main` matched local `origin/main` at `d1e859d`. Commit `fb2ea4c` added the ALB security group and HTTP ingress. Commit `84830fd` recorded the Step 12 checks and updated two already tracked binary plans. Both `terraform/plan.txt` and `terraform/plan_fargate.txt` predate 13a. Never apply them or commit new plan files. Review their removal from tracking separately.
+- **Diagrams.** I finished reviewing the [12 diagrams](./diagrams/diagrams.md). Eight revisions, new Diagram 35, the index and this handover need committing and pushing before switching computers. No implementation or test changes were pending. Check Git on resume.
+- **Registry.** Steps 9b, 9c and 10 passed. I confirmed the lifecycle rules, registry recreation, local pushes and layer reuse. On 2026-12-17 I verified the ECR image tagged for commit `2b71247` in `eu-west-1`. Re-running the same commit skipped login, build and push. The registry has separate state. Keep it and its images between sessions. [Image lookup](../../.github/actions/check-ecr-image/README.md)
+- **Main stack.** I verified the Lesson 9 Firehose transform in `eu-west-1` on 2026-12-08, including both end-to-end tests. The exact deployed commit is unknown. On 2026-12-10, I confirmed I had already destroyed the Lesson 9 dev stack. The Step 11 networking, Step 12 ALB security group and ingress rule and Step 13a module have no confirmed apply. The recommendations service has run locally and its ECS deployment is still pending.
 - **Local checks.** Steps 6 and 7 passed. I checked the image build, health endpoint, graceful shutdown and dependency cache. The check container and network were removed. I also reached `/health` in my browser. Cleanup of that later Compose run is unconfirmed. [Compose configuration](../golang/docker-compose.yaml)
 
 ## Earlier work

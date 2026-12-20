@@ -1,43 +1,99 @@
-# Cache-settings refresh
+# Cache settings refresh
 
-**Status: settings code and startup wiring implemented; AWS configuration pending.** This diagram shows [refresh.go](../../golang/internal/settings/refresh.go). With Valkey connected, `NewStore` passes a refresher when `CONFIG_PATH` is set, or plain default settings when it is empty. The local build script check is still pending.
+If I switch caching off in Parameter Store, **when will my Lambda notice?** Each Lambda environment checks on its first product read, then on the first read at least five minutes after its last attempt. There’s no background timer.
 
-`NewRefresher` starts with defaults and remembers the AWS client and parameter path. Each call to `Refresher.Current(ctx, now)` follows this flow:
+## What happens on a product read?
+
+This example follows `get_product` with Valkey connected and `CONFIG_PATH` set. Before checking Valkey, the repository calls `Refresher.Current(ctx, now)`.
 
 ```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    lineColor: "#475569"
+    edgeLabelBackground: "#ffffff"
+    primaryTextColor: "#172033"
+  flowchart:
+    nodeSpacing: 30
+    rankSpacing: 36
+    curve: linear
+---
 flowchart TD
-    A["Refresher.Current(ctx, now)"] --> B{"A load was attempted<br/>less than five minutes ago?"}
-    B -->|Yes| C["Return remembered settings"]
-    B -->|"No / first call"| D["Record attempt time"]
-    D --> E["Load from Parameter Store<br/>one-second timeout"]
-    E --> F{"Read succeeded?"}
-    F -->|Yes| G["Remember returned settings"]
-    G --> C
-    F -->|No| H["Log WARN<br/>keep remembered settings"]
-    H --> C
+    read["Product read<br/>Call Current()"] --> due{"First read or at least<br/>5 minutes since<br/>the last attempt?"}
+    due -->|"No"| reuse["Reuse settings<br/>from Lambda memory"]
+    due -->|"Yes"| attempt["Record the attempt time"]
+    attempt --> load["Parameter Store<br/>Fetch both settings<br/>Allow up to 1 second"]
+    load --> success{"Did the AWS<br/>call succeed?"}
+    success -->|"Yes"| save["Save the new settings<br/>in Lambda memory"]
+    success -->|"No"| keep["Log a warning<br/>Keep previous settings<br/>or initial defaults"]
+    reuse --> result["Return settings to the repository"]
+    save --> result
+    keep --> result
+
+    classDef request fill:#fff1df,stroke:#b56516,color:#1f2937
+    classDef check fill:#e8f1fc,stroke:#416791,color:#1f2937
+    classDef memory fill:#f2ecfa,stroke:#76509d,color:#1f2937
+    classDef ready fill:#e8f4ea,stroke:#397746,color:#1f2937
+    classDef warning fill:#fff1f2,stroke:#b45360,color:#1f2937
+    class read request
+    class due,load,success check
+    class attempt,reuse,save memory
+    class result ready
+    class keep warning
 ```
 
-`Load` converts both text parameters into Go values. Missing or invalid values use that field's default; TTLs outside 60–86400 seconds use the nearest limit. If the AWS request fails, `Current` keeps its previous values instead. Before any successful load, those values are defaults.
+The repository uses the returned **cache switch** to decide where to look for the product. When enabled, it checks Valkey first and falls back to DynamoDB on a miss or cache error. When disabled, it goes straight to DynamoDB.
 
-## Example timeline
+## Example · I switch caching off at 10:02
 
-Times below are measured from the first call. The five-minute interval starts at each load attempt, including failed attempts.
+I follow one Lambda environment. Each product read below asks for the current settings. Only three of those reads contact Parameter Store.
 
-| Time | What `Current` does | Total AWS reads attempted |
-|---|---|---|
-| 0 minutes | Loads successfully and remembers the values | 1 |
-| 4 minutes | Returns the remembered values | 1 |
-| 6 minutes | Tries a refresh; AWS fails, so it keeps the previous values | 2 |
-| 10 minutes | Returns the remembered values, still within five minutes of the failed attempt | 2 |
-| 11 minutes | Tries again; a successful read replaces the remembered values | 3 |
+| Time | What happens | Where I look for the product | Refresh attempts so far |
+| --- | --- | --- | --- |
+| 10:00 | First read. Parameter Store returns `true`. | Valkey first | 1 |
+| 10:02 | I change the setting to `false` in AWS. No product request arrives. | No lookup | 1 |
+| 10:04 | The Lambda still remembers `true`. | Valkey first | 1 |
+| 10:06 | Refresh is due, but the AWS call fails. I keep `true`. | Valkey first | 2 |
+| 10:10 | Only four minutes have passed since the failed attempt. | Valkey first | 2 |
+| 10:11 | The next refresh succeeds and returns `false`. | DynamoDB directly | 3 |
 
-There is no background timer. A call triggers a read only when one is due. Each read has a one-second timeout or the caller's earlier deadline.
+**Why wait until 10:11?** I record the attempt time before calling AWS. Even a failed refresh starts a new five-minute wait. This avoids calling Parameter Store on every request during an outage.
 
-These settings live in the Lambda environment's memory. Valkey separately holds cached product data. Terraform does not set `CONFIG_PATH` or create the Parameter Store resources yet, so its current deployment configuration uses defaults: cache enabled, one hour for products and thirty minutes for lists.
+## What lives where?
 
-## References
+| Location | What I keep there | How long it lasts |
+| --- | --- | --- |
+| Parameter Store | The cache switch and product lifetime I configure in AWS | Until I change or remove them |
+| Lambda memory | A copy of both settings and the last attempt time | Each environment checks again on the first read due for a refresh |
+| Valkey | Cached products and lists | One hour by default for a product, 30 minutes for a list. A write can remove stale copies sooner. |
 
-- [Lesson 7 plan](../plan.md) and [current lesson 7 summary](../refreshers/07-runtime-settings.md).
-- [Settings package overview](../../golang/internal/settings/README.md).
-- [Lambda startup and reuse](./16-lambda-startup-and-reuse.md) — selection of defaults or a refresher, followed by request handling.
-- [Diagram index](./diagrams.md).
+The five-minute wait controls **when I check the settings**. The product lifetime, also called TTL (time to live), controls **how long a product copy can stay in Valkey**. Each Lambda environment has its own refresh times, so two environments can notice a change at different times.
+
+## How I load the two settings
+
+[Terraform](../../terraform/parameters.tf) creates two string parameters. [lambda.tf](../../terraform/lambda.tf) supplies the common prefix through `CONFIG_PATH`. For dev, the prefix is `/hands-on/06/dev`.
+
+| Parameter | Initial value | Go field |
+| --- | --- | --- |
+| `/hands-on/06/dev/cache/enabled` | `true` | `CacheEnabled` |
+| `/hands-on/06/dev/cache/product-ttl-seconds` | `3600` seconds | `ProductTTL` |
+
+At startup, [`NewStore`](../../golang/internal/repository/new_store.go) prepares the client and refresher with default settings. If Valkey is unavailable, the repository uses DynamoDB directly. If Valkey connects but `CONFIG_PATH` is empty, the repository uses fixed defaults and skips Parameter Store.
+
+On a refresh, [`Load`](../../golang/internal/settings/parameter_store.go) requests both values in one `ssm:GetParameters` call through the private SSM interface endpoint. The call has one second or the remaining request time, whichever is shorter.
+
+- **AWS call fails** — I keep the last settings in memory. Before the first successful load, those are the defaults.
+- **AWS call succeeds but a value is missing or invalid** — I use the default for that field and keep the other valid value. For example, `false` and `abc` give me caching off and a one-hour product lifetime.
+- **The lifetime is a number outside the allowed range** — I limit it to the nearest boundary. For example, 30 seconds becomes 60 seconds and 90,000 becomes 86,400 seconds (one day).
+
+## What I verified in Lesson 7
+
+I switched caching off without redeploying. The `cache read` log lines stopped. When I restored `true`, cache hits returned. Terraform’s `ignore_changes = [value]` preserved my manual setting in the plan. [Recorded check](../plan.md#part-b--terraform-deploy-and-try-it)
+
+## Where I can follow the code
+
+- [Refresh timing](../../golang/internal/settings/refresh.go) · [Defaults](../../golang/internal/settings/settings.go) · [Cached repository](../../golang/internal/repository/cached_product_repo.go)
+- [Diagram 04 · Endpoint access](./04-security-groups.md) · [Diagram 05 · IAM permissions](./05-lambda-roles-and-policies.md) · [Diagram 16 · Lambda startup and reuse](./16-lambda-startup-and-reuse.md)
+- [Lesson 7 summary](../refreshers/07-runtime-settings.md) · [Settings package](../../golang/internal/settings/README.md) · [Diagram index](./diagrams.md)

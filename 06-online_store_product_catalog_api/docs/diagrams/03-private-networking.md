@@ -1,104 +1,145 @@
 # Private networking
 
-I use this map to see how my Lambdas reach Valkey and DynamoDB without an internet route.
-It shows the network configured by Terraform, including connections AWS creates for the services.
+My catalog Lambdas can reach **Valkey, DynamoDB, Parameter Store and Firehose without internet access**. Turning on recommendations adds a way out to the internet. Those four connections stay private.
+
+## How my Lambdas reach each service
 
 ```mermaid
 flowchart LR
-    subgraph region["AWS region: eu-west-1"]
-        direction LR
+    functions["8 Go Lambdas"] --> eni["Lambda network interfaces<br/>Private subnets A and B"]
+    eni -->|"TLS"| cache["Private cache endpoint"]
+    cache --> valkey[("One shared Valkey cache")]
+    eni --> main["Main route table"]
+    main -->|"DynamoDB route"| gateway["Gateway endpoint"]
+    gateway --> products[("DynamoDB<br/>Products table")]
+    eni -->|"HTTPS"| ssm["SSM interface endpoint"]
+    ssm --> settings["Parameter Store<br/>Cache settings"]
+    eni -->|"HTTPS"| fire["Firehose interface endpoint"]
+    fire --> views["Amazon Data Firehose<br/>Product views"]
 
-        runtime["AWS Lambda service<br/>8 Go functions<br/>AWS-managed execution environment"]
-
-        subgraph vpc["My VPC: 10.0.0.0/16"]
-            direction TB
-
-            subgraph subnet_a["Private subnet: eu-west-1a<br/>10.0.1.0/24"]
-                direction LR
-                lambda_a["Lambda network interfaces<br/>lambdas security group"]
-                cache_a["Cache endpoint network interfaces<br/>cache security group"]
-            end
-
-            subgraph subnet_b["Private subnet: eu-west-1b<br/>10.0.2.0/24"]
-                direction LR
-                lambda_b["Lambda network interfaces<br/>lambdas security group"]
-                cache_b["Cache endpoint network interfaces<br/>cache security group"]
-            end
-
-            routes["Main route table - shared by both subnets<br/>Local VPC traffic<br/>DynamoDB service route<br/>No internet route"]
-            gateway["DynamoDB gateway endpoint<br/>aws_vpc_endpoint.dynamodb"]
-        end
-
-        valkey[("ElastiCache Serverless<br/>One shared Valkey cache<br/>AWS-managed service")]
-        products[("DynamoDB<br/>Products table and category-index<br/>Outside my VPC")]
-    end
-
-    runtime -->|"VPC connection"| lambda_a
-    runtime -->|"VPC connection"| lambda_b
-
-    lambda_a -->|"Encrypted cache requests"| cache_a
-    lambda_b -->|"Encrypted cache requests"| cache_b
-    cache_a -->|"AWS private connection"| valkey
-    cache_b -->|"AWS private connection"| valkey
-
-    lambda_a -->|"DynamoDB requests"| routes
-    lambda_b -->|"DynamoDB requests"| routes
-    routes -->|"DynamoDB traffic"| gateway
-    gateway -->|"AWS network"| products
-
-    classDef function fill:#fff1df,stroke:#b56516,color:#1f2937;
-    classDef connection fill:#e8f1fc,stroke:#416791,color:#1f2937;
-    classDef routing fill:#f2ecfa,stroke:#76509d,color:#1f2937;
-    classDef storage fill:#e8f4ea,stroke:#397746,color:#1f2937;
-
-    class runtime function;
-    class lambda_a,lambda_b,cache_a,cache_b connection;
-    class routes,gateway routing;
-    class valkey,products storage;
-    style region fill:#f8fafc,stroke:#94a3b8,color:#1f2937;
-    style vpc fill:#f5f9ff,stroke:#416791,color:#1f2937;
-    style subnet_a fill:#ffffff,stroke:#64748b,color:#1f2937;
-    style subnet_b fill:#ffffff,stroke:#64748b,color:#1f2937;
+    classDef compute fill:#fff1df,stroke:#b56516,color:#1f2937
+    classDef network fill:#e8f1fc,stroke:#416791,color:#1f2937
+    classDef service fill:#e8f4ea,stroke:#397746,color:#1f2937
+    class functions compute
+    class eni,cache,main,gateway,ssm,fire network
+    class valkey,products,settings,views service
 ```
 
-The arrows show available network paths; replies use the same connections. The two cache paths
-are examples, not a rule that a request must stay in one availability zone.
-Interface boxes represent AWS-managed connections, not a fixed count of interfaces or one per function.
+I follow one row at a time. For example, `get_product` can read a cached product from Valkey, then send a view to Firehose. Each call takes its own path.
 
-## How I read it
-
-1. **Lambda connects into my VPC.** The functions still run in Lambda's AWS-managed network.
-   `vpc_config` gives them access through network interfaces (ENIs) in my selected subnets.
-   Functions using the same subnet and security group can share these interfaces.
-   ([AWS Lambda VPC docs](https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html))
-2. **Valkey has private access in both subnets.** ElastiCache creates the cache's VPC endpoint
-   connections using the subnets and security group I pass in `elasticache.tf`. Both paths reach
-   the same serverless cache; I do not create one cache per subnet. My Go client uses the
-   `CACHE_ENDPOINT` address with TLS encryption.
-   ([AWS ElastiCache networking docs](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.corecomponents.html))
-3. **DynamoDB is outside my VPC.** Both subnets use the VPC's main route table. The gateway
-   endpoint adds a route for DynamoDB, so calls stay on the AWS network without using the
-   internet. Unlike the cache endpoint connections, this gateway endpoint is a route-table
-   connection, not a network interface inside a subnet.
-   ([AWS gateway-endpoint docs](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html))
-4. **There is no general internet route.** This configuration has no internet gateway, NAT
-   gateway or default internet route. An outbound security-group rule alone cannot provide one.
-   Parameter Store access is not wired yet; its endpoint belongs to the next lesson steps.
-
-All eight functions receive the VPC configuration, including `options`, although `options` does
-not make cache or DynamoDB calls. The security-group rules are a separate diagram; IAM permissions
-are shown in [05-lambda-roles-and-policies.md](05-lambda-roles-and-policies.md).
-
-The cache endpoint interfaces and Lambda ENIs are created by AWS as part of configuring those
-services; they are not separate interface resources declared in this Terraform folder.
-The cache connection shown here is for Valkey commands, not an ElastiCache management API endpoint.
-
-## Source files
-
-| File | What it configures |
+| Destination | How the connection works |
 | --- | --- |
-| [vpc.tf](../../terraform/vpc.tf) | VPC, two private subnets, security groups and the DynamoDB endpoint's route-table association |
-| [lambda.tf](../../terraform/lambda.tf) | All eight functions use both private subnets and the Lambda security group |
-| [elasticache.tf](../../terraform/elasticache.tf) | One Valkey cache using both private subnets and the cache security group |
+| **Valkey** | My Go client uses `CACHE_ENDPOINT` with TLS encryption. ElastiCache provides private connections in both subnets to one shared serverless cache. The cache security group allows TCP ports 6379–6380 from the Lambda group. |
+| **DynamoDB** | DynamoDB sits outside my VPC. A **gateway endpoint** adds a route to the main route table for the Products table and its `category-index`. Both private subnets use that route. |
+| **Parameter Store** | My code reads the cache switch and product lifetime through the Systems Manager (SSM) **interface endpoint**. |
+| **Firehose** | `get_product` sends product views through a separate **interface endpoint**. |
 
-For the API requests, direct S3 photo transfers and logs, see [01-architecture.md](01-architecture.md).
+Each **interface endpoint** has a private IP address in each private subnet. Private DNS resolves the usual AWS service names to those addresses, so my Go code can use the standard names. Both endpoints share the `endpoints` security group, which allows HTTPS on TCP port 443 from the Lambda group.
+
+### Why does the diagram show eight Lambdas when I have nine?
+
+My seven API Lambdas and `process_image` use `vpc_config`. AWS runs the functions in its own network and connects them to my VPC through network interfaces (ENIs). Functions with the same subnet and security group can share an ENI. Even `options` has this configuration, although it only returns CORS headers.
+
+The ninth Lambda, `transform_views`, reads DynamoDB from outside my VPC. It doesn’t use my gateway endpoint.
+
+## Where the connections sit in my VPC
+
+My Terraform configuration places four subnets in one VPC (`10.0.0.0/16`) across two availability zones in `eu-west-1`.
+
+I can start at either private subnet and follow the arrows to the same AWS services. The dotted path appears only when I select `fargate` or `ec2`.
+
+```mermaid
+flowchart LR
+    subgraph region["AWS Region · eu-west-1"]
+        runtime["AWS Lambda<br/>8 VPC-connected functions"]
+
+        subgraph vpc["My VPC · 10.0.0.0/16"]
+            subgraph subnet_a["Private A · eu-west-1a · 10.0.1.0/24"]
+                lambda_a["Lambda ENIs<br/>lambdas group"]
+                cache_a["Cache interface<br/>cache group"]
+                endpoints_a["SSM and Firehose interfaces<br/>endpoints group"]
+                lambda_a -->|"TLS"| cache_a
+                lambda_a -->|"HTTPS"| endpoints_a
+            end
+
+            subgraph subnet_b["Private B · eu-west-1b · 10.0.2.0/24"]
+                lambda_b["Lambda ENIs<br/>lambdas group"]
+                cache_b["Cache interface<br/>cache group"]
+                endpoints_b["SSM and Firehose interfaces<br/>endpoints group"]
+                lambda_b -->|"TLS"| cache_b
+                lambda_b -->|"HTTPS"| endpoints_b
+            end
+
+            routes["Main route table<br/>Both private subnets"]
+            gateway["DynamoDB<br/>gateway endpoint"]
+            public_a["Public A · eu-west-1a<br/>10.0.101.0/24"]
+            public_b["Public B · eu-west-1b<br/>10.0.102.0/24"]
+            nat["Optional NAT gateway<br/>Elastic IP in Public A"]
+            public_routes["Public route table"]
+            igw["Internet Gateway"]
+        end
+
+        valkey[("One shared<br/>Valkey cache")]
+        services["Parameter Store<br/>and Firehose"]
+        products[("DynamoDB<br/>Products table")]
+    end
+
+    runtime --> lambda_a
+    runtime --> lambda_b
+    cache_a --> valkey
+    cache_b --> valkey
+    endpoints_a --> services
+    endpoints_b --> services
+    lambda_a --> routes
+    lambda_b --> routes
+    routes -->|"DynamoDB"| gateway
+    gateway --> products
+    routes -.->|"Optional default route"| nat
+    nat -.-> public_routes
+    public_a --> public_routes
+    public_b --> public_routes
+    public_routes -->|"0.0.0.0/0"| igw
+    igw --> internet["Internet"]
+
+    classDef compute fill:#fff1df,stroke:#b56516,color:#1f2937
+    classDef connection fill:#e8f1fc,stroke:#416791,color:#1f2937
+    classDef routing fill:#f2ecfa,stroke:#76509d,color:#1f2937
+    classDef service fill:#e8f4ea,stroke:#397746,color:#1f2937
+    class runtime,nat compute
+    class lambda_a,lambda_b,cache_a,cache_b,endpoints_a,endpoints_b,public_a,public_b connection
+    class routes,gateway,public_routes,igw routing
+    class valkey,products,services service
+    style region fill:#f8fafc,stroke:#94a3b8,color:#1f2937
+    style vpc fill:#f5f9ff,stroke:#416791,color:#1f2937
+    style subnet_a fill:#ffffff,stroke:#64748b,color:#1f2937
+    style subnet_b fill:#ffffff,stroke:#64748b,color:#1f2937
+```
+
+I’ve grouped the SSM and Firehose interfaces together to save space. Each service has its own interface in each private subnet. The arrows show example paths. A request can cross availability zones, and replies use the same connection.
+
+## When can my subnets reach the internet?
+
+| Subnets | A · eu-west-1a | B · eu-west-1b | Shared route table |
+| --- | --- | --- | --- |
+| Public | `10.0.101.0/24` | `10.0.102.0/24` | Public table → Internet Gateway |
+| Private | `10.0.1.0/24` | `10.0.2.0/24` | Main table → optional NAT gateway |
+
+**With `recommendations_platform = "none"` (default)**, the public subnets still have their internet route. The private subnets have no default internet route. Allowing outbound traffic in a security group alone won’t give them one.
+
+**With `fargate` or `ec2`**, Terraform adds one NAT gateway with an Elastic IP in Public A. Both private subnets share this outbound path.
+
+```text
+Private A or B → Main route table → NAT gateway in Public A
+                                          ↓
+Internet ← Internet Gateway ← Public route table
+```
+
+The main table sends traffic to NAT only when no more specific route matches (`0.0.0.0/0`). DynamoDB still uses its gateway endpoint. Valkey and the two interface endpoints still use local VPC addresses.
+
+This lets private resources start internet connections and receive replies. For example, a future Fargate task can pull its image from ECR. The NAT gateway won’t accept a new connection from a browser to that task.
+
+## Where I can follow the details
+
+- [Diagram 01 · Application architecture](./01-architecture.md) · [Diagram 34 · Route tables and NAT](./34-public-and-private-networking.md) · [Diagram 35 · Planned load balancer and task connections](./35-load-balancer-and-fargate-security-groups.md)
+- [VPC, subnets and endpoints](../../terraform/vpc.tf) · [Lambda connections](../../terraform/lambda.tf) · [Valkey](../../terraform/elasticache.tf) · [Platform choice](../../terraform/variables.tf) · [Conditional NAT route](../../terraform/recommendations.tf)
+- AWS reference — [Lambda networking](https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html) · [ElastiCache](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.corecomponents.html) · [Gateway endpoints](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html)
