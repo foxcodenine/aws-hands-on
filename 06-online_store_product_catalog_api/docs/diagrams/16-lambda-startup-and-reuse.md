@@ -20,12 +20,12 @@ config:
 ---
 flowchart TD
     subgraph startup["One execution environment for get_product"]
-        main["main → run()<br/>Set up JSON logging<br/>Read environment variables"]
-        repo["repository.NewStore<br/>Create the DynamoDB client<br/>Connect to Valkey if available"]
-        settings["settings.NewRefresher<br/>Keep the Parameter Store client<br/>Start with default settings"]
-        handler["api.NewProductHandler(repo)<br/>Give the handler its repository"]
-        sender["handler.ActivitySender<br/>Attach the Firehose sender if configured"]
-        ready["lambda.Start(handler.Get)<br/>Wait for requests"]
+        main["main → run()<br/>Set up logging<br/>Read startup<br/>variables"]
+        repo["NewStore<br/>Create a<br/>DynamoDB client<br/>Try Valkey"]
+        settings["NewRefresher<br/>Keep the SSM<br/>client and use<br/>defaults"]
+        handler["Create the<br/>product handler<br/>with the repo"]
+        sender["Attach the<br/>Firehose sender<br/>if configured"]
+        ready["lambda.Start<br/>Wait for<br/>requests"]
         main --> repo --> settings --> handler --> sender --> ready
     end
 
@@ -37,6 +37,8 @@ flowchart TD
     class ready runtime
     style startup fill:#f8fafc,stroke:#64748b,color:#1f2937
 ```
+
+In `run()`, I set up JSON logging and read the environment variables. I pass the repository from `repository.NewStore` to `api.NewProductHandler(repo)`. If Firehose is configured and ready, I set `handler.ActivitySender`. Finally, `lambda.Start(handler.Get)` tells Lambda which function to call for each request.
 
 [Terraform](../../terraform/lambda.tf) supplies four values that [my Go program](../../golang/cmd/get_product/main.go) reads at startup.
 

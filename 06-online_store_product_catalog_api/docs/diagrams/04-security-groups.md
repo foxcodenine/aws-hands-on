@@ -6,11 +6,11 @@ A security group controls which network connections are allowed. I check two thi
 
 ```mermaid
 flowchart TD
-    lambda["Lambda<br/>get_product"] --> outgoing["Lambda security group<br/>Allows all outgoing IPv4 traffic"]
-    outgoing -->|"To Valkey"| cacheRule["Cache security group<br/>Allows TCP 6379 and 6380"]
-    outgoing -->|"To an interface endpoint"| endpointRule["Endpoint security group<br/>Allows HTTPS on TCP 443"]
+    lambda["Lambda<br/>get_product"] --> outgoing["Lambda<br/>security group<br/>Outbound<br/>All IPv4 traffic"]
+    outgoing -->|"To Valkey"| cacheRule["Cache<br/>security group<br/>Inbound TCP<br/>6379 and 6380"]
+    outgoing -->|"To an interface<br/>endpoint"| endpointRule["Endpoint<br/>security group<br/>Inbound HTTPS<br/>TCP 443"]
     cacheRule -->|"Match"| cache["Valkey"]
-    cacheRule -->|"No match"| blocked["Connection blocked"]
+    cacheRule -->|"No match"| blocked["Connection<br/>blocked"]
     endpointRule -->|"No match"| blocked
     endpointRule -->|"Match"| settings["Parameter Store"]
     endpointRule -->|"Match"| views["Firehose"]

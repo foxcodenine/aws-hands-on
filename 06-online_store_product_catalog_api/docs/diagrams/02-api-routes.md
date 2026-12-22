@@ -7,8 +7,9 @@ The paths are relative to the API's stage URL, which ends in `/dev` with the def
 ```mermaid
 ---
 config:
+  htmlLabels: false
   themeVariables:
-    fontSize: 18px
+    fontSize: 16px
   flowchart:
     nodeSpacing: 26
     rankSpacing: 40
@@ -18,8 +19,8 @@ flowchart LR
     root["/"]
     products["/products"]
     product["/products/{id}"]
-    upload["/products/{id}/upload-url"]
-    image["/products/{id}/image-url"]
+    upload["/products/{id}<br/>/upload-url"]
+    image["/products/{id}<br/>/image-url"]
 
     query_products["query_products"]
     insert_product["insert_product"]
@@ -27,7 +28,7 @@ flowchart LR
     update_product["update_product"]
     upload_url["upload_url"]
     image_url["image_url"]
-    options["options<br/>One shared Lambda"]
+    options["options<br/>Shared Lambda"]
 
     root --> products
     products --> product

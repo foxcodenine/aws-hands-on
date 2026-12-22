@@ -1,8 +1,10 @@
 # Overall application architecture
 
-I use **DynamoDB** as the starting point. It holds my products. Valkey keeps temporary copies, S3 stores the photos, and two separate paths record what people **change** and what they **view**.
+When I open a product page, my browser asks the catalog API for the product details and downloads the photo directly from S3 using a signed link. **DynamoDB holds the product record**, including the location of the photo. Valkey keeps temporary copies of product data so repeated reads can skip a database lookup.
 
-This map shows what I’ve built in code. I tested the catalog through Lesson 9 and confirmed the dev stack was destroyed. I’ve kept the planned Fargate setup separate below.
+Two things can happen in the background. When someone **changes** a product, DynamoDB Streams captures the change so I can log it and receive an email. When someone **views** a product, the API sends a separate event to Firehose so I can analyse visits without changing the product record.
+
+I can follow each path below or jump to the [complete architecture map](#6-complete-application-architecture) to see how they fit together.
 
 ## 1. How a request reaches my catalog
 
@@ -10,12 +12,12 @@ This map shows what I’ve built in code. I tested the catalog through Lesson 9 
 flowchart LR
     client["Client"] --> gateway["API Gateway<br/>REST API"]
     gateway -->|"OPTIONS"| cors["options<br/>CORS preflight"]
-    gateway -->|"Other routes"| api["Six Go Lambdas<br/>Products and photo links"]
-    api -->|"Cache settings"| settings["SSM Parameter Store"]
-    api <-->|"Temporary copies"| cache[("ElastiCache<br/>Serverless Valkey")]
+    gateway -->|"Other routes"| api["Six Go Lambdas<br/>Product data<br/>and photo links"]
+    api -->|"Cache settings"| settings["SSM<br/>Parameter Store"]
+    api <-->|"Cached data"| cache[("ElastiCache<br/>Serverless<br/>Valkey")]
     api -->|"Read or write"| db[("DynamoDB<br/>Products table")]
-    api -->|"Successful single product read"| views["Firehose<br/>Product views"]
-    db -->|"Product changes"| stream["DynamoDB Streams"]
+    api -->|"Product found<br/>by ID"| views["Firehose<br/>Product views"]
+    db -->|"Saved changes"| stream["DynamoDB<br/>Streams"]
     client <-->|"Signed links"| photos[("S3<br/>Private photos")]
 
     classDef compute fill:#fff1df,stroke:#b56516,color:#1f2937
@@ -46,11 +48,11 @@ My catalog has **nine Go Lambdas**. [API Gateway](./02-api-routes.md) calls seve
 
 ```mermaid
 flowchart TD
-    client["Client"] <-->|"Upload or download using a signed link"| photos[("S3 · Private, versioned photo bucket")]
-    photos -->|"New .jpg under products/"| queue["SQS · Image uploads"]
-    queue -->|"Lambda polls up to 10 messages"| worker["process_image"]
-    queue -->|"Five unsuccessful receives"| dlq["SQS · Dead-letter queue"]
-    worker -->|"Save key, size and upload time"| db[("DynamoDB · Products")]
+    client["Client"] <-->|"Upload or download<br/>via a signed link"| photos[("S3 photo bucket<br/>Private with<br/>versioning")]
+    photos -->|"New .jpg under<br/>products/"| queue["SQS<br/>Image uploads"]
+    queue -->|"Lambda polls up to<br/>10 messages"| worker["process_image"]
+    queue -->|"After 5 failed<br/>attempts"| dlq["SQS dead-letter<br/>queue"]
+    worker -->|"Save key, size<br/>and upload time"| db[("DynamoDB<br/>Products")]
     worker -->|"Remove stale copies"| cache[("Valkey")]
 ```
 
@@ -62,11 +64,11 @@ Only the notification goes through SQS. `process_image` saves the photo details 
 
 ```mermaid
 flowchart TD
-    db[("DynamoDB · Products")] --> stream["DynamoDB Streams<br/>Old and new values"]
-    stream --> pipe["EventBridge Pipe"]
-    pipe --> bus["EventBridge · Catalog bus"]
-    bus -->|"All events"| logs["CloudWatch Logs"]
-    bus -->|"Product created or updated"| sns["SNS topic"]
+    db[("DynamoDB<br/>Products")] --> stream["DynamoDB<br/>Streams<br/>Old and new<br/>values"]
+    stream --> pipe["EventBridge<br/>Pipe"]
+    pipe --> bus["EventBridge<br/>Catalog bus"]
+    bus -->|"All events"| logs["CloudWatch<br/>Logs"]
+    bus -->|"Product created<br/>or updated"| sns["SNS topic"]
     sns --> email["My email"]
 ```
 
@@ -79,15 +81,15 @@ When I open a product page, my API returns the product and sends a small event t
 ```mermaid
 flowchart TD
     client["Customer"] -->|"GET /products/prod_001"| api["API Gateway"]
-    api --> get["Lambda · get_product"]
+    api --> get["Lambda<br/>get_product"]
     get <-->|"Check cache first"| cache[("Valkey")]
-    get <-->|"Read if not cached"| db[("DynamoDB · Products")]
-    get -->|"Through API Gateway"| response["Customer sees the product"]
+    get <-->|"Read if not cached"| db[("DynamoDB<br/>Products")]
+    get -->|"Through API Gateway"| response["Customer sees<br/>the product"]
     get -->|"Send a view event"| fire["Firehose"]
-    fire -->|"Batch of views"| transform["Lambda · transform_views"]
-    transform <-->|"Look up name and category"| db
+    fire -->|"Batch of views"| transform["Lambda<br/>transform_views"]
+    transform <-->|"Look up name<br/>and category"| db
     transform -->|"Return results"| fire
-    fire -->|"Save views"| bucket[("S3 · Activity bucket")]
+    fire -->|"Save views"| bucket[("S3<br/>Activity bucket")]
 ```
 
 - **For the customer**, `get_product` checks Valkey first. If caching is off or there’s no usable copy, it reads DynamoDB. A missing product returns 404 and sends no view.
@@ -97,9 +99,9 @@ If sending the event fails, I still return the product. I drop test views. Fireh
 
 ## 5. Where do recommendations fit?
 
-I run a separate Go HTTP server in Docker. I checked `/health` locally and published the image to Amazon ECR. The registry has its own Terraform state, so I can keep the image when I destroy the catalog.
+The optional recommendations service uses the same products table as the catalog. In the **planned Fargate setup**, my browser sends requests to a public load balancer. It forwards each request to a private Fargate task running my Go HTTP server.
 
-**Planned AWS request path** — I’ve started the Terraform module. The load balancer and ECS tasks are still to come.
+The solid arrows follow a request. The dotted arrow shows how the task gets its container image from Amazon Elastic Container Registry (ECR) at startup. The registry has its own Terraform state so I can keep the image when I recreate the catalog.
 
 ```mermaid
 flowchart LR
@@ -115,12 +117,17 @@ For `GET /recommendations/{id}`, my server reads DynamoDB directly, skips the vi
 
 ## 6. Complete application architecture
 
-I start at the client and follow one path at a time. **Solid arrows** show connections I’ve built. **Dotted arrows** show the planned Fargate setup. Orange boxes are Go Lambdas, green boxes store data and blue boxes connect the services. Pink boxes mark dead-letter queues.
+I start at **Client** and follow one path at a time. For example, I can follow `get_product` to the shared repository to see where the product comes from, then follow its other arrow to Firehose to see where the view is recorded.
+
+- **Solid arrows** show the catalog connections. **Dotted arrows** and purple boxes show the planned Fargate path.
+- **Orange** boxes are Go Lambdas. **Green** boxes store data or configuration. **Blue** boxes route requests, messages and events.
+- **Pink** boxes are dead-letter queues (DLQs). Each holds messages that a particular part of the system couldn’t deliver or process.
 
 ```mermaid
 ---
 config:
   theme: base
+  htmlLabels: false
   themeVariables:
     fontSize: 18px
     clusterBkg: "#f8fafc"
@@ -143,38 +150,38 @@ flowchart TD
 
     subgraph api["Seven API Lambdas"]
         cors["options<br/>CORS preflight"]
-        read["get_product<br/>Read one product"]
+        read["get_product<br/>Read one<br/>product"]
         list["query_products<br/>List or filter"]
-        write["insert_product<br/>update_product<br/>Create or update"]
-        links["upload_url<br/>image_url<br/>Sign photo links"]
+        write["insert_product<br/>update_product<br/>Create or<br/>update"]
+        links["upload_url<br/>image_url<br/>Sign photo<br/>links"]
     end
     gateway --> api
 
     subgraph photos["Photo uploads and downloads"]
         bucket[("S3 · Photos")]
-        queue["SQS · Image uploads"]
-        worker["process_image<br/>Save photo details"]
-        failed["SQS · Photo DLQ"]
+        queue["SQS<br/>Image uploads"]
+        worker["process_image<br/>Save photo<br/>details"]
+        failed["SQS<br/>Photo DLQ"]
         bucket -->|"Upload notification"| queue
         queue -->|"Lambda polls"| worker
         queue -->|"Repeated failures"| failed
     end
     client <-->|"Signed link"| bucket
 
-    repo["Shared Go repository code"]
+    repo["Shared Go<br/>repository<br/>code"]
     read --> repo
     list --> repo
     write --> repo
     links --> repo
     worker --> repo
-    repo -->|"Cache settings"| settings["SSM Parameter Store"]
+    repo -->|"Cache settings"| settings["SSM<br/>Parameter<br/>Store"]
     repo <-->|"Read, save or<br/>remove copies"| cache[("Valkey")]
-    repo -->|"Read or write"| db[("DynamoDB · Products<br/>id and category-index")]
+    repo -->|"Read or write"| db[("DynamoDB<br/>Products<br/>Key · id<br/>category-index")]
 
     subgraph views["Product views"]
-        fire["Amazon Data Firehose"]
-        transform["transform_views<br/>Add name and category"]
-        activity[("S3 · Activity<br/>Views and errors")]
+        fire["Amazon Data<br/>Firehose"]
+        transform["transform_views<br/>Add name<br/>and category"]
+        activity[("S3 · Activity<br/>Views and<br/>errors")]
         fire <-->|"Batch and results"| transform
         fire -->|"Save files"| activity
     end
@@ -182,27 +189,27 @@ flowchart TD
     transform -->|"Look up products"| db
 
     subgraph changes["Product changes"]
-        stream["DynamoDB Streams"]
-        pipe["EventBridge Pipe"]
-        bus["EventBridge · Catalog bus"]
-        rule["Product-change rule"]
+        stream["DynamoDB<br/>Streams"]
+        pipe["EventBridge<br/>Pipe"]
+        bus["EventBridge<br/>Catalog bus"]
+        rule["Product<br/>change rule"]
         topic["SNS topic"]
         stream --> pipe --> bus
-        pipe -->|"Delivery failure"| pipeDLQ["SQS · Pipe DLQ"]
+        pipe -->|"Delivery failure"| pipeDLQ["SQS<br/>Pipe DLQ"]
         bus -->|"Create or update"| rule
         rule --> topic --> email["My email"]
-        rule -->|"SNS delivery failure"| snsDLQ["SQS · Target DLQ"]
-        bus -->|"All events"| logs["CloudWatch Logs<br/>Catalog events and all nine Lambda logs"]
+        rule -->|"SNS delivery failure"| snsDLQ["SQS<br/>Target DLQ"]
+        bus -->|"All events"| logs["CloudWatch<br/>Logs<br/>Catalog events<br/>and logs from<br/>9 Lambdas"]
     end
     db -->|"Saved changes"| stream
 
     subgraph recommendations["Recommendations<br/>Planned AWS service"]
-        alb["Public load balancer"]
-        tasks["Private ECS tasks<br/>on Fargate"]
+        alb["Public load<br/>balancer"]
+        tasks["Private ECS<br/>tasks on<br/>Fargate"]
         alb -.->|"HTTP 8000"| tasks
     end
     client -.->|"HTTP 80"| alb
-    registry[("ECR<br/>Published image")] -.->|"Image at startup"| tasks
+    registry[("ECR<br/>Published<br/>image")] -.->|"Image at startup"| tasks
     tasks -.->|"Read by ID and category"| db
 
     classDef compute fill:#fff1df,stroke:#b56516,color:#1f2937
@@ -220,7 +227,7 @@ flowchart TD
     style repo fill:#fff,stroke:#475569,stroke-width:2px
 ```
 
-The shared repository runs inside each Lambda that uses it. I drew it once so I can see which functions share the cache and database logic. Each DLQ is a separate dead-letter queue for messages that couldn’t be delivered or processed.
+The shared repository runs inside each Lambda that uses it. I drew it once so I can see which functions share the cache and database logic.
 
 ## Where I can follow the code
 

@@ -1,31 +1,19 @@
 # Public and private networking
 
-**Lesson 10, Step 11 · Terraform configuration** — The first diagram shows routing with recommendations off. The second shows how the private subnets reach the internet with Fargate or EC2 enabled. [Lesson 6 networking](./03-private-networking.md) · [Plan](../plan.md)
+**How can my catalog read DynamoDB without internet access?** The private subnets have a route to DynamoDB through a VPC endpoint. When I enable recommendations, both private subnets also get a route to the internet through a NAT gateway. DynamoDB traffic keeps using the endpoint.
 
-## Network at a glance
+My virtual private cloud (VPC) covers `10.0.0.0/16` in `eu-west-1`. I use two Availability Zones, each with a public and a private subnet. A subnet’s **route table** tells AWS where to send traffic based on its destination.
 
-```text
-                    Internet
-                       |
-                Internet Gateway
-                       |
-               Public Route Table
-                 /           \
-        Public Subnet A    Public Subnet B
-        10.0.101.0/24      10.0.102.0/24
+| Subnets | Route table | Recommendations off | Recommendations on |
+|---|---|---|---|
+| Public A and B | Public | Internet gateway | Internet gateway |
+| Private A and B | Main | No default route | NAT gateway in Public A |
 
+The last two columns show the **default IPv4 route**. AWS uses it only when no more specific route matches.
 
-                Main Route Table
-                 /           \
-       Private Subnet A    Private Subnet B
-         (existing)          (existing)
-```
+## Which route table does each subnet use?
 
-I’ve drawn the two route tables separately because only the public route table will have a route to the internet gateway. All four subnets belong to the same VPC.
-
-## Step 11a — Which route table does each subnet use?
-
-Follow the dotted lines from each subnet to its route table. The solid arrows show where selected routes lead.
+With `recommendations_platform = "none"`, I follow the **dotted arrows** from each subnet to the table it uses. The **solid arrows** show where traffic goes. The blue boxes mark the public subnets and their route to the internet gateway.
 
 ```mermaid
 flowchart TB
@@ -41,88 +29,39 @@ flowchart TB
 
         pubA -.-> publicRT["Public<br/>route table"]
         pubB -.-> publicRT
-        privA -.-> mainRT["Main route table<br/>No default<br/>route"]
+        privA -.-> mainRT["Main table<br/>No default<br/>route"]
         privB -.-> mainRT
 
         publicRT -->|"0.0.0.0/0"| igw["Internet<br/>gateway"]
-        mainRT -->|"DynamoDB"| endpoint["DynamoDB<br/>Gateway VPC<br/>Endpoint"]
+        mainRT -->|"DynamoDB"| endpoint["DynamoDB<br/>gateway<br/>endpoint"]
     end
     igw --> internet["Internet"]
     endpoint --> db["DynamoDB"]
 
-    classDef planned fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
-    class pubA,pubB,publicRT,igw planned
+    classDef publicPath fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
+    class pubA,pubB,publicRT,igw publicPath
 ```
 
-## What makes a subnet public?
+I explicitly associate Public A and Public B with the public route table. Private A and Private B have no explicit association, so they automatically use the VPC’s main route table.
 
-The route to the internet gateway makes it public. I’ll attach one internet gateway to the VPC and add a default IPv4 route (`0.0.0.0/0`) to the new public route table. That route applies when no more specific route matches the destination.
+The public table’s direct route to the **internet gateway** makes those subnets public. For direct IPv4 internet access, a resource also needs a public IPv4 address and network rules that allow the connection.
 
-| Subnets | How I choose their route table |
-|---|---|
-| Public A and B | I’ll create one `aws_route_table_association` per subnet. Both point to the same public route table. |
-| Private A and B | I keep their existing setup. Each automatically uses the VPC’s main route table because it has no explicit association. |
+## How does AWS choose a route?
 
-## What’s inside the public route table?
+AWS automatically adds a **local route** for `10.0.0.0/16` to both tables. In the public table I also configure `0.0.0.0/0`, which matches every IPv4 address. When both routes match, the more specific one wins.
 
-I think of a route table as a list of instructions. Each row is a **route**. The destination tells AWS which IP addresses the rule covers. The target tells AWS where to send matching traffic.
-
-In 11a.2, I create the table and add a route pointing to the internet gateway (IGW). All four subnets still use the main table at this point. In 11a.3, I’ll associate Public A and Public B with this new table.
-
-```text
-                         Internet
-                            |
-                     Internet Gateway
-                            ^
-                            |
-          +-----------------+-----------------+
-          |         Public route table        |
-          +-----------------+-----------------+
-          | Destination     | Target          |
-          +-----------------+-----------------+
-          | 10.0.0.0/16     | Local VPC       |
-          | 0.0.0.0/0       | IGW             |
-          +-----------------+-----------------+
-```
-
-- **AWS adds the local route** to both tables automatically. `10.0.0.0/16` covers the addresses in my VPC.
-- **I add the default route** to the public table through Terraform. `0.0.0.0/0` covers every IPv4 address, including those inside my VPC.
-
-### How does AWS choose a route?
-
-AWS picks the most specific matching route. Once Public A uses this table, I can follow two examples from that subnet.
-
-| Destination IP | Which rules match? | Where does the traffic go? |
+| Destination from Public A | Which route wins? | Where the traffic goes |
 |---|---|---|
-| `10.0.1.25` | Both rules match. The local `/16` covers a smaller range than `/0`, so it wins. | Inside the VPC, towards Private A. |
-| `8.8.8.8` | Only the default `/0` matches. | To the internet gateway. |
+| `10.0.1.25` | `10.0.0.0/16` covers a smaller range than `0.0.0.0/0`. | Inside the VPC to Private A. |
+| `8.8.8.8` | Only `0.0.0.0/0` matches. | To the internet gateway. |
 
-### Which Terraform resource does what?
+The main table also has a route for the regional DynamoDB service. It points to the **DynamoDB gateway endpoint**. This is how my private Lambdas can reach the products table even with no default route. [How my Lambdas reach other private services](./03-private-networking.md)
 
-| Resource in [vpc.tf](../../terraform/vpc.tf) | What I use it for |
-|---|---|
-| `aws_internet_gateway.main` | Attach an internet gateway to my VPC. |
-| `aws_route_table.public` | Create the table that holds the routing rules. |
-| `aws_route.public_internet` | Add the default route pointing to the gateway. |
-| `aws_route_table_association` (11a.3) | Tell each new subnet to use the public table. |
+## How can a private task reach the internet?
 
-## What I’ll check in the Terraform plan
+Selecting `fargate` or `ec2` adds the **orange route** to the main table. Both private subnets use that table, so they share one public NAT gateway in Public A. NAT means **Network Address Translation**. It lets resources with private addresses start internet connections and receive replies.
 
-I’ll look for the internet gateway, two public subnets, one public route table, its default route and two subnet associations. I’ll check that the default route goes on the public table and that the private subnets keep using the main table.
-
-## Step 11c — How a private task will reach the internet
-
-NAT stands for **Network Address Translation**.
-
-### Why do we need it?
-
-Our Fargate tasks will have private IP addresses. In our setup, they need internet access to download Docker images from ECR and send logs to CloudWatch.
-
-The NAT Gateway allows them to make outgoing requests and receive responses without exposing them directly to incoming internet connections.
-
-### Step 11c.3 — Routes with Fargate or EC2 enabled
-
-The **orange arrow** shows the default route I added in [recommendations.tf](../../terraform/recommendations.tf). Both private subnets use the main route table, so they share the NAT gateway in Public A. With `recommendations_platform = "none"`, Terraform leaves out this route, the NAT gateway and its Elastic IP.
+I follow the orange arrow for an internet destination. For a DynamoDB request, the endpoint route is more specific than the orange default route, so the request bypasses NAT.
 
 ```mermaid
 flowchart TB
@@ -135,7 +74,7 @@ flowchart TB
         end
 
         mainTable -->|"0.0.0.0/0"| nat
-        mainTable -->|"DynamoDB"| ddbEndpoint["DynamoDB<br/>Gateway VPC<br/>Endpoint"]
+        mainTable -->|"DynamoDB"| ddbEndpoint["DynamoDB<br/>gateway<br/>endpoint"]
         nat --> publicTable["Public<br/>route table"]
         publicB["Public B<br/>10.0.102.0/24"] -.-> publicTable
         publicTable -->|"0.0.0.0/0"| gateway["Internet<br/>gateway"]
@@ -145,55 +84,34 @@ flowchart TB
     linkStyle 2 stroke:#d97706,stroke-width:3px
 ```
 
-The NAT gateway uses Public A’s route table to reach the internet gateway. DynamoDB traffic still takes the more specific route through the DynamoDB endpoint.
+### What happens when a Fargate task downloads its image?
 
-### Which Terraform resources provide outbound internet access?
+In this design, a task needs outbound access to pull its container image from Amazon ECR and send logs to CloudWatch Logs. Suppose the task starts in **Private B** with the address `10.0.2.25`.
 
-I define these three resources in [recommendations.tf](../../terraform/recommendations.tf). Terraform creates them when I select Fargate or EC2.
+1. The task connects to a public ECR address. The main table sends the traffic to the NAT gateway in **Public A**, even though the task is in a different Availability Zone.
+2. The NAT gateway replaces the task’s private source address with its own private address. Public A’s route table sends the traffic to the internet gateway.
+3. The internet gateway maps the NAT gateway’s private address to its **Elastic IP**, a fixed public IPv4 address. That’s the address the destination sees.
+4. The reply follows the same path back. The gateways reverse the address translations so the reply reaches `10.0.2.25`.
 
-| Terraform resource | What it does |
+**Why is Private B still private?** Its default route points to NAT. Someone on the internet can’t start a new connection to the task through that gateway. When a customer requests recommendations, the [public load balancer](./35-load-balancer-and-fargate-security-groups.md) accepts the request and opens a separate connection to the task inside the VPC.
+
+## Where I define the routes in Terraform
+
+[The VPC configuration](../../terraform/vpc.tf) defines the network shared by all three settings of [`recommendations_platform`](../../terraform/variables.tf).
+
+| Resource | What it does |
 |---|---|
-| `aws_eip.nat` | Reserves the public IP address that websites see when my tasks connect to them. |
-| `aws_nat_gateway.recommendations` | Creates the NAT gateway in Public A and assigns it the Elastic IP. |
-| `aws_route.private_internet` | Adds a default route to the main route table so both private subnets send internet traffic through the NAT gateway. |
+| `aws_subnet.public` and `aws_subnet.private` | Create one public and one private subnet in each zone. |
+| `aws_internet_gateway.main` | Attaches the internet gateway to the VPC. |
+| `aws_route_table.public` | Holds the public subnets’ routes. |
+| `aws_route.public_internet` | Sends default IPv4 traffic to the internet gateway. |
+| `aws_route_table_association.public` | Associates each public subnet with the public table. |
+| `aws_vpc_endpoint.dynamodb` | Adds the DynamoDB endpoint route to the main table. |
 
-### How it works
+[The recommendations configuration](../../terraform/recommendations.tf) adds three networking resources when I select Fargate or EC2. With `none`, Terraform leaves out all three.
 
-```text
-              Internet
-                  ↑
-          Internet Gateway
-                  ↑
-            NAT Gateway
-           54.72.123.45
-           (Public Subnet)
-                  ↑
-          Main Route Table
-                  ↑
-           Fargate Task
-            10.0.1.25
-          (Private Subnet)
-```
-
-In this example, `10.0.1.25` is the task’s private IP address and `54.72.123.45` is the NAT Gateway’s public address, called an Elastic IP.
-
-### Internet Gateway vs NAT Gateway
-
-| | Internet Gateway | NAT Gateway |
-|---|---|---|
-| Purpose | Connects a VPC to the internet | Provides outbound access for private resources |
-| Location | Attached to the VPC | Inside a public subnet (in our setup) |
-| Outgoing connections | Yes | Yes |
-| Unsolicited incoming connections | Possible with proper configuration | No |
-
-### A simple example
-
-Imagine your Fargate task wants to download something from the internet.
-
-1. The task sends a request to the NAT Gateway.
-2. The NAT Gateway replaces the task’s private IP address with its own private IP address.
-3. The Internet Gateway translates the NAT Gateway’s private address to its Elastic IP.
-4. The destination sees the Elastic IP.
-5. The response travels back to the Fargate task.
-
-**The private task can initiate a connection to the internet, but someone on the internet cannot initiate a connection to the task through the NAT Gateway.**
+| Resource | What it does |
+|---|---|
+| `aws_eip.nat` | Reserves the Elastic IP for outbound connections. |
+| `aws_nat_gateway.recommendations` | Creates the public NAT gateway in Public A and assigns it the Elastic IP. |
+| `aws_route.private_internet` | Sends default IPv4 traffic from both private subnets to the NAT gateway. |

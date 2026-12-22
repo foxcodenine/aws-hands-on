@@ -17,8 +17,9 @@ For example, the integration for `GET /products/{id}` selects `get_product`. Lam
 ```mermaid
 ---
 config:
+  htmlLabels: false
   themeVariables:
-    fontSize: 18px
+    fontSize: 16px
   flowchart:
     nodeSpacing: 28
     rankSpacing: 45
@@ -26,23 +27,23 @@ config:
 ---
 flowchart LR
     subgraph routes["API Gateway routes"]
-        route_query_products["GET /products"]
-        route_insert_product["POST /products"]
-        route_get_product["GET /products/{id}"]
-        route_update_product["PUT /products/{id}"]
-        route_upload_url["POST /products/{id}/upload-url"]
-        route_image_url["GET /products/{id}/image-url"]
-        route_options["OPTIONS /products<br/>OPTIONS /products/{id}<br/>OPTIONS /products/{id}/upload-url<br/>OPTIONS /products/{id}/image-url"]
+        route_query_products["GET<br/>/products"]
+        route_insert_product["POST<br/>/products"]
+        route_get_product["GET<br/>/products/{id}"]
+        route_update_product["PUT<br/>/products/{id}"]
+        route_upload_url["POST<br/>/products/{id}<br/>/upload-url"]
+        route_image_url["GET<br/>/products/{id}<br/>/image-url"]
+        route_options["OPTIONS<br/>All four paths"]
     end
 
     subgraph checks["7 Lambda permission checks"]
-        permission_query_products["Allow my API to call<br/>query_products"]
-        permission_insert_product["Allow my API to call<br/>insert_product"]
-        permission_get_product["Allow my API to call<br/>get_product"]
-        permission_update_product["Allow my API to call<br/>update_product"]
-        permission_upload_url["Allow my API to call<br/>upload_url"]
-        permission_image_url["Allow my API to call<br/>image_url"]
-        permission_options["Allow my API to call<br/>options"]
+        permission_query_products["Can my API<br/>invoke<br/>query_products?"]
+        permission_insert_product["Can my API<br/>invoke<br/>insert_product?"]
+        permission_get_product["Can my API<br/>invoke<br/>get_product?"]
+        permission_update_product["Can my API<br/>invoke<br/>update_product?"]
+        permission_upload_url["Can my API<br/>invoke<br/>upload_url?"]
+        permission_image_url["Can my API<br/>invoke<br/>image_url?"]
+        permission_options["Can my API<br/>invoke<br/>options?"]
     end
 
     subgraph functions["7 API Lambdas"]
@@ -95,11 +96,11 @@ When I upload `products/prod_001/main.jpg`, the photo stays in S3. Only the noti
 ```mermaid
 flowchart LR
     subgraph send["1 · Can S3 send the notification?"]
-        bucket["S3 photo bucket"] --> policy["Queue policy<br/>sqs:SendMessage"]
-        policy --> queue["SQS image uploads"]
+        bucket["S3 photo<br/>bucket"] --> policy["Queue policy<br/>sqs:SendMessage"]
+        policy --> queue["SQS<br/>Image uploads"]
     end
     subgraph receive["2 · Can Lambda read the queue?"]
-        role["Photo processing role<br/>image_uploads_consume"] --> poll["Lambda polls SQS"]
+        role["process_image<br/>execution role<br/>SQS access"] --> poll["Lambda<br/>polls SQS"]
         poll -->|"Batch of messages"| worker["process_image"]
     end
     queue -->|"Notifications"| poll
@@ -117,7 +118,7 @@ flowchart LR
 
 In [s3.tf](../../terraform/s3.tf#L75), `aws_s3_bucket_notification.product_images` selects `s3:ObjectCreated:*` events for keys starting with `products/` and ending in `.jpg`. Terraform creates the queue policy first because S3 checks the destination when it sets up the notification.
 
-**Lambda receives.** In [lambda.tf](../../terraform/lambda.tf#L149), `aws_lambda_event_source_mapping.image_uploads` tells Lambda which queue to poll and which function to run. Lambda uses the execution role of `process_image` to receive messages, read queue attributes and delete successful messages. Terraform waits for the [queue permissions](../../terraform/iam.tf#L141) before enabling polling.
+**Lambda receives.** In [lambda.tf](../../terraform/lambda.tf#L149), `aws_lambda_event_source_mapping.image_uploads` tells Lambda which queue to poll and which function to run. Lambda uses the execution role of `process_image` to receive messages, read queue attributes and delete successful messages. Terraform waits for the [`image_uploads_consume` policy](../../terraform/iam.tf#L141) to be attached to that role before enabling polling.
 
 Lambda passes up to ten messages to `process_image`. The handler reports failed message IDs so Lambda can retry those messages. After five unsuccessful receives, SQS moves the message to the photo dead-letter queue.
 
@@ -129,10 +130,10 @@ When `get_product` sends a view to Firehose, it needs `firehose:PutRecord`. Late
 
 ```mermaid
 flowchart LR
-    fire["Amazon Data Firehose"] --> role["Firehose delivery role<br/>lambda:InvokeFunction"]
+    fire["Amazon Data<br/>Firehose"] --> role["Firehose<br/>delivery role<br/>Can invoke<br/>Lambda"]
     role -->|"Run a batch"| transform["transform_views"]
     transform -->|"Return results"| fire
-    fire -->|"Save files"| bucket[("S3 activity bucket")]
+    fire -->|"Save files"| bucket[("S3 activity<br/>bucket")]
 
     classDef service fill:#e8f1fc,stroke:#416791,color:#1f2937
     class fire,bucket service

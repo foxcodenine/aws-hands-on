@@ -10,6 +10,7 @@ I read **A → B** as “A imports B”. For example, `repository → db` means 
 ---
 config:
   theme: base
+  htmlLabels: false
   themeVariables:
     fontSize: 16px
     lineColor: "#475569"
@@ -22,23 +23,23 @@ config:
 ---
 flowchart LR
     subgraph handlers["Handlers"]
-        api["api<br/>API Gateway and<br/>photo queue handlers"]
-        recommendationapi["recommendationapi<br/>HTTP routes and handlers"]
+        api["api<br/>API Gateway<br/>and photo<br/>queue handlers"]
+        recommendationapi["recommendationapi<br/>HTTP routes<br/>and handlers"]
     end
 
     subgraph products["Product logic"]
-        repository["repository<br/>Read and save products<br/>Manage cached copies"]
-        recommend["recommend<br/>Choose related products"]
-        models["models<br/>Product data and<br/>input validation"]
+        repository["repository<br/>Read and save<br/>products<br/>Manage cache"]
+        recommend["recommend<br/>Find related<br/>products"]
+        models["models<br/>Product data<br/>and input<br/>validation"]
     end
 
     subgraph helpers["Service clients and settings"]
-        activity["activity<br/>Product views and<br/>Firehose sender"]
-        storage["storage<br/>S3 links and photo keys"]
-        cache["cache<br/>Cached strings in Valkey"]
+        activity["activity<br/>Send views<br/>to Firehose"]
+        storage["storage<br/>S3 links and<br/>photo keys"]
+        cache["cache<br/>Cache strings<br/>in Valkey"]
         db["db<br/>DynamoDB client"]
-        settings["settings<br/>Cache settings from<br/>Parameter Store"]
-        awsconfig["awsconfig<br/>AWS SDK retries<br/>and timeouts"]
+        settings["settings<br/>Load settings<br/>from Parameter<br/>Store"]
+        awsconfig["awsconfig<br/>AWS SDK<br/>retries and<br/>timeouts"]
     end
 
     api --> activity
@@ -57,7 +58,7 @@ flowchart LR
     settings --> awsconfig
 
     subgraph startup["Shared startup code"]
-        cmd["All 10 programs in cmd/"] --> logging["logging<br/>Set up JSON logs"]
+        cmd["All 10 programs<br/>in cmd/"] --> logging["logging<br/>Set up<br/>JSON logs"]
     end
 
     classDef entry fill:#fff1df,stroke:#b56516,color:#1f2937

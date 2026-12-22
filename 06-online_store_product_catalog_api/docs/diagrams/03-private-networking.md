@@ -6,16 +6,16 @@ My catalog Lambdas can reach **Valkey, DynamoDB, Parameter Store and Firehose wi
 
 ```mermaid
 flowchart LR
-    functions["8 Go Lambdas"] --> eni["Lambda network interfaces<br/>Private subnets A and B"]
-    eni -->|"TLS"| cache["Private cache endpoint"]
-    cache --> valkey[("One shared Valkey cache")]
-    eni --> main["Main route table"]
-    main -->|"DynamoDB route"| gateway["Gateway endpoint"]
+    functions["8 Go Lambdas"] --> eni["Lambda network<br/>interfaces<br/>Private subnets<br/>A and B"]
+    eni -->|"TLS"| cache["Private cache<br/>endpoint"]
+    cache --> valkey[("One shared<br/>Valkey cache")]
+    eni --> main["Main<br/>route table"]
+    main -->|"DynamoDB route"| gateway["Gateway<br/>endpoint"]
     gateway --> products[("DynamoDB<br/>Products table")]
-    eni -->|"HTTPS"| ssm["SSM interface endpoint"]
+    eni -->|"HTTPS"| ssm["SSM interface<br/>endpoint"]
     ssm --> settings["Parameter Store<br/>Cache settings"]
-    eni -->|"HTTPS"| fire["Firehose interface endpoint"]
-    fire --> views["Amazon Data Firehose<br/>Product views"]
+    eni -->|"HTTPS"| fire["Firehose<br/>interface<br/>endpoint"]
+    fire --> views["Amazon Data<br/>Firehose<br/>Product views"]
 
     classDef compute fill:#fff1df,stroke:#b56516,color:#1f2937
     classDef network fill:#e8f1fc,stroke:#416791,color:#1f2937
@@ -51,13 +51,13 @@ I can start at either private subnet and follow the arrows to the same AWS servi
 ```mermaid
 flowchart LR
     subgraph region["AWS Region · eu-west-1"]
-        runtime["AWS Lambda<br/>8 VPC-connected functions"]
+        runtime["AWS Lambda<br/>8 functions<br/>linked to VPC"]
 
         subgraph vpc["My VPC · 10.0.0.0/16"]
             subgraph subnet_a["Private A · eu-west-1a · 10.0.1.0/24"]
                 lambda_a["Lambda ENIs<br/>lambdas group"]
                 cache_a["Cache interface<br/>cache group"]
-                endpoints_a["SSM and Firehose interfaces<br/>endpoints group"]
+                endpoints_a["SSM and<br/>Firehose<br/>interfaces<br/>endpoints group"]
                 lambda_a -->|"TLS"| cache_a
                 lambda_a -->|"HTTPS"| endpoints_a
             end
@@ -65,18 +65,18 @@ flowchart LR
             subgraph subnet_b["Private B · eu-west-1b · 10.0.2.0/24"]
                 lambda_b["Lambda ENIs<br/>lambdas group"]
                 cache_b["Cache interface<br/>cache group"]
-                endpoints_b["SSM and Firehose interfaces<br/>endpoints group"]
+                endpoints_b["SSM and<br/>Firehose<br/>interfaces<br/>endpoints group"]
                 lambda_b -->|"TLS"| cache_b
                 lambda_b -->|"HTTPS"| endpoints_b
             end
 
-            routes["Main route table<br/>Both private subnets"]
-            gateway["DynamoDB<br/>gateway endpoint"]
-            public_a["Public A · eu-west-1a<br/>10.0.101.0/24"]
-            public_b["Public B · eu-west-1b<br/>10.0.102.0/24"]
-            nat["Optional NAT gateway<br/>Elastic IP in Public A"]
-            public_routes["Public route table"]
-            igw["Internet Gateway"]
+            routes["Main<br/>route table<br/>Private A and B"]
+            gateway["DynamoDB<br/>gateway<br/>endpoint"]
+            public_a["Public A<br/>eu-west-1a<br/>10.0.101.0/24"]
+            public_b["Public B<br/>eu-west-1b<br/>10.0.102.0/24"]
+            nat["Optional<br/>NAT gateway<br/>in Public A<br/>with Elastic IP"]
+            public_routes["Public<br/>route table"]
+            igw["Internet<br/>gateway"]
         end
 
         valkey[("One shared<br/>Valkey cache")]

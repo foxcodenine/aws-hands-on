@@ -4,7 +4,9 @@ If I switch caching off in Parameter Store, **when will my Lambda notice?** Each
 
 ## What happens on a product read?
 
-This example follows `get_product` with Valkey connected and `CONFIG_PATH` set. Before checking Valkey, the repository calls `Refresher.Current(ctx, now)`.
+This example follows `get_product` with Valkey connected and `CONFIG_PATH` set. The repository calls `Refresher.Current(ctx, now)` to find out whether to use Valkey and how long to cache a product.
+
+I start at the orange box and follow the **Yes** or **No** arrows. Blue shows the refresh decisions and the Parameter Store call. Purple shows what Lambda remembers between requests. Even if the call fails (red), the repository still gets settings (green).
 
 ```mermaid
 ---
@@ -21,14 +23,14 @@ config:
     curve: linear
 ---
 flowchart TD
-    read["Product read<br/>Call Current()"] --> due{"First read or at least<br/>5 minutes since<br/>the last attempt?"}
-    due -->|"No"| reuse["Reuse settings<br/>from Lambda memory"]
-    due -->|"Yes"| attempt["Record the attempt time"]
-    attempt --> load["Parameter Store<br/>Fetch both settings<br/>Allow up to 1 second"]
+    read["Product read<br/>Call Current()"] --> due{"First read or<br/>at least 5 min<br/>since the last<br/>attempt?"}
+    due -->|"No"| reuse["Reuse settings<br/>from memory"]
+    due -->|"Yes"| attempt["Record the<br/>attempt time"]
+    attempt --> load["Parameter Store<br/>Read both<br/>settings in<br/>up to 1 second"]
     load --> success{"Did the AWS<br/>call succeed?"}
-    success -->|"Yes"| save["Save the new settings<br/>in Lambda memory"]
-    success -->|"No"| keep["Log a warning<br/>Keep previous settings<br/>or initial defaults"]
-    reuse --> result["Return settings to the repository"]
+    success -->|"Yes"| save["Save settings<br/>in memory"]
+    success -->|"No"| keep["Log a warning<br/>Keep the last<br/>settings or<br/>the defaults"]
+    reuse --> result["Return the<br/>settings"]
     save --> result
     keep --> result
 
@@ -88,12 +90,14 @@ On a refresh, [`Load`](../../golang/internal/settings/parameter_store.go) reques
 - **AWS call succeeds but a value is missing or invalid** — I use the default for that field and keep the other valid value. For example, `false` and `abc` give me caching off and a one-hour product lifetime.
 - **The lifetime is a number outside the allowed range** — I limit it to the nearest boundary. For example, 30 seconds becomes 60 seconds and 90,000 becomes 86,400 seconds (one day).
 
-## What I verified in Lesson 7
+## How can I tell whether caching is off?
 
-I switched caching off without redeploying. The `cache read` log lines stopped. When I restored `true`, cache hits returned. Terraform’s `ignore_changes = [value]` preserved my manual setting in the plan. [Recorded check](../plan.md#part-b--terraform-deploy-and-try-it)
+I can change `cache/enabled` in Parameter Store without redeploying. Once a Lambda environment picks up `false`, its product reads go straight to DynamoDB and the `cache read` log entries stop. Once it picks up `true` again, I can see cache hits and misses in the logs.
+
+Terraform creates both parameters with `ignore_changes = [value]`. This lets me change their values in AWS without Terraform resetting them on the next apply.
 
 ## Where I can follow the code
 
 - [Refresh timing](../../golang/internal/settings/refresh.go) · [Defaults](../../golang/internal/settings/settings.go) · [Cached repository](../../golang/internal/repository/cached_product_repo.go)
 - [Diagram 04 · Endpoint access](./04-security-groups.md) · [Diagram 05 · IAM permissions](./05-lambda-roles-and-policies.md) · [Diagram 16 · Lambda startup and reuse](./16-lambda-startup-and-reuse.md)
-- [Lesson 7 summary](../refreshers/07-runtime-settings.md) · [Settings package](../../golang/internal/settings/README.md) · [Diagram index](./diagrams.md)
+- [Runtime settings](../refreshers/07-runtime-settings.md) · [Settings package](../../golang/internal/settings/README.md) · [Diagram index](./diagrams.md)
