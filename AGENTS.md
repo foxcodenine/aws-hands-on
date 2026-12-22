@@ -98,7 +98,8 @@ Before moving to another computer, I commit and push the work I want to carry ov
 
 - Docs written from a first-person learner perspective (what I built, what I learnt, what tripped me up).
 - Keep READMEs short — this is a learning repo, not a product.
-- No unnecessary comments in code; only add one when the why is non-obvious.
+- **Prioritise human readability.** Write code so I can return months later and understand it without remembering the lesson or conversation. Apply this across all languages, including Go, Terraform, YAML and shell scripts. Use meaningful names, group related code and resources together, and put them in a logical reading order. Use whitespace, section headings and dividers where helpful. Prefer straightforward code over clever shortcuts. Keep comments short and explain decisions or relationships that are hard to see from the code alone.
+- **Make diagrams self-contained.** Explain what each diagram shows, how it works and why it matters. Make the labels, arrows and colours easy to interpret. Leave out lesson and step references so I can understand the diagram months later without knowing the course or implementation history.
 - Do not write tutorial implementation code unless explicitly asked. Prefer reviewing the learner's work, explaining errors, and providing guidance. "Yes", "proceed" or "go ahead" on a plan confirms the direction, not permission to write a new file for me; only "write it", "fix", "do it" and the like are.
 
 ## Working with me
