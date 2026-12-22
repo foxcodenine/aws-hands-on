@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 13a. Add the empty Fargate module](#current-step). My Step 12 security group checks passed. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 13b. Add the tasks' security group](#current-step). My Step 13a Fargate plan passed. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3183,9 +3183,7 @@ Use `test` only as a plan placeholder; deployment needs a tag pushed in Part C. 
 
 File names below are inside `terraform/modules/recommendations-fargate/` unless a full path is given.
 
-<a id="current-step"></a>
-
-- [ ] **13a. Add the empty Fargate module.**
+- [x] **13a. Add the empty Fargate module.**
 
   - Create `terraform/modules/recommendations-fargate/` with `variables.tf` and an empty `outputs.tf`.
   - Declare inputs for the name prefix, VPC ID, private subnet IDs, table name and ARN, and ALB security group ID.
@@ -3198,9 +3196,11 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** run `terraform init` to register the new module, then the plan command above. The empty module adds no managed resources; earlier pending changes remain visible. CI already runs `init` on each run.
 
-  **Ready for my plan check.** I connected the six existing inputs and left `image_tag` and `alb_arn` empty for later steps. Formatting passed. I still need to initialise the module and compare the Fargate plan with Step 12’s 145 additions.
+  **Passed on 2026-12-22.** My saved Fargate plan included the empty module and matched Step 12 with 145 additions, 0 changes and 0 deletions.
 
   *Files:* `variables.tf`, `outputs.tf`, `terraform/recommendations.tf`. *New:* modules, `count` on a module.
+
+<a id="current-step"></a>
 
 - [ ] **13b. Add the tasks' security group.**
 
@@ -3211,6 +3211,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   **Why:** only the ALB should send requests to the tasks. Referencing security groups keeps the rules valid when task IP addresses change. *Recap from lesson 6:* the cache group similarly allows connections only from the Lambda group.
 
   **Check:** the plan shows the task group, its inbound and outbound rules, and the ALB's rule to reach it on port 8000.
+
+  **Ready for my plan check.** I added the task security group and three rules. Formatting passed. I expect 149 additions if nothing else changed.
 
   *File:* `security_groups.tf`. *Seen in lesson 6.*
 
