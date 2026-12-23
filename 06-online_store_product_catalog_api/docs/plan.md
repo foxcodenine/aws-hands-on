@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 13c.2. Create the ECS execution role and attach its permissions](#current-step). My checks for 13b and 13c.1 are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 14a. Add the task role](#current-step). My checks for 13b, 13c.1 and 13c.2 are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3227,15 +3227,13 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `ecs.tf`.
 
-<a id="current-step"></a>
-
 - [ ] **13c.2. Create the ECS execution role and attach its permissions.**
 
   - Create `aws-hands-on-06-dev-recommendations-execution`.
   - Set its trust policy to allow `ecs-tasks.amazonaws.com` to assume it.
   - Attach AWS’s `AmazonECSTaskExecutionRolePolicy` for ECR image pulls and CloudWatch log writes.
 
-  **Why:** ECS uses the [execution role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html) to pull the container image and send logs to CloudWatch. My Go program will use a separate task role in step 14 to read DynamoDB.
+  **Why:** ECS uses the [execution role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html) to pull the container image and send logs to CloudWatch. My Go program will use a separate task role in step 14a to read DynamoDB.
 
   *Recap:* the trust policy says who can assume the role. The permissions policy says what they can do with it.
 
@@ -3245,7 +3243,9 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `iam.tf`. *New:* the execution role.
 
-- [ ] **14. Add the task role.**
+<a id="current-step"></a>
+
+- [ ] **14a. Add the task role.**
 
   - Create `aws-hands-on-06-dev-recommendations-task`, trusting `ecs-tasks.amazonaws.com`.
   - Allow `dynamodb:GetItem` on the products table ARN.
@@ -3255,7 +3255,18 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the plan shows the task role with reads scoped to the table and its category index, without product-write permissions.
 
+  **Ready for my plan check.** I added the task role, read policy and attachment. Both roles share the same trust policy. Formatting passed. I expect 155 additions, 0 changes and 0 deletions if nothing else changed. If Terraform shows the policy as known after apply, I can check the two action and resource pairs in `iam.tf`.
+
   *File:* `iam.tf`. *New:* the task role.
+
+- [ ] **14b. Draw Diagram 36 — ECS roles and permissions.**
+
+  - Show how ECS uses the execution role for ECR and CloudWatch Logs and how the Go server uses the task role for DynamoDB.
+  - Explain the shared trust policy and separate permissions. Link the diagram from the diagram index and Diagram 01.
+
+  **Check:** I can trace each AWS operation to its role and policy in `iam.tf`.
+
+  *Files:* `docs/diagrams/36-ecs-roles-and-permissions.md`, `docs/diagrams/diagrams.md`, `docs/diagrams/01-architecture.md`.
 
 - [ ] **15. Add the ECS cluster.**
 
@@ -3281,7 +3292,7 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
     | Launch type and network | Fargate with `awsvpc` networking |
     | CPU and memory | `256` CPU units (0.25 vCPU), `512` MB |
     | Operating system and architecture | Linux, `X86_64`, matching Part B's `linux/amd64` image |
-    | IAM roles | Step 13c.2's execution role and step 14's task role |
+    | IAM roles | Step 13c.2's execution role and step 14a's task role |
     | Container | One essential container named `recommendations` |
     | Image | The ECR repository URL plus the supplied tag |
     | Container port | `8000` |
