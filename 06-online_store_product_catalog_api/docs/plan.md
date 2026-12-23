@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 13c.1. Create the CloudWatch log group](#current-step). My Step 13b plan still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 13c.2. Create the ECS execution role and attach its permissions](#current-step). My checks for 13b and 13c.1 are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3214,8 +3214,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `security_groups.tf`. *Seen in lesson 6.*
 
-<a id="current-step"></a>
-
 - [ ] **13c.1. Create the CloudWatch log group.**
 
   - Create `/ecs/aws-hands-on-06-dev-recommendations` with `aws_cloudwatch_log_group`.
@@ -3229,6 +3227,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `ecs.tf`.
 
+<a id="current-step"></a>
+
 - [ ] **13c.2. Create the ECS execution role and attach its permissions.**
 
   - Create `aws-hands-on-06-dev-recommendations-execution`.
@@ -3240,6 +3240,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   *Recap:* the trust policy says who can assume the role. The permissions policy says what they can do with it.
 
   **Check:** run the Fargate plan again. Confirm the role trusts `ecs-tasks.amazonaws.com` and the managed policy attaches to that role. These two resources bring the expected total to 152 additions, 0 changes and 0 deletions if nothing else changed.
+
+  **Ready for my plan check.** I added the execution role and attached `AmazonECSTaskExecutionRolePolicy`. Formatting passed. I can check the seven-day log group in the same plan.
 
   *File:* `iam.tf`. *New:* the execution role.
 
