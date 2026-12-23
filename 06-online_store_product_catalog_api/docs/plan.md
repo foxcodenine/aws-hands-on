@@ -3279,6 +3279,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the plan adds the cluster with Container Insights disabled.
 
+  **Ready for my plan check.** I added `aws_ecs_cluster.main` with Container Insights disabled. Formatting passed. I expect 156 additions, 0 changes and 0 deletions if nothing else changed.
+
   *File:* `ecs.tf`. *New:* ECS cluster.
 
 - [ ] **16. Define how a task runs.**
@@ -3371,6 +3373,16 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   **Check:** the plan shows both circuit-breaker and rollback settings enabled.
 
   *File:* `ecs.tf`. *New:* the deployment circuit breaker.
+
+- [ ] **18d. Draw Diagram 37 — ECS cluster, service, task definition and tasks.**
+
+  - Show how the service uses the task definition to run two Fargate tasks in the cluster. Trace the container image back to ECR.
+  - Explain how the service replaces a failed task and how Container Insights differs from application logs.
+  - Link the diagram from the diagram index and Diagram 01.
+
+  **Check:** I can follow the diagram from the task definition to a running container and explain what happens if one of the two tasks stops.
+
+  *Files:* `docs/diagrams/37-ecs-cluster-service-and-tasks.md`, `docs/diagrams/diagrams.md`, `docs/diagrams/01-architecture.md`.
 
 ##### Part F — For real, by hand first
 
