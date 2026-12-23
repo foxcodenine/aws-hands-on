@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 14a. Add the task role](#current-step). My checks for 13b, 13c.1 and 13c.2 are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 15. Add the ECS cluster](#current-step). My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3200,7 +3200,7 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *Files:* `variables.tf`, `outputs.tf`, `terraform/recommendations.tf`. *New:* modules, `count` on a module.
 
-- [ ] **13b. Add the tasks' security group.**
+- [x] **13b. Add the tasks' security group.**
 
   - Allow incoming TCP traffic on port **8000** only from the ALB's security group, supplied as an input.
   - Allow outbound IPv4 traffic from the tasks.
@@ -3210,11 +3210,11 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the plan shows the task group, its inbound and outbound rules, and the ALB's rule to reach it on port 8000.
 
-  **Awaiting my confirmation.** My saved Fargate plan from 2026-12-22 shows the task group and all three rules, with 149 additions, 0 changes and 0 deletions.
+  **Passed on 2026-12-23.** My saved Fargate plan showed the task security group, both TCP 8000 rules and outbound IPv4 access.
 
   *File:* `security_groups.tf`. *Seen in lesson 6.*
 
-- [ ] **13c.1. Create the CloudWatch log group.**
+- [x] **13c.1. Create the CloudWatch log group.**
 
   - Create `/ecs/aws-hands-on-06-dev-recommendations` with `aws_cloudwatch_log_group`.
   - Set `retention_in_days` explicitly to control how long CloudWatch keeps the logs.
@@ -3223,11 +3223,11 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** run the Fargate plan and confirm it adds one log group with the expected name and retention period. I expect 150 additions, 0 changes and 0 deletions if nothing else changed.
 
-  **Ready for my plan check.** I set the log retention to seven days to match the Firehose and EventBridge log groups. Formatting passed.
+  **Passed on 2026-12-23.** The same plan showed the recommendations log group with seven-day retention.
 
   *File:* `ecs.tf`.
 
-- [ ] **13c.2. Create the ECS execution role and attach its permissions.**
+- [x] **13c.2. Create the ECS execution role and attach its permissions.**
 
   - Create `aws-hands-on-06-dev-recommendations-execution`.
   - Set its trust policy to allow `ecs-tasks.amazonaws.com` to assume it.
@@ -3239,13 +3239,11 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** run the Fargate plan again. Confirm the role trusts `ecs-tasks.amazonaws.com` and the managed policy attaches to that role. These two resources bring the expected total to 152 additions, 0 changes and 0 deletions if nothing else changed.
 
-  **Ready for my plan check.** I added the execution role and attached `AmazonECSTaskExecutionRolePolicy`. Formatting passed. I can check the seven-day log group in the same plan.
+  **Passed on 2026-12-23.** The execution role trusts `ecs-tasks.amazonaws.com` and has `AmazonECSTaskExecutionRolePolicy` attached.
 
   *File:* `iam.tf`. *New:* the execution role.
 
-<a id="current-step"></a>
-
-- [ ] **14a. Add the task role.**
+- [x] **14a. Add the task role.**
 
   - Create `aws-hands-on-06-dev-recommendations-task`, trusting `ecs-tasks.amazonaws.com`.
   - Allow `dynamodb:GetItem` on the products table ARN.
@@ -3255,18 +3253,22 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the plan shows the task role with reads scoped to the table and its category index, without product-write permissions.
 
-  **Ready for my plan check.** I added the task role, read policy and attachment. Both roles share the same trust policy. Formatting passed. I expect 155 additions, 0 changes and 0 deletions if nothing else changed. If Terraform shows the policy as known after apply, I can check the two action and resource pairs in `iam.tf`.
+  **Passed on 2026-12-23.** My Fargate plan showed 155 additions, 0 changes and 0 deletions, including the task role, policy and attachment. The policy JSON was unknown until apply, so I checked `iam.tf` for `GetItem` on the table and `Query` on the category index only.
 
   *File:* `iam.tf`. *New:* the task role.
 
-- [ ] **14b. Draw Diagram 36 — ECS roles and permissions.**
+- [x] **14b. Draw Diagram 36 — ECS roles and permissions.**
 
   - Show how ECS uses the execution role for ECR and CloudWatch Logs and how the Go server uses the task role for DynamoDB.
   - Explain the shared trust policy and separate permissions. Link the diagram from the diagram index and Diagram 01.
 
   **Check:** I can trace each AWS operation to its role and policy in `iam.tf`.
 
+  **Passed on 2026-12-23.** I reviewed [Diagram 36](./diagrams/36-ecs-roles-and-permissions.md), which connects each role to its permissions and AWS operations.
+
   *Files:* `docs/diagrams/36-ecs-roles-and-permissions.md`, `docs/diagrams/diagrams.md`, `docs/diagrams/01-architecture.md`.
+
+<a id="current-step"></a>
 
 - [ ] **15. Add the ECS cluster.**
 

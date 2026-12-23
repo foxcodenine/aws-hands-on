@@ -4,7 +4,7 @@ I start with **[01 · Overall application architecture](./01-architecture.md)** 
 
 ## Available diagrams
 
-I have 12 diagrams. The numbers are stable so I can find the same diagram from my lesson notes. The gaps are [ideas for future diagrams](#ideas-for-future-diagrams).
+I have 13 diagrams. The numbers are stable so I can find the same diagram from my lesson notes. The gaps are [ideas for future diagrams](#ideas-for-future-diagrams).
 
 ### Catalog and AWS permissions
 
@@ -26,12 +26,13 @@ I have 12 diagrams. The numbers are stable so I can find the same diagram from m
 | [32 · Cache settings refresh](./32-cache-settings-refresh.md) | When a read triggers a Parameter Store call, why a failed refresh starts another five-minute wait and how that differs from product expiry. |
 | [33 · Product-change events](./33-product-change-events.md) | How a DynamoDB change reaches the EventBridge catalog bus through a Pipe. I verified both branches by matching SNS emails to CloudWatch log events. |
 
-### Recommendations networking
+### Recommendations networking and permissions
 
 | Diagram | What I can trace |
 | --- | --- |
 | [34 · Public and private networking](./34-public-and-private-networking.md) | How Terraform routes traffic across four subnets. Selecting `fargate` or `ec2` adds a NAT gateway and a default route for both private subnets. |
 | [35 · Load balancer and Fargate security groups](./35-load-balancer-and-fargate-security-groups.md) | **Planned Fargate setup.** A browser reaches the public load balancer on port 80. The load balancer connects to a private task on port 8000. |
+| [36 · ECS roles, trust and permissions](./36-ecs-roles-and-permissions.md) | Why ECS uses the execution role for image pulls and logs while my Go server uses the task role for DynamoDB reads. |
 
 I use the [build plan](../plan.md#current-step) for implementation progress and deployment checks.
 
