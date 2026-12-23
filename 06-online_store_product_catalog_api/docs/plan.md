@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 13b. Add the tasks' security group](#current-step). My Step 13a Fargate plan passed. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 13c.1. Create the CloudWatch log group](#current-step). My Step 13b plan still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3200,8 +3200,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *Files:* `variables.tf`, `outputs.tf`, `terraform/recommendations.tf`. *New:* modules, `count` on a module.
 
-<a id="current-step"></a>
-
 - [ ] **13b. Add the tasks' security group.**
 
   - Allow incoming TCP traffic on port **8000** only from the ALB's security group, supplied as an input.
@@ -3212,24 +3210,38 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the plan shows the task group, its inbound and outbound rules, and the ALB's rule to reach it on port 8000.
 
-  **Ready for my plan check.** I added the task security group and three rules. Formatting passed. I expect 149 additions if nothing else changed.
+  **Awaiting my confirmation.** My saved Fargate plan from 2026-12-22 shows the task group and all three rules, with 149 additions, 0 changes and 0 deletions.
 
   *File:* `security_groups.tf`. *Seen in lesson 6.*
 
-- [ ] **13c. Add the log group and execution role.**
+<a id="current-step"></a>
 
-  - Create `/ecs/aws-hands-on-06-dev-recommendations` with an explicit log-retention period.
+- [ ] **13c.1. Create the CloudWatch log group.**
+
+  - Create `/ecs/aws-hands-on-06-dev-recommendations` with `aws_cloudwatch_log_group`.
+  - Set `retention_in_days` explicitly to control how long CloudWatch keeps the logs.
+
+  **Why:** I want one place to find logs from all the recommendations tasks. I’ll connect the container to this group when I configure the `awslogs` driver in the task definition.
+
+  **Check:** run the Fargate plan and confirm it adds one log group with the expected name and retention period. I expect 150 additions, 0 changes and 0 deletions if nothing else changed.
+
+  **Ready for my plan check.** I set the log retention to seven days to match the Firehose and EventBridge log groups. Formatting passed.
+
+  *File:* `ecs.tf`.
+
+- [ ] **13c.2. Create the ECS execution role and attach its permissions.**
+
   - Create `aws-hands-on-06-dev-recommendations-execution`.
   - Set its trust policy to allow `ecs-tasks.amazonaws.com` to assume it.
-  - Attach AWS's `AmazonECSTaskExecutionRolePolicy` for ECR image pulls and CloudWatch log writes.
+  - Attach AWS’s `AmazonECSTaskExecutionRolePolicy` for ECR image pulls and CloudWatch log writes.
 
-  **Why:** ECS uses the execution role to download the image and send container logs. Those permissions support startup and logging while the program runs. See the [task execution role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html).
+  **Why:** ECS uses the [execution role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html) to pull the container image and send logs to CloudWatch. My Go program will use a separate task role in step 14 to read DynamoDB.
 
-  *Recap:* a trust policy says who can assume the role. Lambda roles trust `lambda.amazonaws.com`; these ECS roles trust `ecs-tasks.amazonaws.com`.
+  *Recap:* the trust policy says who can assume the role. The permissions policy says what they can do with it.
 
-  **Check:** the plan shows the log group, execution role and managed-policy attachment.
+  **Check:** run the Fargate plan again. Confirm the role trusts `ecs-tasks.amazonaws.com` and the managed policy attaches to that role. These two resources bring the expected total to 152 additions, 0 changes and 0 deletions if nothing else changed.
 
-  *Files:* `iam.tf`, `ecs.tf`. *New:* the execution role.
+  *File:* `iam.tf`. *New:* the execution role.
 
 - [ ] **14. Add the task role.**
 
@@ -3267,12 +3279,12 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
     | Launch type and network | Fargate with `awsvpc` networking |
     | CPU and memory | `256` CPU units (0.25 vCPU), `512` MB |
     | Operating system and architecture | Linux, `X86_64`, matching Part B's `linux/amd64` image |
-    | IAM roles | Step 13c's execution role and step 14's task role |
+    | IAM roles | Step 13c.2's execution role and step 14's task role |
     | Container | One essential container named `recommendations` |
     | Image | The ECR repository URL plus the supplied tag |
     | Container port | `8000` |
     | Environment | `PRODUCTS_TABLE` set to the table name, `PORT=8000` |
-    | Logging | `awslogs`, using step 13c's group, `eu-west-1` and a stream prefix |
+    | Logging | `awslogs`, using the log group from step 13c.1, `eu-west-1` and a stream prefix |
 
   **Why:** the task definition gives ECS the settings needed to start a copy of the program. Requiring a tag when Fargate is selected catches a forgotten image choice; with the switch at `none`, no tag is needed. See [Fargate task definitions](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html).
 
