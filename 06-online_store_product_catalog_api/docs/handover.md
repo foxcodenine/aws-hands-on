@@ -1,24 +1,29 @@
 # 06 — Session handover
 
-Updated 2026-12-20. Read [AGENTS.md](../../AGENTS.md) for working rules and the [active step in the plan](./plan.md#current-step) for checks and evidence.
+Updated 2026-12-24. Read [AGENTS.md](../../AGENTS.md) for working rules and the [active step in the plan](./plan.md#current-step) for the checks.
 
 ## Resume here
 
-**Lesson 10, Step 13a — module written, my check pending.** Commit `d1e859d` added the [conditional Fargate module](../terraform/recommendations.tf) and [inputs](../terraform/modules/recommendations-fargate/variables.tf). Six inputs are connected. The empty outputs file and empty defaults for `image_tag` and `alb_arn` are intentional. Formatting passed.
+**Lesson 10, Step 16d — verification pending.** Steps 13a–14b passed, including the [ECS roles diagram](./diagrams/36-ecs-roles-and-permissions.md). I’ve committed the cluster, image tag validation, ECR lookup, task definition and CloudWatch logging through `8c17b70`. Formatting passed. [Fargate configuration](../terraform/modules/recommendations-fargate/ecs.tf) · [Image tag validation](../terraform/variables.tf)
 
-**Next small action.** I run `terraform init` from the main `terraform/` directory, then `terraform plan -var='recommendations_platform=fargate'`. On a fresh checkout I first set up the developer profile and run `./build.sh` from `golang/` for the Lambda binaries. Compare my new output with Step 12’s **145 additions**. The empty module should add zero resources. Leave 13a unticked until I confirm the result.
+**Next small action.** Review my three plan results together for 16a–16d. On a fresh checkout I set up the developer profile, run `./build.sh` from `golang/` to create the Lambda binaries, then run `terraform init` from the main `terraform/` directory. I run the following checks there.
 
-**After confirmation**, move to Step 13b, the task security group and three rules shown in [Diagram 35](./diagrams/35-load-balancer-and-fargate-security-groups.md). The diagram includes planned resources. Main stack deployment comes in Part F.
+1. `terraform plan -var='recommendations_platform=fargate'` should fail validation because the image tag is missing.
+2. `terraform plan -var='recommendations_platform=fargate' -var='recommendations_image_tag=test'` should read the existing ECR repository and show **157 additions, 0 changes and 0 deletions** if nothing else changed. Check the image ending in `/aws-hands-on-06-recommendations:test`, both role references, port 8000, environment and `awslogs` settings against the plan. The lookup only checks the repository. I use `test` for planning and an existing ECR tag for deployment.
+3. `terraform plan` should accept the default `none` without a tag and omit the Fargate module.
 
-**Already checked.** Steps 11 and 12 passed on 2026-12-19, including the invalid platform check. Step 12 showed 140 additions with the default `none` and 145 with `fargate`. Don’t repeat those checks. Step 0 IAM review and plan evidence, the overall Step 8 test job, the original 9a plan count and Lesson 9 Step 4a review remain open.
+**Step 15 only needs my confirmation.** The 2026-12-23 plan showed the cluster with Container Insights disabled and 156 additions. The task definition added in 16c accounts for the extra resource. No need to recreate earlier versions or repeat that check. Keep my checks unticked until I confirm them.
+
+**Next implementation** is 17a, the IP target group on port 8000 with a `/health` check. The load balancer and ECS service still need building. Diagram 37 is planned for 18d after the service. Main stack deployment comes in Part F.
+
+**Earlier open checks.** Step 0 IAM review and plan evidence, the overall Step 8 test job, the original 9a plan count and Lesson 9 Step 4a review remain open.
 
 ## Git and AWS
 
-- **Git.** At handover, `main` matched local `origin/main` at `d1e859d`. Commit `fb2ea4c` added the ALB security group and HTTP ingress. Commit `84830fd` recorded the Step 12 checks and updated two already tracked binary plans. Both `terraform/plan.txt` and `terraform/plan_fargate.txt` predate 13a. Never apply them or commit new plan files. Review their removal from tracking separately.
-- **Diagrams.** I finished reviewing the [12 diagrams](./diagrams/diagrams.md). Eight revisions, new Diagram 35, the index and this handover need committing and pushing before switching computers. No implementation or test changes were pending. Check Git on resume.
-- **Registry.** Steps 9b, 9c and 10 passed. I confirmed the lifecycle rules, registry recreation, local pushes and layer reuse. On 2026-12-17 I verified the ECR image tagged for commit `2b71247` in `eu-west-1`. Re-running the same commit skipped login, build and push. The registry has separate state. Keep it and its images between sessions. [Image lookup](../../.github/actions/check-ecr-image/README.md)
-- **Main stack.** I verified the Lesson 9 Firehose transform in `eu-west-1` on 2026-12-08, including both end-to-end tests. The exact deployed commit is unknown. On 2026-12-10, I confirmed I had already destroyed the Lesson 9 dev stack. The Step 11 networking, Step 12 ALB security group and ingress rule and Step 13a module have no confirmed apply. The recommendations service has run locally and its ECS deployment is still pending.
-- **Local checks.** Steps 6 and 7 passed. I checked the image build, health endpoint, graceful shutdown and dependency cache. The check container and network were removed. I also reached `/health` in my browser. Cleanup of that later Compose run is unconfirmed. [Compose configuration](../golang/docker-compose.yaml)
+- **Git.** Before this handover, the working tree was clean and `main` matched local `origin/main` at `8c17b70`. No pending implementation or test changes. The tracked binary files `terraform/plan.txt` and `terraform/plan_fargate.txt` predate Step 16. Never apply them or commit new plan files. Review their removal from tracking separately. The [diagram index](./diagrams/diagrams.md) links to the current Diagram 36. An older tracked `36-ecs-roles-and-permissions copy.md` also exists.
+- **Main stack.** I verified the Lesson 9 Firehose transform and both end-to-end tests in `eu-west-1` on 2026-12-08. The exact deployed commit is unknown. On 2026-12-10 I confirmed I had already destroyed that dev stack. No later main stack apply is confirmed. The networking and Fargate changes through 16d are in Git. The recommendations server has run locally only.
+- **Registry.** Keep the separate ECR stack and its images between sessions. Steps 9b, 9c and 10 passed. On 2026-12-17 I verified the `git-<full-commit-sha>` tag for `2b71247` in `eu-west-1`. Re-running the same commit skipped login, build and push. [Image lookup](../../.github/actions/check-ecr-image/README.md)
+- **Local checks.** Steps 6 and 7 passed. The check container and network were removed. Cleanup of the later [Compose run](../golang/docker-compose.yaml) used for the browser health check is unconfirmed.
 
 ## Earlier work
 

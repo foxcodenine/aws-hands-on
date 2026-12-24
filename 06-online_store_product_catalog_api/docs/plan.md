@@ -3292,7 +3292,7 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   **Check:** run these three plans from `terraform/`.
 
   - `terraform plan -var='recommendations_platform=fargate'` fails with the missing-tag message.
-  - The Fargate command above with `recommendations_image_tag=test` passes validation. I expect 156 additions if nothing else changed.
+  - The Fargate command above with `recommendations_image_tag=test` passes validation. I expected 156 additions before adding the task definition. From 16c onwards I expect 157.
   - `terraform plan` defaults to `none`, accepts an empty tag and omits the Fargate module’s resources.
 
   **Ready for my plan checks.** I added the conditional tag validation and passed the tag to the Fargate module. Formatting passed. The three plan checks are still open.
@@ -3306,7 +3306,7 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Why:** the registry has its own Terraform state. I can look up the repository without creating another one or hardcoding my account ID. The lookup checks the repository only. It doesn’t check whether a particular image tag exists.
 
-  **Check:** run the tagged Fargate plan. Confirm Terraform reads the existing repository and plans no new ECR repository. I expect 156 additions if nothing else changed. Check the URL expression in `ecs.tf`. I’ll see the full image URL in the task definition in 16c.
+  **Check:** run the tagged Fargate plan. Confirm Terraform reads the existing repository and plans no new ECR repository. I expected 156 additions before adding the task definition. From 16c onwards I expect 157. Check the URL expression in `ecs.tf`. I’ll see the full image URL in the task definition in 16c.
 
   **Ready for my plan check.** I matched the repository name to the registry stack and combined its URL with the supplied tag in `local.image_url`. Formatting passed.
 
@@ -3319,7 +3319,7 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
     | Setting | Value |
     |---|---|
     | Launch type and network | Fargate with `awsvpc` networking |
-    | CPU and memory | `256` CPU units (0.25 vCPU), `512` MB |
+    | CPU and memory | `256` CPU units (0.25 vCPU), `512` MiB |
     | Operating system and architecture | Linux, `X86_64`, matching Part B's `linux/amd64` image |
     | IAM roles | Step 13c.2's execution role and step 14a's task role |
     | Container | One essential container named `recommendations` |
