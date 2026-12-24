@@ -78,6 +78,7 @@ module "recommendations_fargate" {
   count  = var.recommendations_platform == "fargate" ? 1 : 0
 
   name_prefix           = local.name
+  image_tag             = var.recommendations_image_tag
   vpc_id                = aws_vpc.main.id
   private_subnet_ids    = [for subnet in aws_subnet.private : subnet.id]
   table_name            = aws_dynamodb_table.products.name

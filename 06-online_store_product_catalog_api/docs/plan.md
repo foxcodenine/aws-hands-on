@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 15. Add the ECS cluster](#current-step). My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 16a. Require an image tag for Fargate](#current-step). My step 15 plan still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3177,7 +3177,7 @@ Run these checks from `terraform/`. Deploy the main stack in Part F; plans here 
 Run the checks from `terraform/`:
 
 - **Steps 13a–15:** `terraform plan -var='recommendations_platform=fargate'`.
-- **Step 16 onwards:** `terraform plan -var='recommendations_platform=fargate' -var='recommendations_image_tag=test'`.
+- **Step 16a onwards:** `terraform plan -var='recommendations_platform=fargate' -var='recommendations_image_tag=test'`.
 
 Use `test` only as a plan placeholder; deployment needs a tag pushed in Part C. Keep the earlier pending changes in the plan and apply the main stack in Part F, after all pieces are connected.
 
@@ -3187,7 +3187,7 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   - Create `terraform/modules/recommendations-fargate/` with `variables.tf` and an empty `outputs.tf`.
   - Declare inputs for the name prefix, VPC ID, private subnet IDs, table name and ARN, and ALB security group ID.
-  - Declare `image_tag` and `alb_arn` with empty defaults; connect them when steps 16 and 17b add their values.
+  - Declare `image_tag` and `alb_arn` with empty defaults; connect them when steps 16a and 17b add their values.
   - In `terraform/recommendations.tf`, add `module "recommendations_fargate"` with `source = "./modules/recommendations-fargate"`.
   - Set its `count` to `var.recommendations_platform == "fargate" ? 1 : 0`.
   - Pass the inputs already defined in the main stack; pass the ALB ARN after creating the ALB in step 17b.
@@ -3268,8 +3268,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *Files:* `docs/diagrams/36-ecs-roles-and-permissions.md`, `docs/diagrams/diagrams.md`, `docs/diagrams/01-architecture.md`.
 
-<a id="current-step"></a>
-
 - [ ] **15. Add the ECS cluster.**
 
   - Create the cluster `aws-hands-on-06-dev`.
@@ -3279,17 +3277,44 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the plan adds the cluster with Container Insights disabled.
 
-  **Ready for my plan check.** I added `aws_ecs_cluster.main` with Container Insights disabled. Formatting passed. I expect 156 additions, 0 changes and 0 deletions if nothing else changed.
+  **Awaiting my confirmation.** My saved Fargate plan from 2026-12-23 showed `aws_ecs_cluster.main` with Container Insights disabled, 156 additions, 0 changes and 0 deletions.
 
   *File:* `ecs.tf`. *New:* ECS cluster.
 
-- [ ] **16. Define how a task runs.**
+<a id="current-step"></a>
 
-  - Add the main stack's `recommendations_image_tag` variable, defaulting to empty.
-  - Validate that it contains a non-empty tag whenever `recommendations_platform` is `fargate`.
-  - Pass it into the module's `image_tag` input in `terraform/recommendations.tf`.
-  - Look up `aws-hands-on-06-recommendations` with an ECR repository data source inside the Fargate module.
-  - Add the task definition with these settings:
+- [ ] **16a. Require an image tag when I select Fargate.**
+
+  - Add the string variable `recommendations_image_tag` in `terraform/variables.tf` with an empty default.
+  - Check `recommendations_platform` in the validation rule. Reject an empty or whitespace-only tag when I select `fargate`.
+  - Pass the tag to the module’s existing `image_tag` input in `terraform/recommendations.tf`.
+
+  **Why:** I need to choose which image to run before starting a Fargate task. I can still plan the catalog on its own without choosing an image.
+
+  **Check:** run these three plans from `terraform/`.
+
+  - `terraform plan -var='recommendations_platform=fargate'` fails with the missing-tag message.
+  - The Fargate command above with `recommendations_image_tag=test` passes validation. I expect 156 additions if nothing else changed.
+  - `terraform plan` defaults to `none`, accepts an empty tag and omits the Fargate module’s resources.
+
+  **Ready for my plan checks.** I added the conditional tag validation and passed the tag to the Fargate module. Formatting passed. The three plan checks are still open.
+
+  *Files:* `terraform/variables.tf`, `terraform/recommendations.tf`. *New:* validation that reads another variable.
+
+- [ ] **16b. Look up the ECR repository and build the image URL.**
+
+  - Read `aws-hands-on-06-recommendations` with an `aws_ecr_repository` data source inside the Fargate module.
+  - Combine its `repository_url` with `var.image_tag` in a local value using the format `<repository_url>:<tag>`.
+
+  **Why:** the registry has its own Terraform state. I can look up the repository without creating another one or hardcoding my account ID. The lookup checks the repository only. It doesn’t check whether a particular image tag exists.
+
+  **Check:** run the tagged Fargate plan. Confirm Terraform reads the existing repository and plans no new ECR repository. I expect 156 additions if nothing else changed. Check the URL expression in `ecs.tf`. I’ll see the full image URL in the task definition in 16c.
+
+  *File:* `ecs.tf`. *New:* looking up a repository managed by a separate stack.
+
+- [ ] **16c. Define the Fargate task and its container.**
+
+  - Create an `aws_ecs_task_definition` and use `jsonencode` for its container definitions.
 
     | Setting | Value |
     |---|---|
@@ -3301,13 +3326,23 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
     | Image | The ECR repository URL plus the supplied tag |
     | Container port | `8000` |
     | Environment | `PRODUCTS_TABLE` set to the table name, `PORT=8000` |
-    | Logging | `awslogs`, using the log group from step 13c.1, `eu-west-1` and a stream prefix |
 
-  **Why:** the task definition gives ECS the settings needed to start a copy of the program. Requiring a tag when Fargate is selected catches a forgotten image choice; with the switch at `none`, no tag is needed. See [Fargate task definitions](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html).
+  **Why:** the [task definition](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html) tells ECS how to start a copy of my Go server. Registering the definition alone starts no tasks.
 
-  **Check:** a Fargate plan without an image tag fails validation. With `recommendations_image_tag=test`, the plan shows the task definition and expected image URL. A default `none` plan requires no tag and omits the Fargate module's resources.
+  **Check:** run the tagged Fargate plan. Confirm it adds one task definition with the settings above and an image URL ending in `/aws-hands-on-06-recommendations:test`. Check the role references in `ecs.tf` if the ARNs are known only after apply. I expect 157 additions if nothing else changed.
 
-  *Files:* `ecs.tf`, `terraform/variables.tf`, `terraform/recommendations.tf`. *New:* task definitions, validation that reads another variable.
+  *File:* `ecs.tf`. *New:* task definitions and container definitions.
+
+- [ ] **16d. Send container logs to CloudWatch Logs.**
+
+  - Add `logConfiguration` to the recommendations container and set `logDriver` to `awslogs`.
+  - Set `awslogs-group` to the name of the log group from 13c.1, `awslogs-region` to `eu-west-1` and `awslogs-stream-prefix` to a prefix that identifies the service.
+
+  **Why:** the log driver sends the Go server’s standard output and standard error to CloudWatch Logs. Each task gets its own log stream in the shared group.
+
+  **Check:** run the tagged Fargate plan. Check the driver, group, region and stream prefix in the container definition. Logging belongs to the same pending task definition, so I still expect 157 additions if nothing else changed.
+
+  *File:* `ecs.tf`. *New:* the `awslogs` driver.
 
 - [ ] **17a. Add the target group.**
 
@@ -3339,7 +3374,7 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
 - [ ] **18a. Add the ECS service.**
 
-  - Create the service on step 15's cluster using step 16's task definition.
+  - Create the service on step 15's cluster using the task definition from 16c with logging from 16d.
   - Select Fargate and set `desired_count = 2`.
   - Supply both private subnet IDs and step 13b's task security group.
   - Disable public IP assignment.
@@ -3376,7 +3411,9 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
 - [ ] **18d. Draw Diagram 37 — ECS cluster, service, task definition and tasks.**
 
-  - Show how the service uses the task definition to run two Fargate tasks in the cluster. Trace the container image back to ECR.
+  - Show how the service uses the task definition to run two Fargate tasks in the cluster.
+  - Include “How does ECS know which Docker image to run?” Trace the Git commit SHA that GitHub Actions uses to tag the image it pushes to ECR. Follow `-var='recommendations_image_tag=...'` from the Terraform CLI through the module’s `image_tag` input to the task definition’s `<repository_url>:<tag>`.
+  - Explain why `test` works as a plan placeholder and why deployment needs a tag that exists in ECR.
   - Explain how the service replaces a failed task and how Container Insights differs from application logs.
   - Link the diagram from the diagram index and Diagram 01.
 

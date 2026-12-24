@@ -32,6 +32,21 @@ variable "recommendations_platform" {
   }
 }
 
+variable "recommendations_image_tag" {
+  description = "ECR image tag for the recommendations container on Fargate."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition = (
+      var.recommendations_platform != "fargate" ||
+      trimspace(var.recommendations_image_tag) != ""
+    )
+    error_message = "Set recommendations_image_tag when recommendations_platform is fargate."
+  }
+}
+
 # Shared prefix for resource names, e.g. aws-hands-on-06-dev.
 # Keep it short because Lambda function names are limited to 64 characters.
 locals {
