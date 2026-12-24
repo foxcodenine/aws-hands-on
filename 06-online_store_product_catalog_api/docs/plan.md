@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 16c. Define the Fargate task and its container](#current-step). My checks for 15, 16a and 16b are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 16d. Send container logs to CloudWatch Logs](#current-step). My checks for 15, 16a, 16b and 16c are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3312,8 +3312,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `ecs.tf`. *New:* looking up a repository managed by a separate stack.
 
-<a id="current-step"></a>
-
 - [ ] **16c. Define the Fargate task and its container.**
 
   - Create an `aws_ecs_task_definition` and use `jsonencode` for its container definitions.
@@ -3337,14 +3335,18 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `ecs.tf`. *New:* task definitions and container definitions.
 
+<a id="current-step"></a>
+
 - [ ] **16d. Send container logs to CloudWatch Logs.**
 
   - Add `logConfiguration` to the recommendations container and set `logDriver` to `awslogs`.
-  - Set `awslogs-group` to the name of the log group from 13c.1, `awslogs-region` to `eu-west-1` and `awslogs-stream-prefix` to a prefix that identifies the service.
+  - Set `awslogs-group` to the name of the log group from 13c.1, `awslogs-region` to `eu-west-1` and `awslogs-stream-prefix` to `ecs`.
 
   **Why:** the log driver sends the Go server’s standard output and standard error to CloudWatch Logs. Each task gets its own log stream in the shared group.
 
   **Check:** run the tagged Fargate plan. Check the driver, group, region and stream prefix in the container definition. Logging belongs to the same pending task definition, so I still expect 157 additions if nothing else changed.
+
+  **Ready for my plan check.** I configured `awslogs` to use the existing log group in `eu-west-1`. I expect stream names in the form `ecs/recommendations/<task-id>`. Formatting passed.
 
   *File:* `ecs.tf`. *New:* the `awslogs` driver.
 
@@ -3420,6 +3422,7 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   - Inside that box, draw the essential `recommendations` container with `local.image_url`, TCP port `8000`, `PRODUCTS_TABLE = var.table_name` and `PORT=8000`. Explain that `PORT` tells Go where to listen and the port mapping tells ECS which container port the service uses.
   - Include “How does ECS know which Docker image to run?” Trace the Git commit SHA that GitHub Actions uses to tag the image it pushes to ECR. Follow `-var='recommendations_image_tag=...'` from the Terraform CLI through the module’s `image_tag` input to the task definition’s `<repository_url>:<tag>`.
   - Explain why `test` works as a plan placeholder and why deployment needs a tag that exists in ECR.
+  - Include “How do container logs reach CloudWatch?” Trace standard output and standard error through the `awslogs` driver to two task streams in the shared log group. Show the execution role granting `logs:CreateLogStream` and `logs:PutLogEvents`. Explain how the prefix, container name and task ID form each stream name.
   - Explain how the service replaces a failed task and how Container Insights differs from application logs.
   - Link the diagram from the diagram index and Diagram 01.
 

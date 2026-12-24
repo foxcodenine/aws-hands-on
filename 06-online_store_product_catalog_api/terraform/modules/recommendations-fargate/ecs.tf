@@ -23,18 +23,16 @@ resource "aws_ecs_cluster" "main" {
 
 # --- Fargate task definition --------------------------------------------------
 
+# Blueprint for running the recommendations container on Fargate.
 resource "aws_ecs_task_definition" "recommendations" {
-  # ECS groups task definition revisions under one family name.
-  # We can deploy a new revision or roll back to an earlier one.
+  # Group revisions under one name for deployments and rollbacks.
   family = "${var.name_prefix}-recommendations"
 
-  # ECS checks that Fargate supports our CPU and memory combination
-  # and network mode when we register the task definition.
+  # Validate CPU, memory and networking against Fargate requirements.
   requires_compatibilities = ["FARGATE"]
 
-  # Fargate requires awsvpc so each task gets its own network interface.
-  # We can apply security groups to it and let the ALB reach the task
-  # directly at its private IP address.
+  # Give each task its own network interface and private IP
+  # for security groups and direct ALB traffic.
   network_mode = "awsvpc"
 
   cpu    = "256"
@@ -61,6 +59,17 @@ resource "aws_ecs_task_definition" "recommendations" {
           protocol      = "tcp"
         }
       ]
+
+      # Each task gets a separate log stream in the shared log group.
+      logConfiguration = {
+        logDriver = "awslogs"
+
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.recommendations.name
+          awslogs-region        = "eu-west-1"
+          awslogs-stream-prefix = "ecs"
+        }
+      }
 
       environment = [
         {
