@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 16b. Look up the ECR repository and build the image URL](#current-step). My checks for 15 and 16a are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 16c. Define the Fargate task and its container](#current-step). My checks for 15, 16a and 16b are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3299,8 +3299,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *Files:* `terraform/variables.tf`, `terraform/recommendations.tf`. *New:* validation that reads another variable.
 
-<a id="current-step"></a>
-
 - [ ] **16b. Look up the ECR repository and build the image URL.**
 
   - Read `aws-hands-on-06-recommendations` with an `aws_ecr_repository` data source inside the Fargate module.
@@ -3313,6 +3311,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   **Ready for my plan check.** I matched the repository name to the registry stack and combined its URL with the supplied tag in `local.image_url`. Formatting passed.
 
   *File:* `ecs.tf`. *New:* looking up a repository managed by a separate stack.
+
+<a id="current-step"></a>
 
 - [ ] **16c. Define the Fargate task and its container.**
 
@@ -3332,6 +3332,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   **Why:** the [task definition](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html) tells ECS how to start a copy of my Go server. Registering the definition alone starts no tasks.
 
   **Check:** run the tagged Fargate plan. Confirm it adds one task definition with the settings above and an image URL ending in `/aws-hands-on-06-recommendations:test`. Check the role references in `ecs.tf` if the ARNs are known only after apply. I expect 157 additions if nothing else changed.
+
+  **Ready for my plan check.** I connected the tagged image, both IAM roles and the Go server’s environment variables. The runtime matches the Linux AMD64 build and the port matches the security group rules. Formatting passed.
 
   *File:* `ecs.tf`. *New:* task definitions and container definitions.
 
@@ -3414,12 +3416,14 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 - [ ] **18d. Draw Diagram 37 — ECS cluster, service, task definition and tasks.**
 
   - Show how the service uses the task definition to run two Fargate tasks in the cluster.
+  - Include a close-up titled “What’s inside the task definition?” Draw an outer task definition box for Fargate, Linux, `X86_64`, `awsvpc`, 256 CPU units and 512 MiB of memory. Show the execution role pointing to ECR and CloudWatch Logs and the task role pointing to DynamoDB.
+  - Inside that box, draw the essential `recommendations` container with `local.image_url`, TCP port `8000`, `PRODUCTS_TABLE = var.table_name` and `PORT=8000`. Explain that `PORT` tells Go where to listen and the port mapping tells ECS which container port the service uses.
   - Include “How does ECS know which Docker image to run?” Trace the Git commit SHA that GitHub Actions uses to tag the image it pushes to ECR. Follow `-var='recommendations_image_tag=...'` from the Terraform CLI through the module’s `image_tag` input to the task definition’s `<repository_url>:<tag>`.
   - Explain why `test` works as a plan placeholder and why deployment needs a tag that exists in ECR.
   - Explain how the service replaces a failed task and how Container Insights differs from application logs.
   - Link the diagram from the diagram index and Diagram 01.
 
-  **Check:** I can follow the diagram from the task definition to a running container and explain what happens if one of the two tasks stops.
+  **Check:** I can match the outer and inner boxes to the task and container settings in `ecs.tf`, follow the definition to a running container and explain what happens if one of the two tasks stops.
 
   *Files:* `docs/diagrams/37-ecs-cluster-service-and-tasks.md`, `docs/diagrams/diagrams.md`, `docs/diagrams/01-architecture.md`.
 
