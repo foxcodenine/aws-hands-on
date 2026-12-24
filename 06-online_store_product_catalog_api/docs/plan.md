@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 16a. Require an image tag for Fargate](#current-step). My step 15 plan still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 16b. Look up the ECR repository and build the image URL](#current-step). My checks for 15 and 16a are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3281,8 +3281,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `ecs.tf`. *New:* ECS cluster.
 
-<a id="current-step"></a>
-
 - [ ] **16a. Require an image tag when I select Fargate.**
 
   - Add the string variable `recommendations_image_tag` in `terraform/variables.tf` with an empty default.
@@ -3301,6 +3299,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *Files:* `terraform/variables.tf`, `terraform/recommendations.tf`. *New:* validation that reads another variable.
 
+<a id="current-step"></a>
+
 - [ ] **16b. Look up the ECR repository and build the image URL.**
 
   - Read `aws-hands-on-06-recommendations` with an `aws_ecr_repository` data source inside the Fargate module.
@@ -3309,6 +3309,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   **Why:** the registry has its own Terraform state. I can look up the repository without creating another one or hardcoding my account ID. The lookup checks the repository only. It doesn’t check whether a particular image tag exists.
 
   **Check:** run the tagged Fargate plan. Confirm Terraform reads the existing repository and plans no new ECR repository. I expect 156 additions if nothing else changed. Check the URL expression in `ecs.tf`. I’ll see the full image URL in the task definition in 16c.
+
+  **Ready for my plan check.** I matched the repository name to the registry stack and combined its URL with the supplied tag in `local.image_url`. Formatting passed.
 
   *File:* `ecs.tf`. *New:* looking up a repository managed by a separate stack.
 
