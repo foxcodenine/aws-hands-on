@@ -31,7 +31,7 @@ I have 13 diagrams. The numbers are stable so I can find the same diagram from m
 | Diagram | What I can trace |
 | --- | --- |
 | [34 · Public and private networking](./34-public-and-private-networking.md) | How Terraform routes traffic across four subnets. Selecting `fargate` or `ec2` adds a NAT gateway and a default route for both private subnets. |
-| [35 · Load balancer and Fargate security groups](./35-load-balancer-and-fargate-security-groups.md) | **Planned Fargate setup.** A browser reaches the public load balancer on port 80. The load balancer connects to a private task on port 8000. |
+| [35 · Load balancing, traffic routing and security groups](./35-load-balancer-and-fargate-security-groups.md) | **Planned Fargate setup.** How the HTTP listener, target group and health checks route a request to one task, and which security group rules allow ports 80 and 8000. |
 | [36 · ECS roles, trust and permissions](./36-ecs-roles-and-permissions.md) | Why ECS uses the execution role for image pulls and logs while my Go server uses the task role for DynamoDB reads. |
 
 I use the [build plan](../plan.md#current-step) for implementation progress and deployment checks.

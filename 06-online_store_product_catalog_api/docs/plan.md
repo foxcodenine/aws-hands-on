@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 16d. Send container logs to CloudWatch Logs](#current-step). My checks for 15, 16a, 16b and 16c are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 17a. Verify the target group in my Fargate plan](#current-step). Steps 16a–16d passed. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3187,10 +3187,10 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   - Create `terraform/modules/recommendations-fargate/` with `variables.tf` and an empty `outputs.tf`.
   - Declare inputs for the name prefix, VPC ID, private subnet IDs, table name and ARN, and ALB security group ID.
-  - Declare `image_tag` and `alb_arn` with empty defaults; connect them when steps 16a and 17b add their values.
+  - Declare `image_tag` and `alb_arn` with empty defaults. Connect them in steps 16a and 17b.1 respectively.
   - In `terraform/recommendations.tf`, add `module "recommendations_fargate"` with `source = "./modules/recommendations-fargate"`.
   - Set its `count` to `var.recommendations_platform == "fargate" ? 1 : 0`.
-  - Pass the inputs already defined in the main stack; pass the ALB ARN after creating the ALB in step 17b.
+  - Pass the inputs already defined in the main stack. Pass the ALB ARN after creating the ALB in step 17b.1.
 
   **Why:** keep Fargate's resources together so the switch can create or remove the whole module. *Recap:* a module has inputs and outputs, similar to a Go function.
 
@@ -3281,7 +3281,7 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `ecs.tf`. *New:* ECS cluster.
 
-- [ ] **16a. Require an image tag when I select Fargate.**
+- [x] **16a. Require an image tag when I select Fargate.**
 
   - Add the string variable `recommendations_image_tag` in `terraform/variables.tf` with an empty default.
   - Check `recommendations_platform` in the validation rule. Reject an empty or whitespace-only tag when I select `fargate`.
@@ -3295,11 +3295,11 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   - The Fargate command above with `recommendations_image_tag=test` passes validation. I expected 156 additions before adding the task definition. From 16c onwards I expect 157.
   - `terraform plan` defaults to `none`, accepts an empty tag and omits the Fargate module’s resources.
 
-  **Ready for my plan checks.** I added the conditional tag validation and passed the tag to the Fargate module. Formatting passed. The three plan checks are still open.
+  **All three checks passed on 2026-12-25.** Fargate rejected the empty tag and accepted `test` with 157 additions. The default `none` plan succeeded without a tag, omitted the Fargate module and showed 140 additions. Both successful plans showed 0 changes and 0 deletions.
 
   *Files:* `terraform/variables.tf`, `terraform/recommendations.tf`. *New:* validation that reads another variable.
 
-- [ ] **16b. Look up the ECR repository and build the image URL.**
+- [x] **16b. Look up the ECR repository and build the image URL.**
 
   - Read `aws-hands-on-06-recommendations` with an `aws_ecr_repository` data source inside the Fargate module.
   - Combine its `repository_url` with `var.image_tag` in a local value using the format `<repository_url>:<tag>`.
@@ -3308,11 +3308,11 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** run the tagged Fargate plan. Confirm Terraform reads the existing repository and plans no new ECR repository. I expected 156 additions before adding the task definition. From 16c onwards I expect 157. Check the URL expression in `ecs.tf`. I’ll see the full image URL in the task definition in 16c.
 
-  **Ready for my plan check.** I matched the repository name to the registry stack and combined its URL with the supplied tag in `local.image_url`. Formatting passed.
+  **Passed on 2026-12-25.** The plan read the existing ECR repository, created no new repository in the plan and showed the image URL ending in `/aws-hands-on-06-recommendations:test`.
 
   *File:* `ecs.tf`. *New:* looking up a repository managed by a separate stack.
 
-- [ ] **16c. Define the Fargate task and its container.**
+- [x] **16c. Define the Fargate task and its container.**
 
   - Create an `aws_ecs_task_definition` and use `jsonencode` for its container definitions.
 
@@ -3331,13 +3331,11 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** run the tagged Fargate plan. Confirm it adds one task definition with the settings above and an image URL ending in `/aws-hands-on-06-recommendations:test`. Check the role references in `ecs.tf` if the ARNs are known only after apply. I expect 157 additions if nothing else changed.
 
-  **Ready for my plan check.** I connected the tagged image, both IAM roles and the Go server’s environment variables. The runtime matches the Linux AMD64 build and the port matches the security group rules. Formatting passed.
+  **Passed on 2026-12-25.** The plan showed one task definition matching the settings above, including the tagged image, TCP port 8000 and both environment variables. The ARNs were unknown until apply, so I checked both role references in `ecs.tf`.
 
   *File:* `ecs.tf`. *New:* task definitions and container definitions.
 
-<a id="current-step"></a>
-
-- [ ] **16d. Send container logs to CloudWatch Logs.**
+- [x] **16d. Send container logs to CloudWatch Logs.**
 
   - Add `logConfiguration` to the recommendations container and set `logDriver` to `awslogs`.
   - Set `awslogs-group` to the name of the log group from 13c.1, `awslogs-region` to `eu-west-1` and `awslogs-stream-prefix` to `ecs`.
@@ -3346,9 +3344,11 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** run the tagged Fargate plan. Check the driver, group, region and stream prefix in the container definition. Logging belongs to the same pending task definition, so I still expect 157 additions if nothing else changed.
 
-  **Ready for my plan check.** I configured `awslogs` to use the existing log group in `eu-west-1`. I expect stream names in the form `ecs/recommendations/<task-id>`. Formatting passed.
+  **Passed on 2026-12-25.** The tagged plan showed `awslogs`, group `/ecs/aws-hands-on-06-dev-recommendations`, region `eu-west-1` and prefix `ecs`. The total stayed at 157 additions, 0 changes and 0 deletions.
 
   *File:* `ecs.tf`. *New:* the `awslogs` driver.
+
+<a id="current-step"></a>
 
 - [ ] **17a. Add the target group.**
 
@@ -3360,23 +3360,35 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the plan shows an IP target group on port 8000, `/health` checks expecting 200, and the 30-second draining setting.
 
+  **Ready for my plan check.** I added [the target group](../terraform/modules/recommendations-fargate/alb.tf). Formatting passed. The health check uses `traffic-port`, so it reaches the same port 8000 as requests to the Go server. I expect one more resource than the previous 157 additions.
+
   *File:* `alb.tf`. *New:* target groups, health checks.
 
-- [ ] **17b. Add the ALB and listener.**
+- [ ] **17b.1. Create the public Application Load Balancer (ALB).**
 
   - In `terraform/recommendations.tf`, create an internet-facing ALB in the two public subnets, using step 12's security group.
   - Use `count = local.recommendations_on ? 1 : 0` so either platform can use it.
   - Pass its ARN into the module's `alb_arn` input.
-  - In the module, add an HTTP listener on port **80**, forwarding to step 17a's target group.
-  - In `terraform/outputs.tf`, add `recommendations_url`: `http://` plus the ALB's DNS name, or empty when the platform is `none`.
 
-  **Why:** clients use the ALB's DNS name while task addresses can change. The ALB belongs to the main stack; each platform supplies its own listener and targets. HTTPS needs a domain and certificate, covered under "After the course".
+  **Why:** I keep the ALB in the main stack so Fargate and EC2 can share the same entry point. The ARN identifies the ALB that the Fargate module will attach its listener to.
+
+  **Check:** the tagged Fargate plan adds one internet-facing ALB. Check the two public subnet references, security group and `alb_arn` connection in `terraform/recommendations.tf` if their values are unknown until apply. The default `none` plan omits the ALB.
+
+  *File:* `terraform/recommendations.tf`. *New:* Application Load Balancer.
+
+- [ ] **17b.2. Add the HTTP listener and public URL.**
+
+  - In the Fargate module's `alb.tf`, use `var.alb_arn` to attach an HTTP listener on port **80** to the ALB.
+  - Set the listener's default action to forward requests to the IP target group from step 17a on port **8000**.
+  - In `terraform/outputs.tf`, add `recommendations_url` using `http://` plus the ALB's DNS name, or an empty string when the platform is `none`.
+
+  **Why:** clients use the ALB's DNS name even when task IP addresses change. The listener accepts HTTP requests and forwards them to the target group. HTTPS needs a domain and certificate, covered under "After the course".
 
   Switch platforms through `none`, or destroy first, before selecting the other platform. Both modules use port 80, so replacing them directly can cause a listener conflict. Removing and recreating the ALB can change its DNS name; read the new URL after deployment.
 
-  **Check:** the plan shows the ALB, port-80 listener, forwarding target group and URL output. With `none`, the ALB and listener are omitted and the URL is empty.
+  **Check:** the tagged Fargate plan adds a port-80 HTTP listener with a `forward` action and shows the `recommendations_url` output. Check the target group reference and URL expression in the source if the ARN and DNS name are unknown until apply. The default `none` plan omits the ALB and listener and returns an empty URL.
 
-  *Files:* `alb.tf`, `terraform/recommendations.tf`, `terraform/outputs.tf`. *New:* the ALB, listeners.
+  *Files:* `alb.tf`, `terraform/outputs.tf`. *New:* HTTP listeners.
 
 - [ ] **18a. Add the ECS service.**
 
