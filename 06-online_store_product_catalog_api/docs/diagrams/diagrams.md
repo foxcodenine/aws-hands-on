@@ -4,7 +4,7 @@ I start with **[01 · Overall application architecture](./01-architecture.md)** 
 
 ## Available diagrams
 
-I have 13 diagrams. The numbers are stable so I can find the same diagram from my lesson notes. The gaps are [ideas for future diagrams](#ideas-for-future-diagrams).
+I have 14 diagrams. The numbers are stable so I can find the same diagram from my lesson notes. The gaps are [ideas for future diagrams](#ideas-for-future-diagrams).
 
 ### Catalog and AWS permissions
 
@@ -33,6 +33,7 @@ I have 13 diagrams. The numbers are stable so I can find the same diagram from m
 | [34 · Public and private networking](./34-public-and-private-networking.md) | How Terraform routes traffic across four subnets. Selecting `fargate` or `ec2` adds a NAT gateway and a default route for both private subnets. |
 | [35 · Load balancing, traffic routing and security groups](./35-load-balancer-and-fargate-security-groups.md) | **Planned Fargate setup.** How the HTTP listener, target group and health checks route a request to one task, and which security group rules allow ports 80 and 8000. |
 | [36 · ECS roles, trust and permissions](./36-ecs-roles-and-permissions.md) | Why ECS uses the execution role for image pulls and logs while my Go server uses the task role for DynamoDB reads. |
+| [37 · ECS cluster, service, task definition and tasks](./37-ecs-cluster-service-and-tasks.md) | How Terraform connects the resources, Fargate starts my containers, ECS replaces a stopped task and Go handles a request. |
 
 I use the [build plan](../plan.md#current-step) for implementation progress and deployment checks.
 

@@ -113,7 +113,7 @@ flowchart LR
 
 For `GET /recommendations/{id}`, my server reads DynamoDB directly, skips the viewed product and returns up to three others in the same category, sorted by ID. With the default `recommendations_platform = "none"`, the catalog runs without this service.
 
-[Public and private networking](./34-public-and-private-networking.md) · [Load balancer and task security groups](./35-load-balancer-and-fargate-security-groups.md) · [ECS roles and permissions](./36-ecs-roles-and-permissions.md)
+[Public and private networking](./34-public-and-private-networking.md) · [Load balancer and task security groups](./35-load-balancer-and-fargate-security-groups.md) · [ECS roles and permissions](./36-ecs-roles-and-permissions.md) · [ECS cluster, service, task definition and tasks](./37-ecs-cluster-service-and-tasks.md)
 
 ## 6. Complete application architecture
 

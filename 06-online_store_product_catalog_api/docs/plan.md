@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 18c. Verify deployment failure detection and rollback in the Fargate plan](#current-step). I still need to check 18a and 18b, confirm the diagram review in 17c and verify 17a through 17b.2 with the tagged Fargate and default plans. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 18d. Review Diagram 37 and trace a task from configuration to a running Go server](#current-step). I still need to check 18a through 18c, confirm the diagram review in 17c and verify 17a through 17b.2 with the tagged Fargate and default plans. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3388,7 +3388,7 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the tagged Fargate plan adds a port-80 HTTP listener with a `forward` action and shows the `recommendations_url` output. Check the target group reference and URL expression in the source if the ARN and DNS name are unknown until apply. The default `none` plan omits the ALB and listener and returns an empty URL.
 
-  **Ready for my plan checks.** I added `aws_lb_listener.http` and the conditional URL output. Formatting passed. I expect 160 Fargate additions (157 plus the target group, ALB and listener) and 140 with `none` if nothing else changed.
+  **Ready for my plan checks.** I added `aws_lb_listener.http` and the conditional URL output. Formatting passed. The target group, ALB and listener bring the expected Fargate count from 157 to 160. With the ECS service in 18a I expect 161, and still 140 with `none` if nothing else changed.
 
   *Files:* `alb.tf`, `terraform/outputs.tf`. *New:* HTTP listeners.
 
@@ -3435,8 +3435,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *Files:* `ecs.tf`, `terraform/recommendations.tf`.
 
-<a id="current-step"></a>
-
 - [ ] **18c. Enable deployment failure detection and rollback.**
 
   - Enable the deployment circuit breaker on the service's rolling deployments.
@@ -3449,6 +3447,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   **Ready for my plan check.** I set both `enable` and `rollback` to `true` in the recommendations service’s `deployment_circuit_breaker` block.
 
   *File:* `ecs.tf`. *New:* the deployment circuit breaker.
+
+<a id="current-step"></a>
 
 - [ ] **18d. Draw Diagram 37 — ECS cluster, service, task definition and tasks.**
 
@@ -3463,6 +3463,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   - Link the diagram from the diagram index and Diagram 01.
 
   **Check:** I can match the outer and inner boxes to the task and container settings in `ecs.tf`, follow the definition to a running container and explain what happens if one of the two tasks stops.
+
+  **Ready for my review.** [Diagram 37](./diagrams/37-ecs-cluster-service-and-tasks.md) separates Terraform references, startup, task replacement and request processing. All four diagrams rendered locally. I still need to trace the replacement of task A with task C.
 
   *Files:* `docs/diagrams/37-ecs-cluster-service-and-tasks.md`, `docs/diagrams/diagrams.md`, `docs/diagrams/01-architecture.md`.
 
