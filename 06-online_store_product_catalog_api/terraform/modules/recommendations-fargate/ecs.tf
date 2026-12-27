@@ -94,6 +94,11 @@ resource "aws_ecs_service" "recommendations" {
   launch_type     = "FARGATE"
   desired_count   = 2
 
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+
   network_configuration {
     subnets          = var.private_subnet_ids
     security_groups  = [aws_security_group.tasks.id]

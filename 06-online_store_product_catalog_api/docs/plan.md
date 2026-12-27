@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 18b. Verify the ECS service and ALB connection in the Fargate plan](#current-step). I still need to check 18a, confirm the diagram review in 17c and verify 17a through 17b.2 with the tagged Fargate and default plans. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 18c. Verify deployment failure detection and rollback in the Fargate plan](#current-step). I still need to check 18a and 18b, confirm the diagram review in 17c and verify 17a through 17b.2 with the tagged Fargate and default plans. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3420,8 +3420,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `ecs.tf`. *New:* ECS services.
 
-<a id="current-step"></a>
-
 - [ ] **18b. Connect the service to the ALB.**
 
   - Add the service's `load_balancer` block with the target group ARN, container name `recommendations` and port **8000**.
@@ -3437,6 +3435,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *Files:* `ecs.tf`, `terraform/recommendations.tf`.
 
+<a id="current-step"></a>
+
 - [ ] **18c. Enable deployment failure detection and rollback.**
 
   - Enable the deployment circuit breaker on the service's rolling deployments.
@@ -3446,10 +3446,13 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the plan shows both circuit-breaker and rollback settings enabled.
 
+  **Ready for my plan check.** I set both `enable` and `rollback` to `true` in the recommendations service’s `deployment_circuit_breaker` block.
+
   *File:* `ecs.tf`. *New:* the deployment circuit breaker.
 
 - [ ] **18d. Draw Diagram 37 — ECS cluster, service, task definition and tasks.**
 
+  - Use four small diagrams for Terraform references, container startup, task registration and replacement, and request processing. Distinguish Terraform references from calls made while the application runs.
   - Show how the service uses the task definition to run two Fargate tasks in the cluster.
   - Include a close-up titled “What’s inside the task definition?” Draw an outer task definition box for Fargate, Linux, `X86_64`, `awsvpc`, 256 CPU units and 512 MiB of memory. Show the execution role pointing to ECR and CloudWatch Logs and the task role pointing to DynamoDB.
   - Inside that box, draw the essential `recommendations` container with `local.image_url`, TCP port `8000`, `PRODUCTS_TABLE = var.table_name` and `PORT=8000`. Explain that `PORT` tells Go where to listen and the port mapping tells ECS which container port the service uses.
