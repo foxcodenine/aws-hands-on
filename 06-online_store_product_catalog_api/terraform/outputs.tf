@@ -3,6 +3,11 @@ output "api_url" {
   value       = aws_api_gateway_stage.stage.invoke_url
 }
 
+output "recommendations_url" {
+  description = "Public base URL for recommendations, empty when recommendations are disabled"
+  value       = local.recommendations_on ? "http://${aws_lb.recommendations[0].dns_name}" : ""
+}
+
 output "products_table" {
   description = "DynamoDB table name, used by Lambdas as PRODUCTS_TABLE"
   value       = aws_dynamodb_table.products.name

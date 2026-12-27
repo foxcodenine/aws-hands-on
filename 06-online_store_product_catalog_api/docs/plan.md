@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 17b.1. Verify the ALB and step 17a target group](#current-step). Steps 16a–16d passed. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 17b.2. Verify the listener and URL together with the ALB and target group](#current-step). Steps 17a and 17b.1 still need my plan checks. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3362,8 +3362,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `alb.tf`. *New:* target groups, health checks.
 
-<a id="current-step"></a>
-
 - [ ] **17b.1. Create the public Application Load Balancer (ALB).**
 
   - In `terraform/recommendations.tf`, create an internet-facing ALB in the two public subnets, using step 12's security group.
@@ -3374,9 +3372,11 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the tagged Fargate plan adds one internet-facing ALB. Check the two public subnet references, security group and `alb_arn` connection in `terraform/recommendations.tf` if their values are unknown until apply. The default `none` plan omits the ALB.
 
-  **Ready for my plan checks.** I added the ALB and passed its ARN to the Fargate module. Formatting passed. With the target group and ALB, I expect 159 additions for Fargate and 140 for `none` if nothing else changed.
+  **Ready for my plan checks.** I added the ALB and passed its ARN to the Fargate module. Formatting passed. Use the same two plans as 17b.2.
 
   *File:* `terraform/recommendations.tf`. *New:* Application Load Balancer.
+
+<a id="current-step"></a>
 
 - [ ] **17b.2. Add the HTTP listener and public URL.**
 
@@ -3390,11 +3390,14 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the tagged Fargate plan adds a port-80 HTTP listener with a `forward` action and shows the `recommendations_url` output. Check the target group reference and URL expression in the source if the ARN and DNS name are unknown until apply. The default `none` plan omits the ALB and listener and returns an empty URL.
 
+  **Ready for my plan checks.** I added `aws_lb_listener.http` and the conditional URL output. Formatting passed. I expect 160 Fargate additions (157 plus the target group, ALB and listener) and 140 with `none` if nothing else changed.
+
   *Files:* `alb.tf`, `terraform/outputs.tf`. *New:* HTTP listeners.
 
 - [ ] **17c. Add the request routing diagram to [Diagram 35](./diagrams/35-load-balancer-and-fargate-security-groups.md).**
 
-  - Add a Mermaid flowchart above the existing security group diagram. Keep both diagrams and match the page heading to the index.
+  - Keep the existing security group diagram. Add two Mermaid diagrams above it for traffic routing and the two listeners. Match the page heading to the index.
+  - Compare the ALB listener accepting HTTP on port 80 with the Go server listening on port 8000 inside the container. Explain how ECS uses `containerPort = 8000` and how Go uses `PORT=8000` to choose where to listen.
   - Trace a browser request to `aws_lb.recommendations`. Draw the HTTP listener on port **80** inside the ALB and label it with its Terraform resource name. Show its default action forwarding to `aws_lb_target_group.recommendations`.
   - Show two planned Fargate tasks in private subnets with example addresses `10.0.1.25:8000` and `10.0.2.36:8000`. Explain that the ALB selects one task per request and checks each target with `GET /health`, expecting HTTP **200**.
 

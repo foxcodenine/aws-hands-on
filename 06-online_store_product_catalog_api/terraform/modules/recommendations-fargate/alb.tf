@@ -16,3 +16,15 @@ resource "aws_lb_target_group" "recommendations" {
     matcher  = "200"
   }
 }
+
+# The ALB accepts HTTP on port 80 and forwards requests to tasks on port 8000.
+resource "aws_lb_listener" "http" {
+  load_balancer_arn = var.alb_arn
+  port              = 80
+  protocol          = "HTTP"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.recommendations.arn
+  }
+}
