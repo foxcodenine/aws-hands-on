@@ -84,3 +84,19 @@ resource "aws_ecs_task_definition" "recommendations" {
     }
   ])
 }
+
+# --- ECS service -------------------------------------------------------------
+
+resource "aws_ecs_service" "recommendations" {
+  name            = "${var.name_prefix}-recommendations"
+  cluster         = aws_ecs_cluster.main.arn
+  task_definition = aws_ecs_task_definition.recommendations.arn
+  launch_type     = "FARGATE"
+  desired_count   = 2
+
+  network_configuration {
+    subnets          = var.private_subnet_ids
+    security_groups  = [aws_security_group.tasks.id]
+    assign_public_ip = false
+  }
+}

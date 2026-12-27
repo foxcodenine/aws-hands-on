@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 17c. Review the routing and listener diagrams](#current-step). I still need to verify 17a through 17b.2 with the tagged Fargate and default plans. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 18a. Verify the ECS service in the Fargate plan](#current-step). I still need to confirm the diagram review in 17c and verify 17a through 17b.2 with the tagged Fargate and default plans. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3392,8 +3392,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *Files:* `alb.tf`, `terraform/outputs.tf`. *New:* HTTP listeners.
 
-<a id="current-step"></a>
-
 - [ ] **17c. Add the request routing diagram to [Diagram 35](./diagrams/35-load-balancer-and-fargate-security-groups.md).**
 
   - Keep the existing security group diagram. Add one Mermaid diagram above it showing how the ALB routes a request to a Go server. Match the page heading to the index.
@@ -3407,6 +3405,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `docs/diagrams/35-load-balancer-and-fargate-security-groups.md`.
 
+<a id="current-step"></a>
+
 - [ ] **18a. Add the ECS service.**
 
   - Create the service on step 15's cluster using the task definition from 16c with logging from 16d.
@@ -3417,6 +3417,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   **Why:** the service maintains the desired number of tasks and replaces failed ones. ECS manages their placement across the available zones.
 
   **Check:** the plan shows a Fargate service requesting two tasks in the private subnets, with the task group and public IP assignment disabled.
+
+  **Ready for my plan check.** I configured `aws_ecs_service.recommendations` to maintain two private tasks using the existing cluster and task definition. I’ll connect it to the target group in 18b.
 
   *File:* `ecs.tf`. *New:* ECS services.
 
