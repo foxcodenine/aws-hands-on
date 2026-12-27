@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 17a. Verify the target group in my Fargate plan](#current-step). Steps 16a–16d passed. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 17b.1. Verify the ALB and step 17a target group](#current-step). Steps 16a–16d passed. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3348,8 +3348,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `ecs.tf`. *New:* the `awslogs` driver.
 
-<a id="current-step"></a>
-
 - [ ] **17a. Add the target group.**
 
   - Create an HTTP target group on port **8000**, with target type **`ip`**.
@@ -3360,9 +3358,11 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the plan shows an IP target group on port 8000, `/health` checks expecting 200, and the 30-second draining setting.
 
-  **Ready for my plan check.** I added [the target group](../terraform/modules/recommendations-fargate/alb.tf). Formatting passed. The health check uses `traffic-port`, so it reaches the same port 8000 as requests to the Go server. I expect one more resource than the previous 157 additions.
+  **Ready for my plan check.** I added [the target group](../terraform/modules/recommendations-fargate/alb.tf). Formatting passed. The health check uses `traffic-port`, so it reaches the same port 8000 as requests to the Go server. I can verify it in the same Fargate plan as 17b.1.
 
   *File:* `alb.tf`. *New:* target groups, health checks.
+
+<a id="current-step"></a>
 
 - [ ] **17b.1. Create the public Application Load Balancer (ALB).**
 
@@ -3373,6 +3373,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   **Why:** I keep the ALB in the main stack so Fargate and EC2 can share the same entry point. The ARN identifies the ALB that the Fargate module will attach its listener to.
 
   **Check:** the tagged Fargate plan adds one internet-facing ALB. Check the two public subnet references, security group and `alb_arn` connection in `terraform/recommendations.tf` if their values are unknown until apply. The default `none` plan omits the ALB.
+
+  **Ready for my plan checks.** I added the ALB and passed its ARN to the Fargate module. Formatting passed. With the target group and ALB, I expect 159 additions for Fargate and 140 for `none` if nothing else changed.
 
   *File:* `terraform/recommendations.tf`. *New:* Application Load Balancer.
 
@@ -3389,6 +3391,16 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   **Check:** the tagged Fargate plan adds a port-80 HTTP listener with a `forward` action and shows the `recommendations_url` output. Check the target group reference and URL expression in the source if the ARN and DNS name are unknown until apply. The default `none` plan omits the ALB and listener and returns an empty URL.
 
   *Files:* `alb.tf`, `terraform/outputs.tf`. *New:* HTTP listeners.
+
+- [ ] **17c. Add the request routing diagram to [Diagram 35](./diagrams/35-load-balancer-and-fargate-security-groups.md).**
+
+  - Add a Mermaid flowchart above the existing security group diagram. Keep both diagrams and match the page heading to the index.
+  - Trace a browser request to `aws_lb.recommendations`. Draw the HTTP listener on port **80** inside the ALB and label it with its Terraform resource name. Show its default action forwarding to `aws_lb_target_group.recommendations`.
+  - Show two planned Fargate tasks in private subnets with example addresses `10.0.1.25:8000` and `10.0.2.36:8000`. Explain that the ALB selects one task per request and checks each target with `GET /health`, expecting HTTP **200**.
+
+  **Check:** I can match the ALB, listener and target group to Terraform, follow one request to a task and explain why the browser uses port 80 while the Go server listens on port 8000.
+
+  *File:* `docs/diagrams/35-load-balancer-and-fargate-security-groups.md`.
 
 - [ ] **18a. Add the ECS service.**
 

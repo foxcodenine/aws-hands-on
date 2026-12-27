@@ -73,6 +73,24 @@ resource "aws_vpc_security_group_ingress_rule" "alb_http" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
+# Both platforms use the same public entry point.
+resource "aws_lb" "recommendations" {
+  count = local.recommendations_on ? 1 : 0
+
+  name               = "${local.name}-recs-alb"
+  load_balancer_type = "application"
+  internal           = false
+
+  subnets         = [for subnet in aws_subnet.public : subnet.id]
+  security_groups = [aws_security_group.alb[0].id]
+
+  # Wait until both subnets have a route to the internet gateway.
+  depends_on = [
+    aws_route.public_internet,
+    aws_route_table_association.public,
+  ]
+}
+
 module "recommendations_fargate" {
   source = "./modules/recommendations-fargate"
   count  = var.recommendations_platform == "fargate" ? 1 : 0
@@ -83,5 +101,6 @@ module "recommendations_fargate" {
   private_subnet_ids    = [for subnet in aws_subnet.private : subnet.id]
   table_name            = aws_dynamodb_table.products.name
   table_arn             = aws_dynamodb_table.products.arn
+  alb_arn               = aws_lb.recommendations[0].arn
   alb_security_group_id = aws_security_group.alb[0].id
 }
