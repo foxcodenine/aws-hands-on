@@ -103,4 +103,7 @@ module "recommendations_fargate" {
   table_arn             = aws_dynamodb_table.products.arn
   alb_arn               = aws_lb.recommendations[0].arn
   alb_security_group_id = aws_security_group.alb[0].id
+
+  # Private tasks need the NAT route to pull their image from ECR.
+  depends_on = [aws_route.private_internet]
 }

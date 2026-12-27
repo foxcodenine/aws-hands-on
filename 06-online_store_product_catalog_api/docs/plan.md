@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 18a. Verify the ECS service in the Fargate plan](#current-step). I still need to confirm the diagram review in 17c and verify 17a through 17b.2 with the tagged Fargate and default plans. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 18b. Verify the ECS service and ALB connection in the Fargate plan](#current-step). I still need to check 18a, confirm the diagram review in 17c and verify 17a through 17b.2 with the tagged Fargate and default plans. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3405,8 +3405,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `docs/diagrams/35-load-balancer-and-fargate-security-groups.md`.
 
-<a id="current-step"></a>
-
 - [ ] **18a. Add the ECS service.**
 
   - Create the service on step 15's cluster using the task definition from 16c with logging from 16d.
@@ -3418,9 +3416,11 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** the plan shows a Fargate service requesting two tasks in the private subnets, with the task group and public IP assignment disabled.
 
-  **Ready for my plan check.** I configured `aws_ecs_service.recommendations` to maintain two private tasks using the existing cluster and task definition. I’ll connect it to the target group in 18b.
+  **Ready for my plan check.** I configured `aws_ecs_service.recommendations` to maintain two private tasks using the existing cluster and task definition.
 
   *File:* `ecs.tf`. *New:* ECS services.
+
+<a id="current-step"></a>
 
 - [ ] **18b. Connect the service to the ALB.**
 
@@ -3432,6 +3432,8 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
   **Why:** this lets ECS register new task IPs with the target group and remove them when tasks stop. The grace period allows startup time; the dependencies put the listener and outbound route in place before the service starts.
 
   **Check:** the plan shows the service's target group, matching container name and port, and startup grace period. Review the explicit listener and NAT-route dependencies in the configuration.
+
+  **Ready for my plan check.** I matched the `recommendations` container and port 8000 to the task definition and set a 30-second grace period. The service waits for `aws_lb_listener.http` and the module waits for `aws_route.private_internet`.
 
   *Files:* `ecs.tf`, `terraform/recommendations.tf`.
 

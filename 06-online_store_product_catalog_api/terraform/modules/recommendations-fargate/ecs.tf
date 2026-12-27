@@ -99,4 +99,16 @@ resource "aws_ecs_service" "recommendations" {
     security_groups  = [aws_security_group.tasks.id]
     assign_public_ip = false
   }
+
+  load_balancer {
+    target_group_arn = aws_lb_target_group.recommendations.arn
+    container_name   = "recommendations"
+    container_port   = 8000
+  }
+
+  # Give the Go server time to start before ECS acts on failed health checks.
+  health_check_grace_period_seconds = 30
+
+  # The listener must attach the target group to the ALB before ECS uses it.
+  depends_on = [aws_lb_listener.http]
 }
