@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 17b.2. Verify the listener and URL together with the ALB and target group](#current-step). Steps 17a and 17b.1 still need my plan checks. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 17c. Review the routing and listener diagrams](#current-step). I still need to verify 17a through 17b.2 with the tagged Fargate and default plans. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3376,8 +3376,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `terraform/recommendations.tf`. *New:* Application Load Balancer.
 
-<a id="current-step"></a>
-
 - [ ] **17b.2. Add the HTTP listener and public URL.**
 
   - In the Fargate module's `alb.tf`, use `var.alb_arn` to attach an HTTP listener on port **80** to the ALB.
@@ -3394,14 +3392,18 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *Files:* `alb.tf`, `terraform/outputs.tf`. *New:* HTTP listeners.
 
+<a id="current-step"></a>
+
 - [ ] **17c. Add the request routing diagram to [Diagram 35](./diagrams/35-load-balancer-and-fargate-security-groups.md).**
 
-  - Keep the existing security group diagram. Add two Mermaid diagrams above it for traffic routing and the two listeners. Match the page heading to the index.
+  - Keep the existing security group diagram. Add one Mermaid diagram above it showing how the ALB routes a request to a Go server. Match the page heading to the index.
   - Compare the ALB listener accepting HTTP on port 80 with the Go server listening on port 8000 inside the container. Explain how ECS uses `containerPort = 8000` and how Go uses `PORT=8000` to choose where to listen.
   - Trace a browser request to `aws_lb.recommendations`. Draw the HTTP listener on port **80** inside the ALB and label it with its Terraform resource name. Show its default action forwarding to `aws_lb_target_group.recommendations`.
   - Show two planned Fargate tasks in private subnets with example addresses `10.0.1.25:8000` and `10.0.2.36:8000`. Explain that the ALB selects one task per request and checks each target with `GET /health`, expecting HTTP **200**.
 
   **Check:** I can match the ALB, listener and target group to Terraform, follow one request to a task and explain why the browser uses port 80 while the Go server listens on port 8000.
+
+  **Ready for my review.** Diagram 35 shows the ALB listener and both Go servers in one request flow above the original security group diagram. I can follow the Terraform references and compare the ECS port mapping with the Go server address.
 
   *File:* `docs/diagrams/35-load-balancer-and-fargate-security-groups.md`.
 

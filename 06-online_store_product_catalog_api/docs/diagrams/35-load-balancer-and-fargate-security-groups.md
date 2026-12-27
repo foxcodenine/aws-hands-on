@@ -1,13 +1,70 @@
-# How a browser reaches the recommendations service on Fargate
+# Load balancing, traffic routing and security groups
 
-In this design, **my browser can reach the public load balancer, but it can’t connect directly to the Go servers**. Each server runs in a Fargate task in a private subnet. Both tasks share a security group that accepts connections on port 8000 only from the load balancer’s security group.
+In my planned Fargate setup, I use the public address of an Application Load Balancer (ALB) for recommendations. My browser can keep using that address even when ECS replaces a task and its private IP changes.
 
-## How a request reaches my Go server
+## How does a request reach one task?
 
-I follow the **solid arrows** from top to bottom for a request to `GET /recommendations/prod_001`.
+I follow `GET /recommendations/prod_001` from my browser to my Go application. **The ALB chooses one healthy task, A or B, for each request.** The two branches show the possible destinations. The private IP addresses are examples.
 
-1. **Browser → load balancer.** My browser sends an HTTP request to the Application Load Balancer (ALB) on port 80. The ALB’s inbound rule `alb_http` allows this from any IPv4 address.
-2. **Load balancer → one task.** The ALB chooses one healthy task and forwards the request to its Go server on port 8000. The two arrows show the two possible destinations. Each request goes to just one of them.
+```mermaid
+---
+config:
+  flowchart:
+    rankSpacing: 24
+    wrappingWidth: 320
+---
+flowchart TD
+    browser["My browser on the internet"]
+    subgraph publicALB["Public ALB · aws_lb.recommendations"]
+        listener["HTTP listener<br/>aws_lb_listener.http<br/>Accepts HTTP on port 80"]
+    end
+    targets["Target group<br/>aws_lb_target_group.recommendations<br/>Registered task IPs and ports<br/>Health check · GET /health<br/>Expected status · 200<br/>ALB chooses one healthy task (A or B)"]
+    subgraph privateTasks["Private subnets A and B"]
+        serverA["Private Fargate task A<br/>10.0.1.25:8000<br/><br/>My Go HTTP server<br/>server.ListenAndServe()<br/>Listens on port 8000<br/>Runs the request handler"]
+        serverB["Private Fargate task B<br/>10.0.2.36:8000<br/><br/>My Go HTTP server<br/>server.ListenAndServe()<br/>Listens on port 8000<br/>Runs the request handler"]
+    end
+
+    browser -->|"Browser sends HTTP to port 80"| publicALB
+    publicALB -->|"Default action · Forward"| targets
+    targets -->|"ALB forwards HTTP<br/>to port 8000"| serverA
+    targets -->|"ALB forwards HTTP<br/>to port 8000"| serverB
+
+    style browser fill:#f8fafc,stroke:#64748b,color:#172033
+    style publicALB fill:#f5f9ff,stroke:#416791,color:#172033
+    style listener fill:#e8f1fc,stroke:#416791,color:#172033
+    style targets fill:#e8f4ea,stroke:#397746,color:#172033
+    style privateTasks fill:#fffaf2,stroke:#b56516,color:#172033
+    classDef task fill:#fff1df,stroke:#b56516,color:#172033
+    class serverA,serverB task
+```
+
+- **Blue · Load balancer and listener.** My browser uses the DNS name of [`aws_lb.recommendations`](../../terraform/recommendations.tf). The listener accepts HTTP on port 80.
+- **Green · Target group.** ECS registers each task’s private IP and port here. The target group is a list of destinations. The ALB uses that list to open a separate connection directly to the chosen task on port 8000.
+- **Orange · Fargate tasks.** Each runs a copy of my Go server. If the ALB picks task A, the server at `10.0.1.25:8000` handles the request and sends its response back through the ALB.
+
+The [listener in Terraform](../../terraform/modules/recommendations-fargate/alb.tf) connects the two resources. `load_balancer_arn = var.alb_arn` identifies the ALB it belongs to. Its default action uses `target_group_arn = aws_lb_target_group.recommendations.arn` to choose where to forward requests.
+
+### What if task A stops responding?
+
+The ALB periodically calls [`GET /health`](../../golang/internal/recommendationapi/handler.go) on **both** tasks. The target group uses `traffic-port`, so the checks also use port 8000. HTTP 200 means the Go server answered. This endpoint doesn’t check DynamoDB.
+
+If A fails enough consecutive checks and B stays healthy, the ALB sends new requests to B. If all registered targets become unhealthy, the ALB can route to any of them. AWS calls this [failing open](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html).
+
+## Why do I set port 8000 in three places?
+
+I want the ALB to send traffic to the same port that ECS registers and my Go server listens on.
+
+| Where I set it | What it tells the service |
+| --- | --- |
+| [Target group](../../terraform/modules/recommendations-fargate/alb.tf) · `port = 8000` | The ALB uses this destination port by default when connecting to a task. |
+| [ECS task definition](../../terraform/modules/recommendations-fargate/ecs.tf) · `containerPort = 8000` | ECS knows which container port the service can register with the target group. Declaring the port doesn’t start a server. |
+| [Go server](../../golang/cmd/recommendations/main.go) · `PORT=8000` | My code reads the environment variable, sets the server address to `:8000` and calls `ListenAndServe()`. It defaults to 8000 if `PORT` is empty. |
+
+If I change only `PORT` to 9000, Go listens on 9000 while the ALB still checks 8000. The health checks fail even though the Go process is running.
+
+## Which security groups allow these connections?
+
+I follow the **solid arrows** from top to bottom. My browser can reach port 80 on the ALB. Only the ALB’s security group can start connections to the Go servers on port 8000.
 
 ```mermaid
 flowchart TB
@@ -40,17 +97,17 @@ flowchart TB
 
 The **outer boxes** show where the ALB and tasks run. The **inner boxes** group each resource with the security rules that apply to it. Blue means the resource can accept a connection. Green means it can start one.
 
-## Why does port 8000 appear twice in the rules?
+### Why does port 8000 appear twice in the rules?
 
 Suppose the ALB picks task A. The same connection is **outbound for the ALB** and **inbound for task A**. The green `alb_to_tasks` rule lets the ALB connect to the tasks. The blue `tasks_from_alb` rule lets task A accept that connection. The ALB also uses these rules to check `/health` on each task.
 
-## What does the dashed arrow mean?
+### What does the dashed arrow mean?
 
 The **dashed arrow** shows a separate connection that either task can start, for example to read products from DynamoDB. The `tasks_ipv4` rule allows outbound traffic to any IPv4 address. The [subnet’s route table](./34-public-and-private-networking.md) determines where the traffic goes.
 
 The Go server can reply to the ALB without using `tasks_ipv4`. Security groups are **stateful**, which means they automatically allow replies to an accepted connection.
 
-## Which rules allow each connection?
+### Which rules allow each connection?
 
 | Security group | Direction | Traffic | Allowed source or destination | Terraform rule |
 |---|---|---|---|---|
@@ -59,7 +116,7 @@ The Go server can reply to the ALB without using `tasks_ipv4`. Security groups a
 | Tasks | Inbound | TCP 8000 | From the ALB security group | `aws_vpc_security_group_ingress_rule.tasks_from_alb` |
 | Tasks | Outbound | All IPv4 traffic | To any IPv4 address (`0.0.0.0/0`) | `aws_vpc_security_group_egress_rule.tasks_ipv4` |
 
-## Why use security group IDs?
+### Why use security group IDs?
 
 If ECS replaces task A, the new task can get a different private IP address. It joins the same task security group, so I don’t need to change either port 8000 rule.
 
