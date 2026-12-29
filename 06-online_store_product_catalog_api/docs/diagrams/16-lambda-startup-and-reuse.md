@@ -18,7 +18,7 @@ config:
     curve: linear
     rankSpacing: 32
 ---
-flowchart TD
+flowchart LR
     subgraph startup["One execution environment for get_product"]
         main["main → run()<br/>Set up logging<br/>Read startup<br/>variables"]
         repo["NewStore<br/>Create a<br/>DynamoDB client<br/>Try Valkey"]

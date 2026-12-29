@@ -47,7 +47,7 @@ My catalog has **nine Go Lambdas**. [API Gateway](./02-api-routes.md) calls seve
 ## 2. What happens when I upload a photo?
 
 ```mermaid
-flowchart TD
+flowchart LR
     client["Client"] <-->|"Upload or download<br/>via a signed link"| photos[("S3 photo bucket<br/>Private with<br/>versioning")]
     photos -->|"New .jpg under<br/>products/"| queue["SQS<br/>Image uploads"]
     queue -->|"Lambda polls up to<br/>10 messages"| worker["process_image"]
@@ -63,7 +63,7 @@ Only the notification goes through SQS. `process_image` saves the photo details 
 ## 3. What happens when a product changes?
 
 ```mermaid
-flowchart TD
+flowchart LR
     db[("DynamoDB<br/>Products")] --> stream["DynamoDB<br/>Streams<br/>Old and new<br/>values"]
     stream --> pipe["EventBridge<br/>Pipe"]
     pipe --> bus["EventBridge<br/>Catalog bus"]

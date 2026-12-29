@@ -13,7 +13,7 @@ config:
     rankSpacing: 24
     wrappingWidth: 320
 ---
-flowchart TD
+flowchart LR
     browser["My browser on the internet"]
     subgraph publicALB["Public ALB · aws_lb.recommendations"]
         listener["HTTP listener<br/>aws_lb_listener.http<br/>Accepts HTTP on port 80"]

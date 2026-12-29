@@ -3452,7 +3452,7 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
 - [ ] **18d. Draw Diagram 37 — ECS cluster, service, task definition and tasks.**
 
-  - Use four small diagrams for Terraform references, container startup, task registration and replacement, and request processing. Distinguish Terraform references from calls made while the application runs.
+  - Use six small diagrams for Terraform references, image selection, task configuration and startup, container logging, task replacement and request processing. Distinguish Terraform references from calls made while the application runs.
   - Show how the service uses the task definition to run two Fargate tasks in the cluster.
   - Include a close-up titled “What’s inside the task definition?” Draw an outer task definition box for Fargate, Linux, `X86_64`, `awsvpc`, 256 CPU units and 512 MiB of memory. Show the execution role pointing to ECR and CloudWatch Logs and the task role pointing to DynamoDB.
   - Inside that box, draw the essential `recommendations` container with `local.image_url`, TCP port `8000`, `PRODUCTS_TABLE = var.table_name` and `PORT=8000`. Explain that `PORT` tells Go where to listen and the port mapping tells ECS which container port the service uses.
@@ -3464,7 +3464,7 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   **Check:** I can match the outer and inner boxes to the task and container settings in `ecs.tf`, follow the definition to a running container and explain what happens if one of the two tasks stops.
 
-  **Ready for my review.** [Diagram 37](./diagrams/37-ecs-cluster-service-and-tasks.md) separates Terraform references, startup, task replacement and request processing. All four diagrams rendered locally. I still need to trace the replacement of task A with task C.
+  **Ready for my review.** [Diagram 37](./diagrams/37-ecs-cluster-service-and-tasks.md) now includes separate image and logging flows and shows task replacement in three stages. I still need to trace the replacement of task A with task C.
 
   *Files:* `docs/diagrams/37-ecs-cluster-service-and-tasks.md`, `docs/diagrams/diagrams.md`, `docs/diagrams/01-architecture.md`.
 
@@ -3594,6 +3594,23 @@ Not built, and why (proposed 2026-10-10):
 - **Calling the service through API Gateway:** follow the course by calling the ALB directly. API Gateway integration is listed under "After the course"; a [private integration uses a VPC link](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-private.html).
 - **Caching recommendations:** read the small product dataset directly from DynamoDB; caching was covered in lesson 6.
 - **The course's Flask app:** implement the service in Go.
+
+### Revision break after Lesson 10
+
+- [ ] **Finish Lesson 10, then prepare a separate revision plan in `docs/revision/lesson-10.md` before starting Lesson 11.**
+
+  I felt comfortable through Phase 1. Phase 2 was harder, and Lesson 10 was my first experience with container orchestration. I already use Docker and Docker Compose, so I want to build on that experience. I can learn ECS and Fargate without learning Kubernetes first.
+
+  - Give Phase 1 a light refresher. Identify and revisit the parts of Phase 2 I still find difficult. Spend most of the practice time on Lesson 10.
+  - Draw the architecture from memory and trace a browser request to DynamoDB. Compare a familiar Compose service with ECS, including images, environment variables, ports, replicas, restarts, networking and logs. Explain where the comparison breaks down.
+  - Review Terraform one resource at a time. Explain why I need it, what it depends on, what would break without it and how to find its configuration in the documentation. Practise resources, data sources, variables, locals, outputs and modules.
+  - Cover Docker and ECR, VPCs and subnets, security groups, load balancing, IAM roles and policies, ECS and Fargate, CloudWatch Logs, GitHub Actions and deployment.
+  - For selected resources, check costs first. Create an isolated example in the AWS Console, match its settings to Terraform attributes and delete the manual example. Write and deploy the Terraform myself, inspect the result in the Console and clean up. Keep practice resources separate from the existing infrastructure.
+  - Practise diagnosing failed image pulls, unhealthy targets, denied DynamoDB reads and missing logs. Finish by rebuilding a small Hello World service on Fargate independently.
+
+  Each session should have one small goal, links to relevant files and diagrams, a practical exercise, questions and a completion checkbox. I make the design decisions and write the Terraform using documentation. The assistant gives hints and reviews my work.
+
+- [ ] **Complete the revision before moving on.** I can explain the design in my own words, build the small service using documentation and show how its Console settings match my Terraform.
 
 ### Lesson 11 — Building APIs on Amazon EC2
 

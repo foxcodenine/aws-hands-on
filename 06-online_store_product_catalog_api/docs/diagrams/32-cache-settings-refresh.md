@@ -22,7 +22,7 @@ config:
     rankSpacing: 36
     curve: linear
 ---
-flowchart TD
+flowchart LR
     read["Product read<br/>Call Current()"] --> due{"First read or<br/>at least 5 min<br/>since the last<br/>attempt?"}
     due -->|"No"| reuse["Reuse settings<br/>from memory"]
     due -->|"Yes"| attempt["Record the<br/>attempt time"]

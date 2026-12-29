@@ -4,10 +4,10 @@ When I change a product’s price, I want a short email telling me **which produ
 
 ## How one change reaches two destinations
 
-I follow the arrows down to the catalog event bus. From there, I follow **both branches** for a price change. Each rule decides independently whether the event matches.
+I follow the arrows from left to right to the catalog event bus. From there, I follow **both branches** for a price change. Each rule decides independently whether the event matches.
 
 ```mermaid
-flowchart TD
+flowchart LR
     update["DynamoDB<br/>Product saved"]
     stream["DynamoDB<br/>Streams"]
     pipe["EventBridge<br/>Pipe"]

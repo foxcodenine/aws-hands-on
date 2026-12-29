@@ -6,10 +6,10 @@ An **ECS task** is a running copy of a task definition. In my planned Fargate se
 
 ## 1. How IAM roles work
 
-An IAM role is an identity with permissions. When an AWS service **assumes a role**, it gets temporary credentials for that identity. I read the diagram from top to bottom. The two purple boxes answer different questions about the same role.
+An IAM role is an identity with permissions. When an AWS service **assumes a role**, it gets temporary credentials for that identity. I read the diagram from left to right. The two purple boxes answer different questions about the same role.
 
 ```mermaid
-flowchart TD
+flowchart LR
     service["AWS service"] --> trust["Trust policy<br/>Who can assume<br/>this role?"]
     trust --> role["IAM role"]
     role --> policy["Permissions<br/>policy<br/>What can I do?"]
@@ -81,7 +81,7 @@ A role can have several permissions policies. Here I attach one to each role. Th
 I follow a task from startup to its first request. The blue box is work ECS does at startup. The green boxes are DynamoDB calls my Go server makes for a request. ECS keeps sending container logs while the server runs.
 
 ```mermaid
-flowchart TD
+flowchart LR
     pull["ECS pulls<br/>the image"] --> start["Go server<br/>starts"]
     start --> request["Request for<br/>prod_001"]
     request --> get["GetItem<br/>Read prod_001"]
@@ -99,7 +99,7 @@ For `GET /recommendations/prod_001`, the [handler](../../golang/internal/recomme
 I follow two IAM decisions. First, can ECS obtain temporary credentials for the task role? Later, when my application uses those credentials, can it read a product?
 
 ```mermaid
-flowchart TD
+flowchart LR
     ecs["ECS tasks"] --> trust{"Trust policy<br/>Can ECS assume<br/>this role?"}
     trust -->|Yes| creds["Temporary<br/>task role<br/>credentials"]
     trust -->|No| denied["No task role<br/>credentials"]
