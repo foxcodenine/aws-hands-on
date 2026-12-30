@@ -17,6 +17,14 @@ on:
           - "registry-apply"
           - "registry-destroy"
           - "registry-push"
+      platform:
+        type: choice
+        default: "none"
+        options:
+          - "none"
+          - "fargate"
+          - "ec2"
+
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -112,6 +120,8 @@ jobs:
 
     env:
       TF_VAR_product_changes_email: ${{ vars.PRODUCT_CHANGES_EMAIL }}
+      TF_VAR_recommendations_platform: ${{ inputs.platform || 'fargate' }}
+      TF_VAR_recommendations_image_tag: ${{ vars.RECOMMENDATIONS_IMAGE_TAG }}
 
     defaults:
       run:
@@ -157,6 +167,8 @@ jobs:
 
     env:
       TF_VAR_product_changes_email: ${{ vars.PRODUCT_CHANGES_EMAIL }}
+      TF_VAR_recommendations_platform: ${{ inputs.platform }}
+      TF_VAR_recommendations_image_tag: ${{ vars.RECOMMENDATIONS_IMAGE_TAG }}
 
     defaults:
       run:

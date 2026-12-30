@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 18d. Review Diagram 37 and trace a task from configuration to a running Go server](#current-step). I still need to check 18a through 18c, confirm the diagram review in 17c and verify 17a through 17b.2 with the tagged Fargate and default plans. Step 15 still needs my confirmation. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are still open.
+**Continue here:** [Lesson 10 — 20. Watch ECS replace a stopped task](#current-step). The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3448,8 +3448,6 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
   *File:* `ecs.tf`. *New:* the deployment circuit breaker.
 
-<a id="current-step"></a>
-
 - [ ] **18d. Draw Diagram 37 — ECS cluster, service, task definition and tasks.**
 
   - Use six small diagrams for Terraform references, image selection, task configuration and startup, container logging, task replacement and request processing. Distinguish Terraform references from calls made while the application runs.
@@ -3472,21 +3470,81 @@ File names below are inside `terraform/modules/recommendations-fargate/` unless 
 
 Run these deployment checks manually. Before starting, run `export AWS_PROFILE=developer` and `aws login --profile developer`.
 
-- [ ] **19. Deploy and inspect the service.**
+- [x] **19a. Push the recommendations image to ECR.**
 
-  - From the tutorial root, run `./scripts/push-recommendations-image.sh` and keep the printed image tag.
-  - From `golang/`, run `./build.sh` to rebuild the Lambda binaries before applying the main stack.
-  - From `terraform/`, run `terraform plan -var='recommendations_platform=fargate' -var='recommendations_image_tag=<printed-tag>'`, replacing the placeholder with the tag just pushed.
-  - Review the plan, then run `terraform apply` with those same two variable values.
-  - Run `../scripts/seed-products.sh` from `terraform/` so the products exist in the new table.
-  - Set `RECOMMENDATIONS_URL=$(terraform output -raw recommendations_url)`.
-  - Call `curl -fsS "$RECOMMENDATIONS_URL/health"` and `curl -fsS "$RECOMMENDATIONS_URL/recommendations/prod_001"`.
-  - In the ECS console, confirm two tasks are running across the two availability zones. In the ALB target group, confirm both targets are healthy.
-  - Open `/ecs/aws-hands-on-06-dev-recommendations` in CloudWatch and inspect the request logs.
+  - From the tutorial root, run `./scripts/push-recommendations-image.sh`.
+  - Copy the full `local-...` tag from the final `Image tag` line. The earlier `test` tag was only a placeholder for planning.
 
-  **Why:** follow the full path once by hand: build, push, deploy, seed and request. *Recap:* Terraform packages the Lambda binaries but does not compile them; rebuild before every manual apply.
+  **Check (mine)** — I can find that tag in the `aws-hands-on-06-recommendations` ECR repository in `eu-west-1`.
 
-  **Check (mine):** `/health` returns `{"status":"ok"}`, `prod_001` gets `prod_002`, and the request log includes `method`, `path`, `status`, `duration_ms` and `request_id`. Two tasks and two healthy targets are visible, one in each zone.
+  **Passed, 2026-12-29.** I confirmed `local-20261229-142405-234676994` in the ECR console. The image index digest matched the Docker push (`sha256:e44bb8c3541f4eb36353db940c027c79dd8420e1437a483e212e62754b77db2a`). I’ll use this tag in 19c.
+
+- [x] **19b. Build the Go Lambda functions.**
+
+  - From `golang/`, run `./build.sh`. Terraform packages the binaries, so I rebuild them before each manual apply. The recommendations server already has its own Docker image.
+
+  **Check (mine)** — The build finishes without errors and prints a `build/<name>/bootstrap` path and hash for each Lambda.
+
+  **Passed, 2026-12-29.** I built all nine Lambda binaries, including `transform_views`. The SHA-256 prefixes of all nine files matched the build output.
+
+- [x] **19c. Review the plan and deploy Fargate.**
+
+  - From `terraform/`, replace `<printed-tag>` with the full tag from 19a. Keep the same shell for both commands.
+
+    ```bash
+    IMAGE_TAG='<printed-tag>'
+    terraform plan -var='recommendations_platform=fargate' -var="recommendations_image_tag=$IMAGE_TAG"
+    ```
+
+  - Review the changes before deploying. I expect the public ALB, NAT gateway and ECS service with two private tasks. These resources incur charges while running.
+  - Once I am satisfied with the plan, run `terraform apply -var='recommendations_platform=fargate' -var="recommendations_image_tag=$IMAGE_TAG"` and review the proposed changes before confirming.
+
+  **Check (mine)** — Terraform reports a successful apply and outputs a non-empty `recommendations_url`. I check task health separately in 19f.
+
+  **Passed, 2026-12-29.** My Fargate apply added 161 resources, changed 0 and destroyed 0. Terraform returned a public ALB URL in `recommendations_url`.
+
+- [x] **19d. Seed the DynamoDB products table.**
+
+  - From `terraform/`, run `../scripts/seed-products.sh` to populate the new table.
+
+  **Check (mine)** — The script prints `seeded 3 products into aws-hands-on-06-dev-products`.
+
+  **Passed, 2026-12-29.** I ran `../scripts/seed-products.sh` and saw `seeded 3 products into aws-hands-on-06-dev-products`.
+
+- [x] **19e. Test the health and recommendations endpoints.**
+
+  - From `terraform/`, get the load balancer URL and call both routes once the service is ready.
+
+    ```bash
+    RECOMMENDATIONS_URL=$(terraform output -raw recommendations_url)
+    curl -fsS "$RECOMMENDATIONS_URL/health"
+    curl -fsS "$RECOMMENDATIONS_URL/recommendations/prod_001"
+    ```
+
+  **Check (mine)** — `/health` returns `{"status":"ok"}` and the recommendations for `prod_001` include `prod_002`.
+
+  **Passed, 2026-12-29.** Through the ALB, I got `{"status":"ok"}` from `/health` and `prod_002` (USB-C Cable) from `/recommendations/prod_001`. The root path has no route, and `prod1` is not a seeded product ID. Both returned 404.
+
+- [x] **19f. Match the deployed resources to Terraform in the AWS Console.**
+
+  - In `eu-west-1`, open the ECS cluster, service and running tasks. Compare the active task definition with [ecs.tf](../terraform/modules/recommendations-fargate/ecs.tf). Match its image tag to 19a and identify the execution role and task role.
+  - Follow [Diagram 35](./diagrams/35-load-balancer-and-fargate-security-groups.md) from the public ALB listener on port 80 to the target group. Compare the public and private subnets and security groups. Match the registered IPs on port 8000 to the tasks’ private IPs.
+
+  **Check (mine)** — I see two running tasks, one in each Availability Zone, and both matching targets are healthy.
+
+  **Passed, 2026-12-29.** I matched the two running tasks to the healthy targets in the ALB resource map. The HTTP listener on port 80 forwarded to the group with `10.0.1.230:8000` and `10.0.2.17:8000`. Their private subnet ranges in `vpc.tf` place them in `eu-west-1a` and `eu-west-1b`, respectively.
+
+- [x] **19g. Inspect the application logs in CloudWatch.**
+
+  - Open `/ecs/aws-hands-on-06-dev-recommendations` in CloudWatch Logs. Use the task IDs from 19f to identify their streams, then find the request to `/recommendations/prod_001` from 19e.
+
+  **Check (mine)** — I can identify which task handled my request and find `method`, `path`, `status`, `duration_ms` and `request_id` in its JSON log entry.
+
+  **Passed, 2026-12-29.** I found both `GET /recommendations/prod_001` requests in task B’s stream (`796e7258…`). Both returned HTTP 200, took 56 ms and 3 ms respectively, and had different `request_id` values. Task A (`5a8c31e5…`) logged HTTP 404 for the incorrect ID `prod1`.
+
+**Cleanup, 2026-12-29.** I destroyed the dev stack after checking the logs. Before testing task replacement, I need to redeploy with the ECR tag from 19a, seed the new table and get the new load balancer URL.
+
+<a id="current-step"></a>
 
 - [ ] **20. Watch ECS replace a stopped task.**
 
@@ -3516,7 +3574,7 @@ Run these deployment checks manually. Before starting, run `export AWS_PROFILE=d
   - Run step 10's push script again and keep the new image tag.
   - From `golang/`, run `./build.sh` again before applying.
   - From `terraform/`, plan with `recommendations_platform=fargate` and the new `recommendations_image_tag`; confirm the task definition changes.
-  - In another terminal, read the URL again with step 19's output command from `terraform/`, then start step 20's request loop.
+  - In another terminal, read the URL again with step 19e's output command from `terraform/`, then start step 20's request loop.
   - Apply the reviewed change with the same platform and new image tag.
   - Watch ECS start the new tasks, check their health, and drain and stop the old tasks.
   - After the rollout completes, confirm both running tasks use the new task definition revision and stop the loop.

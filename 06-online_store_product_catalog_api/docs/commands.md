@@ -18,3 +18,16 @@ curl -s "$API/products/prod_001"
 
 # Check that the recommendations ECR repository exists and show its URL and settings.
 aws ecr describe-repositories --repository-names aws-hands-on-06-recommendations --region eu-west-1
+
+# Preview Fargate from terraform/ and save the plan as plain text. The test tag is a placeholder.
+```bash
+terraform plan \
+  -var='recommendations_platform=fargate' \
+  -var='recommendations_image_tag=test' \
+  -no-color | tee /tmp/plan_fargate.txt
+```
+
+# Preview the default configuration from terraform/ and save the plan as plain text.
+```bash
+terraform plan -no-color | tee /tmp/plan_default.txt
+```
