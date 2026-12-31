@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 21d. Publish the new image and keep the original](#current-step). The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
+**Continue here:** [Lesson 10 — 22a. Finish platform selection and use the commit image tag](#current-step). The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3635,16 +3635,16 @@ Run these deployment checks manually. Before starting, run `export AWS_PROFILE=d
 
   **Passed, 2026-12-31.** I ran `go test -tags unit ./...` from `golang/` and all unit tests passed. With the in-memory repository, `prod_001` returned one recommendation (`prod_002`) and `prod_003` returned an empty array with a count of zero.
 
-<a id="current-step"></a>
+- [x] **21d. Publish the new image and keep the original.**
 
-- [ ] **21d. Publish the new image and keep the original.**
-
-  - From the tutorial root, run `./scripts/push-recommendations-image.sh` with Docker running and the developer profile active. Copy the printed image tag.
+  - Run `registry-push` on `main` in GitHub Actions. Copy the image tag, which starts with `git-` followed by the full commit SHA.
   - In ECR, find both tags in `aws-hands-on-06-recommendations` in `eu-west-1`. Keep the original tag from 21a for rollback.
 
   **Check (mine)** — I can identify the old and new images in ECR. The service still runs the original version.
 
-- [ ] **21e. Monitor requests while deploying the new image.**
+  **Passed, 2026-12-31.** I used GitHub Actions to publish `git-f3b43b947774c9fda23d51a6383ddd9f17073844`. The tag matches my commit. The registry job leaves ECS on revision 3 with `local-20261229-142405-234676994` for rollback.
+
+- [x] **21e. Monitor requests while deploying the new image.**
 
   - Set the GitHub Actions repository variable `RECOMMENDATIONS_IMAGE_TAG` to the tag from 21d. Changing the variable alone leaves the running tasks untouched.
   - Before the workflow applies automatically, preview the change locally. Run `./build.sh` from `golang/`, then run the following from `terraform/` with the same tag.
@@ -3659,24 +3659,32 @@ Run these deployment checks manually. Before starting, run `export AWS_PROFILE=d
 
   **Check (mine)** — I started the loop before applying and saw ECS begin replacing the original tasks. I kept the loop running.
 
-- [ ] **21f. Verify the new version and check for interruptions.**
+  **Passed, 2026-12-31.** My local plan showed two replacements (the ECS task definition and API Gateway deployment) and two in-place updates (the ECS service and API Gateway stage). I started the request loop before deployment. It first showed only `OLD VERSION`, then a mix of `OLD VERSION` and `NEW VERSION` from the same load balancer URL. The loop labelled any non-array JSON as new, so I checked the response fields and final ECS deployment separately in 21f.
+
+- [x] **21f. Verify the new version and check for interruptions.**
 
   - Wait for the deployment to finish. Compare both running tasks with the IDs and revision from 21a. Check their image tags and match both private IPs to healthy ALB targets.
   - Confirm the new response field appears. Stop the loop with Ctrl+C and review the full rollout for curl errors, timeouts and responses other than HTTP 200.
 
   **Check (mine)** — Both tasks use the new image and the same new revision. Both targets are healthy, the new field is visible and the loop recorded no failed requests.
 
+  **Passed, 2026-12-31.** I saw both revision 3 tasks stop and two revision 4 tasks (`3a5bc1f1…` and `7573e802…`) running with none pending. The ALB showed two healthy targets at `10.0.1.174:8000` and `10.0.2.112:8000`. After the loop settled on the new version, I stopped it and confirmed that `prod_001` returned `count: 3` and three products in `recommendations`. I verified that revision 4 uses the image tag `git-f3b43b947774c9fda23d51a6383ddd9f17073844`. I saw no curl errors or timeouts during the rollout.
+
 ##### Part G — The apply button does it all
 
 Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 0's permission update and Part C's registry setup before checking these changes. Keep the existing OIDC roles and manual **apply** and **destroy** actions on `main`.
 
-- [ ] **22a. Add the platform choice to the workflow.**
+<a id="current-step"></a>
 
-  - Add a `workflow_dispatch` choice input named `recommendations_platform`, with `none`, `fargate` and `ec2`; default to `none`.
+- [ ] **22a. Finish platform selection and use the commit image tag.**
+
+  **In progress, 2026-12-31.** I used the existing `platform` dropdown for manual Fargate apply. Plan and apply still read `vars.RECOMMENDATIONS_IMAGE_TAG`. I published the image separately with `registry-push`.
+
+  - Keep the existing `workflow_dispatch` input `platform` with choices `none`, `fargate` and `ec2`. The default is `none`.
   - Explain in its description: switch through `none` before changing platforms; `ec2` is available after lesson 11.
-  - On a manual run, pass the selected platform to the plan and apply jobs with `-var`.
+  - Keep passing the manual selection to plan and apply through `TF_VAR_recommendations_platform`.
   - On a matching push, have the plan job use `fargate` to check this lesson's configuration.
-  - Pass `git-${{ github.sha }}` as `recommendations_image_tag` in both plan and apply.
+  - Set `TF_VAR_recommendations_image_tag` to `git-${{ github.sha }}` in both plan and apply. Until 22b, run `registry-push` for the same commit before a Fargate apply.
   - Keep the destroy job working from the main stack's state, without platform or image-tag arguments. The registry has separate state and stays outside this destroy.
 
   **Why:** the dropdown supplies the same platform choice as the local Terraform command. A plan can refer to the commit's image tag before it is pushed: it reads the repository metadata but does not start a task or download that image.
@@ -3688,7 +3696,7 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 - [ ] **22b. Connect the image job to Fargate apply.**
 
   - Keep the Go build before `terraform apply`.
-  - Reuse the image job from step 10c for manual apply runs with `recommendations_platform == 'fargate'`. Wait for it to have the commit-tagged image ready before Terraform starts.
+  - Reuse the image job from step 10c for manual apply runs with `inputs.platform == 'fargate'`. Wait for it to have the commit-tagged image ready before Terraform starts.
   - Pass that commit tag into Terraform. Keep apply available with `none` while the image job is skipped.
   - Keep the existing product seed step after apply.
 
@@ -3701,7 +3709,7 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 - [ ] **23. Add end-to-end tests for recommendations.**
 
   - Add `golang/e2e/recommendations_test.go` with the `//go:build e2e` tag.
-  - Check that `/health` returns 200 and `/recommendations/prod_001` contains `prod_002`.
+  - Check that both `/health` and `/recommendations/prod_001` return HTTP 200. Verify that `count` matches the length of `recommendations` and that the seeded catalog returns one to three Electronics products excluding `prod_001`. Other end-to-end tests can create products that sort ahead of `prod_002`.
   - Reuse the existing HTTP test helpers.
   - Set `wait_for_steady_state = true` on the Fargate ECS service, so apply waits for the deployment to settle before the tests run.
   - Read `recommendations_url` from Terraform after apply and pass it as `RECOMMENDATIONS_URL`, alongside the existing `API_URL`.

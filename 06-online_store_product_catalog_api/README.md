@@ -65,7 +65,7 @@ For continuing in a new session, the [session handover](./docs/handover.md) reco
 
 ## Pipeline
 
-`.github/workflows/06-online_store_product_catalog_api.yaml`, four jobs:
+The [workflow](../.github/workflows/06-online_store_product_catalog_api.yaml) has four main stack jobs plus separate registry jobs.
 
 | Job | Runs on | Does |
 |---|---|---|
@@ -73,6 +73,10 @@ For continuing in a new session, the [session handover](./docs/handover.md) reco
 | `plan` | after `test` | build, then `terraform fmt -check`, `init`, `validate`, `plan` with the read-only role |
 | `apply` | the Run workflow button on `main`, **apply** | build, `terraform apply`, seed, then the end-to-end tests, with the apply role |
 | `destroy` | the Run workflow button on `main`, **destroy** | build, `terraform destroy`, with the apply role |
+
+For recommendations, I run `registry-push` on `main`, set the GitHub repository variable `RECOMMENDATIONS_IMAGE_TAG` to the published tag and select `fargate` for manual **apply**. The default `none` leaves recommendations off. Push plans use Fargate. The main **destroy** action keeps the ECR repository.
+
+I use the load balancer’s `recommendations_url` to call `GET /recommendations/{id}`. The response contains a `count` and a `recommendations` array of up to three other products in the same category.
 
 A push never changes AWS. The two roles and the OIDC setup are in [`00-setup/github-oidc`](../00-setup/github-oidc/).
 

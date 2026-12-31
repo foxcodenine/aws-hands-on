@@ -132,7 +132,7 @@ I matched the event at `2026-11-17T08:52:01Z` using `detail.dynamodb.Keys.id.S =
 
 ### Recommendations request logs (lesson 10, step 5b)
 
-The Go server prints one `request completed` JSON line to standard output after each request. When I deploy the service, ECS will send these logs to `/ecs/aws-hands-on-06-dev-recommendations`.
+The Go server prints one `request completed` JSON line to standard output after each request. I verified that ECS sends these logs to `/ecs/aws-hands-on-06-dev-recommendations`.
 
 | Field | What I use it for |
 |---|---|
