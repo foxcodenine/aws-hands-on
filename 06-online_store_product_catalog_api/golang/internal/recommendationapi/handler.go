@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"06-online_store_product_catalog_api/internal/models"
 	"06-online_store_product_catalog_api/internal/recommend"
 	"06-online_store_product_catalog_api/internal/repository"
 
@@ -17,6 +18,11 @@ const (
 
 type recommendationHandler struct {
 	repo repository.Store
+}
+
+type recommendationsResponse struct {
+	Count           int              `json:"count"`
+	Recommendations []models.Product `json:"recommendations"`
 }
 
 // ----
@@ -53,9 +59,14 @@ func (handler recommendationHandler) getRecommendations(w http.ResponseWriter, r
 		return
 	}
 
-	// Step 3. Apply the recommendation rule and send the resulting list.
+	// Step 3. Count only the products selected for this response.
 	recommendations := recommend.ForProduct(product, categoryProducts)
-	body, err := json.Marshal(recommendations)
+	response := recommendationsResponse{
+		Count:           len(recommendations),
+		Recommendations: recommendations,
+	}
+
+	body, err := json.Marshal(response)
 
 	if err != nil {
 		writeRecommendationError(w, http.StatusInternalServerError, codeInternalError, "Internal server error", requestID)

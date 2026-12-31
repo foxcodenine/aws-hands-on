@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 20. Watch ECS replace a stopped task](#current-step). The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
+**Continue here:** [Lesson 10 — 21c. Test the response change](#current-step). The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3544,11 +3544,24 @@ Run these deployment checks manually. Before starting, run `export AWS_PROFILE=d
 
 **Cleanup, 2026-12-29.** I destroyed the dev stack after checking the logs. Before testing task replacement, I need to redeploy with the ECR tag from 19a, seed the new table and get the new load balancer URL.
 
-<a id="current-step"></a>
+- [x] **20a. Match the running tasks to healthy targets.**
 
-- [ ] **20. Watch ECS replace a stopped task.**
+  - Wait for the Fargate deployment and product seed to finish. Copy the new `recommendations_url` from the apply output.
+  - In ECS, open the recommendations service and record both running task IDs and private IPs. Label them A and B as in [Diagram 37, Section 5](./diagrams/37-ecs-cluster-service-and-tasks.md#5-what-happens-when-task-a-stops).
+  - In the ALB resource map, match each task IP to its target on port 8000.
 
-  - Keep requesting the recommendations route in a loop:
+  **Check (mine)** — I recorded both task IDs and IPs. Both tasks are running and both targets are healthy.
+
+  **Passed, 2026-12-30.** I matched both running tasks on task definition revision 2 to healthy targets in the ALB resource map.
+
+  | Task | ECS task ID | Healthy target |
+  |---|---|---|
+  | A | `3964d57d12cd4382a0a0b996006bba49` | `10.0.1.78:8000` |
+  | B | `0e81162b2dc844b493142dfda2d34ed3` | `10.0.2.131:8000` |
+
+- [x] **20b. Start sending requests before stopping a task.**
+
+  - In the first terminal, set `RECOMMENDATIONS_URL` to the new load balancer URL without a trailing slash. Start the loop and leave it running through recovery.
 
     ```bash
     while true; do
@@ -3557,31 +3570,99 @@ Run these deployment checks manually. Before starting, run `export AWS_PROFILE=d
     done
     ```
 
-  - In another terminal, choose one running task in the ECS console and copy its ARN.
-  - Stop it with `aws ecs stop-task --cluster aws-hands-on-06-dev --task '<task-arn>' --region eu-west-1 --profile developer`, replacing the placeholder with that ARN.
-  - Watch the service's events and task list as ECS starts a replacement, then check its target becomes healthy.
-  - Allow for image download, startup and health checks; replacement time varies.
-  - Stop the request loop with Ctrl+C after the service returns to two healthy tasks.
+  **Check (mine)** — I see repeated HTTP 200 responses for `prod_001` with up to three other Electronics products.
 
-  **Why:** the service maintains its desired count. When one task stops, ECS creates another; the ALB can continue serving requests through the remaining healthy task. See [ECS service replacement](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs_services.html).
+  **Passed, 2026-12-30.** I saw repeated HTTP 200 responses with three Electronics products created by the end-to-end tests. I originally expected `prod_002`, but `recommend.ForProduct` sorts by ID and returns only the first three matches. All three test IDs sort before `prod_002`.
 
-  **Check (mine):** the service returns to two running tasks and two healthy targets, and the request loop records no failed requests during this check.
+- [x] **20c. Stop task A and watch ECS start a replacement.**
 
-- [ ] **21. Roll out a new version.**
+  - With the loop still running, copy task A’s ARN from ECS. In a second terminal, replace `<task-arn>` with that ARN and stop only task A.
 
-  - Make one small visible change, such as adding a `count` field to the recommendations response.
-  - Update the affected unit tests and run `go test -tags unit ./...` from `golang/`.
-  - Run step 10's push script again and keep the new image tag.
-  - From `golang/`, run `./build.sh` again before applying.
-  - From `terraform/`, plan with `recommendations_platform=fargate` and the new `recommendations_image_tag`; confirm the task definition changes.
-  - In another terminal, read the URL again with step 19e's output command from `terraform/`, then start step 20's request loop.
-  - Apply the reviewed change with the same platform and new image tag.
-  - Watch ECS start the new tasks, check their health, and drain and stop the old tasks.
-  - After the rollout completes, confirm both running tasks use the new task definition revision and stop the loop.
+    ```bash
+    aws ecs stop-task --cluster aws-hands-on-06-dev --task '<task-arn>' --region eu-west-1 --profile developer
+    ```
 
-  **Why:** a new image tag changes the task definition and triggers a rolling deployment. Responses can come from either version while both are running. See [ECS rolling deployments](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-type-ecs.html).
+  - Watch the service events and task list. ECS starts task C to restore `desired_count = 2`. Allow time for the image download and startup. See [ECS service replacement](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs_services.html).
 
-  **Check (mine):** the new field appears, both running tasks use the new revision, ECR holds the previous and new image tags, and the request loop records no failed requests. Compare revision numbers before and after; the new revision need not be exactly `2`.
+  **Check (mine)** — I saw task A stop, task B stay running and a replacement appear with a new task ID.
+
+  **Passed, 2026-12-30.** I stopped task A and saw it enter Deactivating. Task B stayed running while ECS started task C (`5dc6d9b0…`) at `10.0.1.187`.
+
+- [x] **20d. Verify recovery and review the requests.**
+
+  - Record task C’s ID and private IP. Match tasks B and C to the ALB targets and wait for both targets to pass their health checks.
+  - Stop the loop with Ctrl+C. Review the output from before task A stopped through recovery for curl errors, timeouts or responses other than HTTP 200.
+
+  **Check (mine)** — I confirmed two running tasks, two healthy targets and no failed requests during the experiment.
+
+  **Passed, 2026-12-30.** ECS showed B and C running. The ALB resource map showed both `10.0.2.131:8000` (B) and `10.0.1.187:8000` (C) as healthy. I saw no errors in the request loop during replacement.
+
+- [x] **21a. Record the running version before the rollout.**
+
+  - Wait for the GitHub Actions `apply` run with `fargate` to finish. Keep `RECOMMENDATIONS_IMAGE_TAG` unchanged for now.
+  - In ECS, record both running task IDs, their task definition revision and the image tag. Match their private IPs to the two healthy ALB targets.
+  - Set `RECOMMENDATIONS_URL` to the current load balancer URL from the apply output. Run `curl -fsS "$RECOMMENDATIONS_URL/recommendations/prod_001" | jq` and save an example response.
+
+  **Check (mine)** — I recorded the original revision, image tag and task IDs. Both targets are healthy and the response is a JSON array.
+
+  **Passed, 2026-12-31.** I confirmed the apply completed. ECS showed a successful deployment with task definition revision 3, two running tasks and none pending. I matched task A (`1073d6c2…`) to `10.0.1.18:8000` and task B (`faab8997…`) to `10.0.2.78:8000`. Both targets were healthy. I confirmed that revision 3 uses the ECR image tag `local-20261229-142405-234676994`. My request to `GET /recommendations/prod_001` returned a top-level JSON array of three Electronics products with no `count` field.
+
+  I kept only the titles below to show the original array structure.
+
+  ```json
+  [
+    {"title": "Updated E2E Test Product"},
+    {"title": "E2E Product Without Photo"},
+    {"title": "E2E Photo Product"}
+  ]
+  ```
+
+- [x] **21b. Make the new version easy to recognise.**
+
+  - Update the successful response in [handler.go](../golang/internal/recommendationapi/handler.go). For example, return a JSON object with a `count` field and the existing array under `recommendations`.
+  - Keep the product selection and error responses unchanged. A client expecting the original array will need to handle the new response shape.
+
+  **Check** — Compare the new response with the example from 21a. The two versions are easy to tell apart for the same request.
+
+  **Passed, 2026-12-31.** A local check with the in-memory repository returned HTTP 200 for `prod_001`. The response was an object with `count: 1` and `prod_002` in the `recommendations` array. The deployed revision 3 still returns a top-level array.
+
+<a id="current-step"></a>
+
+- [ ] **21c. Test the response change.**
+
+  - Update the affected unit tests to check the returned products and verify that the count matches the number of recommendations, including an empty result.
+  - From `golang/`, run `go test -tags unit ./...`.
+
+  **Check** — All unit tests pass, including the updated response checks.
+
+- [ ] **21d. Publish the new image and keep the original.**
+
+  - From the tutorial root, run `./scripts/push-recommendations-image.sh` with Docker running and the developer profile active. Copy the printed image tag.
+  - In ECR, find both tags in `aws-hands-on-06-recommendations` in `eu-west-1`. Keep the original tag from 21a for rollback.
+
+  **Check (mine)** — I can identify the old and new images in ECR. The service still runs the original version.
+
+- [ ] **21e. Monitor requests while deploying the new image.**
+
+  - Set the GitHub Actions repository variable `RECOMMENDATIONS_IMAGE_TAG` to the tag from 21d. Changing the variable alone leaves the running tasks untouched.
+  - Before the workflow applies automatically, preview the change locally. Run `./build.sh` from `golang/`, then run the following from `terraform/` with the same tag.
+
+    ```bash
+    terraform plan -var='recommendations_platform=fargate' -var='recommendations_image_tag=<new-tag>'
+    ```
+
+  - Confirm the task definition uses the new image and the ECS service will use the new revision. Review any unrelated changes before proceeding.
+  - Start the request loop from 20b with the URL from 21a. Once requests succeed, run the GitHub Actions workflow on `main` with `apply` and `fargate`. The workflow rebuilds the Lambda binaries and runs its own plan and apply.
+  - Watch ECS start new tasks and the ALB check their health as old targets drain. During a [rolling deployment](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-type-ecs.html), either version can answer a request.
+
+  **Check (mine)** — I started the loop before applying and saw ECS begin replacing the original tasks. I kept the loop running.
+
+- [ ] **21f. Verify the new version and check for interruptions.**
+
+  - Wait for the deployment to finish. Compare both running tasks with the IDs and revision from 21a. Check their image tags and match both private IPs to healthy ALB targets.
+  - Confirm the new response field appears. Stop the loop with Ctrl+C and review the full rollout for curl errors, timeouts and responses other than HTTP 200.
+
+  **Check (mine)** — Both tasks use the new image and the same new revision. Both targets are healthy, the new field is visible and the loop recorded no failed requests.
 
 ##### Part G — The apply button does it all
 
