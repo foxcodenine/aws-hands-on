@@ -44,23 +44,7 @@ func TestRecommendationHealth(t *testing.T) {
 // ----
 
 func TestRecommendationsReturnAnotherProductFromTheSameCategory(t *testing.T) {
-	repo := repository.NewMemoryProductRepository()
-	handler := Routes(repo)
-	request := httptest.NewRequest(http.MethodGet, "/recommendations/prod_001", nil)
-	response := httptest.NewRecorder()
-
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
-	}
-
-	var products []models.Product
-	err := json.Unmarshal(response.Body.Bytes(), &products)
-
-	if err != nil {
-		t.Fatalf("decode recommendations: %v", err)
-	}
+	products := requestRecommendations(t, "prod_001")
 
 	if len(products) != 1 {
 		t.Fatalf("got %d recommendations, want 1", len(products))
@@ -69,6 +53,59 @@ func TestRecommendationsReturnAnotherProductFromTheSameCategory(t *testing.T) {
 	if products[0].ID != "prod_002" {
 		t.Errorf("recommended product = %q, want prod_002", products[0].ID)
 	}
+}
+
+// ----
+
+func TestRecommendationsReturnEmptyArrayWhenNoOtherProductMatches(t *testing.T) {
+	// The mug is the only product in the Home category.
+	products := requestRecommendations(t, "prod_003")
+
+	if len(products) != 0 {
+		t.Errorf("got %d recommendations, want 0", len(products))
+	}
+}
+
+// ----
+
+func requestRecommendations(t *testing.T, productID string) []models.Product {
+	t.Helper()
+
+	repo := repository.NewMemoryProductRepository()
+	handler := Routes(repo)
+	request := httptest.NewRequest(http.MethodGet, "/recommendations/"+productID, nil)
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
+	}
+
+	// A pointer lets us distinguish a missing count from an explicit zero.
+	var body struct {
+		Count           *int             `json:"count"`
+		Recommendations []models.Product `json:"recommendations"`
+	}
+	err := json.Unmarshal(response.Body.Bytes(), &body)
+
+	if err != nil {
+		t.Fatalf("decode recommendations: %v", err)
+	}
+
+	if body.Recommendations == nil {
+		t.Fatal("expected recommendations to be a JSON array")
+	}
+
+	if body.Count == nil {
+		t.Fatal("expected a numeric count")
+	}
+
+	if *body.Count != len(body.Recommendations) {
+		t.Errorf("count = %d, got %d recommendations", *body.Count, len(body.Recommendations))
+	}
+
+	return body.Recommendations
 }
 
 // ----

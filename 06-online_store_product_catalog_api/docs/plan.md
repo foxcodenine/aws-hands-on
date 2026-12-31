@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 21c. Test the response change](#current-step). The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
+**Continue here:** [Lesson 10 — 21d. Publish the new image and keep the original](#current-step). The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3626,14 +3626,16 @@ Run these deployment checks manually. Before starting, run `export AWS_PROFILE=d
 
   **Passed, 2026-12-31.** A local check with the in-memory repository returned HTTP 200 for `prod_001`. The response was an object with `count: 1` and `prod_002` in the `recommendations` array. The deployed revision 3 still returns a top-level array.
 
-<a id="current-step"></a>
-
-- [ ] **21c. Test the response change.**
+- [x] **21c. Test the response change.**
 
   - Update the affected unit tests to check the returned products and verify that the count matches the number of recommendations, including an empty result.
   - From `golang/`, run `go test -tags unit ./...`.
 
   **Check** — All unit tests pass, including the updated response checks.
+
+  **Passed, 2026-12-31.** I ran `go test -tags unit ./...` from `golang/` and all unit tests passed. With the in-memory repository, `prod_001` returned one recommendation (`prod_002`) and `prod_003` returned an empty array with a count of zero.
+
+<a id="current-step"></a>
 
 - [ ] **21d. Publish the new image and keep the original.**
 
