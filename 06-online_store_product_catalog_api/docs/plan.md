@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 22e. Publish a numbered release with registry-push](#current-step). I’ll finish the manual platform check for 22a during 22f. The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
+**Continue here:** [Lesson 10 — 22f. Deploy the latest numbered release with Terraform](#current-step). I’ll finish the manual platform check for 22a during 22f. The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3725,11 +3725,11 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 
   *Files:* `main.go`, `action.yml` and `README.md` in `.github/actions/check-ecr-image/`. *New:* returning multiple action outputs.
 
-<a id="current-step"></a>
+- [x] **22e. Publish a numbered release with registry-push.**
 
-- [ ] **22e. Publish a numbered release with registry-push.**
+  **Passed, 2027-01-01.** I added the [tag-ecr-image action](../../.github/actions/tag-ecr-image/README.md) at the end of `registry-push`. All ten local scenarios passed using simulated Docker and AWS commands, including a first release, a repeated run, an interrupted push and a version conflict followed by a retry.
 
-  **In progress, 2027-01-01.** I added the [tag-ecr-image action](../../.github/actions/tag-ecr-image/README.md) at the end of `registry-push`. All ten local scenarios passed using simulated Docker and AWS commands, including a first release, a repeated run, an interrupted push and a version conflict followed by a retry. I still need to verify both tags in ECR and repeat the manual run.
+  My `registry-push` log showed that `git-3fde4fa787ff3e9cd762e68d552b03f0cf8d7c24` and `v1` share the ECR digest `sha256:38e1a205b219a47cfb73e05c7c74c937e2abe0d6333b850dc9f765d16d2b16d3`. I ran `registry-push` again for the same commit and confirmed it reused `v1` without creating `v2`.
 
   - Keep `registry-push` as a separate manual action on `main`. Build a missing commit image once. Publish its immutable `git-<full-commit-sha>` tag, then attach the next numbered tag to that same image.
   - Match tags by image digest, the identifier ECR gives the image. If the commit already has a numbered tag, reuse it. If only the commit tag exists, finish tagging that image without rebuilding it.
@@ -3739,7 +3739,11 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 
   *Files:* the workflow, `action.yml` and `tag-image.sh` in `.github/actions/tag-ecr-image/`. *New:* two tags for one image and safe retries.
 
+<a id="current-step"></a>
+
 - [ ] **22f. Deploy the latest numbered release with Terraform.**
+
+  **In progress, 2027-01-01.** I updated the workflow so the Fargate plan reads `current-version` from ECR once and shares it with apply as the `recommendations-image-tag` job output. `actionlint` passed. Seven local simulations covered the push default, manual Fargate selection, empty and unnumbered repositories, an access error and skipping ECR for `none` and `ec2`. I still need to verify the push plan and manual runs in Actions.
 
   - In the Fargate plan job, read `current-version` once after configuring AWS credentials. Use it for `TF_VAR_recommendations_image_tag` and pass the same value to apply through a plan job output. This keeps both jobs on the same release even if ECR changes.
   - If no numbered release exists, stop the Fargate plan with a message to run `registry-push` first. Skip the lookup for `none` and keep destroy independent of ECR.
@@ -3751,16 +3755,26 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 
 - [ ] **22g. Draw Diagram 38 — Docker image versioning and deployment with ECR.**
 
-  - Draw four small diagrams based on the working workflow. Use left-to-right arrows for publishing, deployment and the timeline. Explain what each arrow and colour means.
-  - **Publishing.** Follow a manual `registry-push` from the ECR lookup to the next version number. Show when I build once and publish two tags and when I reuse an existing release.
+  - Draw four small diagrams based on the working workflow. Use left-to-right arrows for publishing, deployment and the timeline. Explain what each arrow and colour means. Put examples and YAML in short tables beside the diagrams so the boxes stay readable.
+  - **Which action do I run?** Start with a table comparing a matching push with the manual `registry-push`, `apply` and `destroy` actions on `main`. Show that a push runs tests, builds a temporary `recommendations:dev` image and plans for Fargate. Only `registry-push` publishes an image. Explain how `inputs.platform || 'fargate'` works on a push and why the manual dropdown defaults to `none`. Trace my selection to `TF_VAR_recommendations_platform`. Include switching through `none` before changing platforms.
+  - **Publishing.** Follow a manual `registry-push` for commit `aaa111`. Mark the SHA as shortened. Show how `git-${{ github.sha }}` identifies the repository commit used for the build.
+    1. Follow the repository name and optional commit tag into `check-ecr-image`. Show how Go checks for the exact tag and compares release numbers in the same list. With no numbered tags, the current version is empty and the next is `v1`. With `v9`, `v2` and `v10`, the answers are `v10` and `v11`. Ignore `git-...`, `local-...` and malformed tags. Show why a failed AWS lookup stops the job.
+    2. Trace the three lines Go prints through `echo "$results" >> "$GITHUB_OUTPUT"`, the action's `steps.lookup.outputs` and the workflow's `steps.check-image.outputs`. Explain which decision uses each value. The publisher checks `exists` and passes `next-version` to `tag-ecr-image`. The plan job reads `current-version`.
+    3. Show that a missing commit tag triggers Docker login, build and push. If the commit tag exists, skip those steps. Both paths reach `tag-ecr-image`.
+    4. Use a small table to show three cases. I publish for the first time, I repeat a run that stopped after Docker pushed the commit tag, or I run again when both tags exist. Show why repeating the same release keeps `v1`. Explain how workflow concurrency and immutable ECR tags protect against competing publishers.
   - **Inside ECR.** Draw a box around the repository. Point `v1` and `git-aaa111` at the same image digest. Show a second release with its own pair of tags and a different digest. Explain that the Git tag identifies the source commit and the digest identifies the image.
-  - **Deployment.** Follow a manual Fargate apply. Show how the plan job selects the highest numbered release, passes that same tag to apply and how ECS pulls the image named in the task definition.
-  - **Timeline.** Trace a release, a documentation commit, a main stack destroy and a redeployment of the same image. Then show when a new Go commit reaches ECS after I publish and deploy the next release.
+    - Follow `describe-images` to the tags on that digest. If the image has no release number, show how `batch-get-image` reads its manifest and `put-image` attaches a number without another build or upload of the image layers. If the image already has a number, keep it even when a newer release exists.
+  - **Deployment.** Trace `v1` through one manual Fargate run. Draw separate boxes for the `plan` and `apply` jobs. Keep the arrows short and put the full YAML expressions in a key below the diagram.
+    1. Inside `plan`, show `check-ecr-image` receiving only the repository name. Its Go program finds the highest numbered tag in ECR and returns `current-version = v1`. Show that `none` skips the lookup and that Fargate stops before Terraform if there is no numbered release.
+    2. Draw one arrow from `steps.check-image.outputs.current-version` to the Terraform plan step. Label the value `TF_VAR_recommendations_image_tag = v1`.
+    3. Draw a second arrow from the same step output to the `plan` job output, `recommendations-image-tag`. Explain how `outputs` makes the step’s value available to another job.
+    4. Show how `needs: [test, plan]` lets `apply` read `needs.plan.outputs.recommendations-image-tag`. Follow `v1` through the same Terraform variable to the ECS task definition and the image ECS pulls from ECR. Explain why apply keeps `v1` even if `v2` appears after planning.
+  - **Timeline.** Start with `git-aaa111` and `v1`. Show how a documentation commit changes the repository SHA while ECR still holds `v1`. Explain why using the new SHA directly for deployment could point to a missing image. Destroy the main stack, keep the separate ECR repository and redeploy `v1`. Then show a Go change, publishing `v2` and the separate apply that moves ECS to `v2`.
   - Link Diagram 38 from the diagram index.
 
-  **Check (mine)** — Open all four diagrams and match them to the workflow and ECR. Explain why two tags can point to one image and why a documentation commit followed by a redeployment still runs the same release.
+  **Check (mine)** — Open all four diagrams and match them to the workflow and ECR. Explain what a push, `registry-push` and `apply` each do. Trace `v1` from the step output to the job output and into apply. Explain why two tags can point to one image, why repeating the publish keeps `v1` and why a documentation commit followed by a redeployment still runs the same release.
 
-  *Files:* `docs/diagrams/38-docker-image-versioning-and-deployment-with-ecr.md` and `docs/diagrams/diagrams.md`. *Seen in 22c–22f:* publishing and deploying numbered releases.
+  *Files:* `docs/diagrams/38-docker-image-versioning-and-deployment-with-ecr.md` and `docs/diagrams/diagrams.md`. *Seen in 22a–22f:* platform selection, publishing and deploying numbered releases.
 
 - [ ] **23. Add end-to-end tests for recommendations.**
 

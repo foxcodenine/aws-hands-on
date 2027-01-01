@@ -26,6 +26,9 @@ on:
           - "fargate"
           - "ec2"
 
+# Both plan and registry-push use the same ECR repository.
+env:
+  REPOSITORY: aws-hands-on-06-recommendations
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -115,14 +118,15 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'push' || inputs.action == 'apply' }}
-
-
     needs: [test]
+
+    # Make the release selected by the check-image step available to apply.
+    outputs:
+      recommendations-image-tag: ${{ steps.check-image.outputs.current-version }}
 
     env:
       TF_VAR_product_changes_email: ${{ vars.PRODUCT_CHANGES_EMAIL }}
       TF_VAR_recommendations_platform: ${{ inputs.platform || 'fargate' }}
-      TF_VAR_recommendations_image_tag: git-${{ github.sha }}
 
     defaults:
       run:
@@ -149,17 +153,36 @@ jobs:
       with:
         role-to-assume: arn:aws:iam::725211237961:role/aws-hands-on-github-actions
         aws-region: eu-west-1
+
+    # Only Fargate needs an image. Omit image-tag to look up release numbers only.
+    - name: Find the highest numbered release in ECR
+      id: check-image
+      if: env.TF_VAR_recommendations_platform == 'fargate'
+      uses: ./.github/actions/check-ecr-image
+      with:
+        repository: ${{ env.REPOSITORY }}
+
+    - name: Stop if Fargate has no numbered release
+      if: env.TF_VAR_recommendations_platform == 'fargate' && steps.check-image.outputs.current-version == ''
+      run: |
+        echo "::error::No numbered release in $REPOSITORY. Run registry-push on main first."
+        exit 1
+
     - name: Setup Terraform
       uses: hashicorp/setup-terraform@v4
     - name: Check formatting
       run: terraform fmt -check
     - name: Init
-      run: terraform init      
+      run: terraform init
     - name: Validate
-      run: terraform validate      
+      run: terraform validate
+
+    # The tag is available after check-image runs. With none, it stays empty.
     - name: plan
-      run: terraform plan 
-      
+      env:
+        TF_VAR_recommendations_image_tag: ${{ steps.check-image.outputs.current-version }}
+      run: terraform plan
+
   apply:
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'apply'
@@ -169,7 +192,8 @@ jobs:
     env:
       TF_VAR_product_changes_email: ${{ vars.PRODUCT_CHANGES_EMAIL }}
       TF_VAR_recommendations_platform: ${{ inputs.platform }}
-      TF_VAR_recommendations_image_tag: git-${{ github.sha }}
+      # Use the tag from this run's plan, even if a newer image is published.
+      TF_VAR_recommendations_image_tag: ${{ needs.plan.outputs.recommendations-image-tag }}
 
     defaults:
       run:
@@ -365,7 +389,6 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{  github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.action == 'registry-push' }}
     env:
-      REPOSITORY: aws-hands-on-06-recommendations
       IMAGE_TAG: git-${{ github.sha }}
 
     defaults:
