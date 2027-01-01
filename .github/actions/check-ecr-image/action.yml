@@ -1,29 +1,63 @@
-name: Check ECR image tag
-description: Check whether an image tag exists in an ECR repository.
+name: Check ECR image tags
+description: Find the current and next release versions and optionally check a specific tag.
 
 inputs:
   repository:
     description: ECR repository name
     required: true
   image-tag:
-    description: Image tag to look up
-    required: true
+    description: Exact image tag to check. Omit it to look up versions only.
+    required: false
 
 outputs:
   exists:
-    description: Whether the image tag exists
+    description: True if the supplied tag exists. False if missing or omitted.
     value: ${{ steps.lookup.outputs.exists }}
+  current-version:
+    description: Highest numbered release tag, or empty before the first release.
+    value: ${{ steps.lookup.outputs.current-version }}
+  next-version:
+    description: Next numbered release tag, starting at v1.
+    value: ${{ steps.lookup.outputs.next-version }}
 
 runs:
   using: composite
   steps:
-    - name: Look up the tag
+    - name: Look up ECR tags and release versions
       id: lookup
       shell: bash
       env:
         ECR_REPOSITORY: ${{ inputs.repository }}
         IMAGE_TAG: ${{ inputs.image-tag }}
       run: |
-        image_exists=$(go run "$GITHUB_ACTION_PATH/main.go" "$ECR_REPOSITORY" "$IMAGE_TAG")
-        echo "Image tag $IMAGE_TAG exists in $ECR_REPOSITORY ($image_exists)"
-        echo "exists=$image_exists" >> "$GITHUB_OUTPUT"
+        # In Bash, set is a built-in command that can change how the shell behaves.
+        # -e stands for errexit — exit when a command fails.
+        # If Go fails, Bash skips the echo commands below.
+
+        set -e
+
+        # [[ "$IMAGE_TAG" == "" ]] checks whether the tag is empty.
+        # With no tag, Go only looks up the current and next versions.
+        # $(...) runs the command and saves its output in results.
+
+        if [[ "$IMAGE_TAG" == "" ]]; then
+          results=$(go run "$GITHUB_ACTION_PATH/main.go" "$ECR_REPOSITORY")
+
+        else
+
+          # When IMAGE_TAG has a value, pass it to Go as the second argument.
+          # Go also checks whether that exact tag exists in ECR.
+
+          results=$(go run "$GITHUB_ACTION_PATH/main.go" "$ECR_REPOSITORY" "$IMAGE_TAG")
+        fi
+
+        # echo prints the contents of $results in the workflow log.
+        # Double quotes keep each result on its own line.
+
+        echo "$results"
+
+        # $GITHUB_OUTPUT holds the path to this step's output file.
+        # >> adds the results to the end of the file without erasing earlier lines.
+        # GitHub reads each name=value line as a step output.
+        
+        echo "$results" >> "$GITHUB_OUTPUT"

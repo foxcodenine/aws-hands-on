@@ -28,16 +28,20 @@ type lookupResult struct {
 
 // ----
 
-// main reads the action’s inputs and prints whether the requested tag exists.
+// main reads the action’s inputs and prints one name=value line per output.
 func main() {
-	// Step 1. Read the two arguments after the program name.
-	if len(os.Args) != 3 || os.Args[1] == "" || os.Args[2] == "" {
-		fmt.Fprintln(os.Stderr, "Usage: check-ecr-image <repository> <image-tag>")
+	// Step 1. Only the publisher needs to check a specific commit tag.
+	if len(os.Args) < 2 || len(os.Args) > 3 || os.Args[1] == "" {
+		fmt.Fprintln(os.Stderr, "Usage: check-ecr-image <repository> [image-tag]")
 		os.Exit(1)
 	}
 
 	repository := os.Args[1]
-	targetTag := os.Args[2]
+	targetTag := ""
+
+	if len(os.Args) == 3 {
+		targetTag = os.Args[2]
+	}
 
 	// Step 2. Fetch the tags once for both checks.
 	images, err := listTaggedImages(repository)
@@ -55,8 +59,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Step 4. The action currently expects only true or false.
-	fmt.Println(result.Exists)
+	// Step 4. Only print outputs after the whole lookup succeeds.
+	fmt.Printf("exists=%t\n", result.Exists)
+	fmt.Printf("current-version=%s\n", result.CurrentVersion)
+	fmt.Printf("next-version=%s\n", result.NextVersion)
 }
 
 // ----
@@ -104,7 +110,7 @@ func inspectImageTags(images []imageID, targetTag string) (lookupResult, error) 
 		tag := image.Tag
 
 		// A higher version may appear later, even after we find the commit.
-		if tag == targetTag {
+		if targetTag != "" && tag == targetTag {
 			result.Exists = true
 		}
 

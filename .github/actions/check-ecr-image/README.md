@@ -1,18 +1,20 @@
-# Does ECR already have an image for this commit?
+# Which recommendations images are in ECR?
 
-In the job’s `env` section, I set `REPOSITORY` to `aws-hands-on-06-recommendations` and `IMAGE_TAG` to `git-${{ github.sha }}`. If I rerun the workflow for the same commit, I can reuse the image already in Amazon Elastic Container Registry (ECR).
+I use [this action](action.yml) to read the tags in my Amazon ECR repository. [The Go program](main.go) answers three questions in one pass through the list.
 
-## Files in this action
+| Output | What I learn | Example |
+|---|---|---|
+| `exists` | Does the exact tag I supplied exist? | `true` for a matching tag, `false` for a missing or omitted tag |
+| `current-version` | What is the highest numbered release I can deploy? | `v10`, or empty before the first release |
+| `next-version` | What number comes next if I publish a new release? | `v11`, or `v1` for the first release |
 
-| File | What it does |
-|---|---|
-| [action.yml](action.yml) | Defines the inputs and output, then runs the Go program. |
-| [main.go](main.go) | Calls `imageTagExists` to check ECR for the tag and prints the result. |
-| `README.md` | Shows how I use the action and walks through the Go lookup. |
+## How I use the outputs
 
-## How I use this action
+In the [tutorial workflow](../../workflows/06-online_store_product_catalog_api.yaml), I check out the code, set up Go and configure AWS credentials before running the action.
 
-In the [tutorial workflow](../../workflows/06-online_store_product_catalog_api.yaml), I add this step after checking out the code, setting up Go and configuring AWS credentials.
+### Publishing an image
+
+I pass `git-${{ github.sha }}` as `IMAGE_TAG` because I want to know whether I already built this commit.
 
 ```yaml
 - name: Check whether this commit has an image
@@ -23,11 +25,21 @@ In the [tutorial workflow](../../workflows/06-online_store_product_catalog_api.y
     image-tag: ${{ env.IMAGE_TAG }}
 ```
 
-I use the step ID `check-image` to read its `exists` output. I add this condition to the Docker login, build and push steps so they run only when the tag is missing.
+The existing Docker login, build and push steps run when `steps.check-image.outputs.exists == 'false'`. For a new numbered release I can read `${{ steps.check-image.outputs.next-version }}`. Looking up a number leaves ECR unchanged.
+
+### Choosing a release to deploy
+
+When I only need the release number, I can leave out `image-tag`.
 
 ```yaml
-if: steps.check-image.outputs.exists == 'false'
+- name: Find the current release
+  id: check-image
+  uses: ./.github/actions/check-ecr-image
+  with:
+    repository: ${{ env.REPOSITORY }}
 ```
+
+I can pass `${{ steps.check-image.outputs.current-version }}` to Terraform for Fargate. If it is empty, I need to publish the first release. I ignore `exists` here because I didn’t ask about a specific tag.
 
 ## 1. Prepare the AWS CLI command
 
@@ -68,13 +80,14 @@ output, err := command.Output()
 
 The first line sends AWS error messages to the workflow log. The second runs the command and saves its standard output in `output` as a slice of bytes (`[]byte`).
 
-Here’s an example of the JSON in `output`. I’ve shortened the tags and digests for readability.
+Here is a sample response with shortened digests and commit SHAs. The first two tags point to the same image.
 
 ```json
 {
   "imageIds": [
     {"imageDigest": "sha256:123...", "imageTag": "git-abc123"},
-    {"imageDigest": "sha256:456...", "imageTag": "git-def456"}
+    {"imageDigest": "sha256:123...", "imageTag": "v9"},
+    {"imageDigest": "sha256:456...", "imageTag": "v10"}
   ]
 }
 ```
@@ -83,72 +96,61 @@ Here’s an example of the JSON in `output`. I’ve shortened the tags and diges
 
 ```go
 if err != nil {
-    return false, fmt.Errorf("list images in %s: %w", repository, err)
+    return nil, fmt.Errorf("list images in %s: %w", repository, err)
 }
 ```
 
-If AWS denies access, I have no way to tell whether the tag exists. The function returns an error, and `main` exits with code 1. That fails the lookup step.
+If AWS denies access, I have no way to tell which tags exist. The program exits with an error before writing any outputs. This prevents a failed lookup from looking like an empty repository.
 
-## 4. Read the tags into a Go struct
-
-```go
-var images struct {
-    ImageIDs []struct {
-        Tag string `json:"imageTag"`
-    } `json:"imageIds"`
-}
-err = json.Unmarshal(output, &images)
-```
-
-I use an anonymous struct here, which means I describe its fields directly where I declare `images`. I could also give the two structs names.
+## 4. Read the tags into Go
 
 ```go
-type Image struct {
+type imageID struct {
     Tag string `json:"imageTag"`
 }
 
-type ImageList struct {
-    ImageIDs []Image `json:"imageIds"`
+var response struct {
+    ImageIDs []imageID `json:"imageIds"`
 }
 
-var images ImageList
+err = json.Unmarshal(output, &response)
 ```
 
-`json.Unmarshal` fills in `images` using the JSON field names in backticks. Go skips `imageDigest` because my struct only asks for the tag. If Go cannot decode the JSON, the lookup fails.
+I give each entry a named type, `imageID`, so I can pass a list of entries to `inspectImageTags`. The outer struct is anonymous because I only use it to decode the response. Go matches the JSON names in backticks and skips the digest. For example, `response.ImageIDs[0].Tag` contains `git-abc123`.
 
-With the example above, I can read the two tags like this.
+## 5. Check the commit and compare release numbers
 
-```go
-images.ImageIDs[0].Tag // "git-abc123"
-images.ImageIDs[1].Tag // "git-def456"
+When I look for `git-abc123`, the first entry matches. I keep reading because the highest release might come later. I remove the `v` and compare the numbers so `v10` comes after `v9`. I ignore tags such as `git-abc123`, `local-20270101` and `v01` when counting releases.
+
+The version numbers describe the whole repository. In this example the commit I looked up belongs to `v9`, while the highest release is `v10`.
+
+## 6. Pass the results to GitHub Actions
+
+For that example, Go prints three lines.
+
+```text
+exists=true
+current-version=v10
+next-version=v11
 ```
 
-## 5. Look for an exact match
-
-```go
-for _, image := range images.ImageIDs {
-    if image.Tag == tag {
-        return true, nil
-    }
-}
-
-return false, nil
-```
-
-The loop stops as soon as it finds the tag. It reaches `return false, nil` only after checking every entry.
-
-| Tag I look for | Go returns | Workflow decision |
-|---|---|---|
-| `git-abc123` or `git-def456` | `true, nil` | Reuse the image. |
-| `git-xyz789` | `false, nil` | Build and push an image. |
-| Any tag when AWS denies access | `false, error` | Stop the job. |
-
-## How the answer reaches the workflow
-
-When the lookup succeeds, `main` prints `true` or `false`. In `action.yml`, Bash saves that answer in the variable `image_exists`.
+In `action.yml`, I pass the repository to Go every time. If I supply a commit tag, I pass it as the second argument. Bash runs only one of these commands.
 
 ```bash
-echo "exists=$image_exists" >> "$GITHUB_OUTPUT"
+if [[ "$IMAGE_TAG" == "" ]]; then
+  results=$(go run "$GITHUB_ACTION_PATH/main.go" "$ECR_REPOSITORY")
+else
+  results=$(go run "$GITHUB_ACTION_PATH/main.go" "$ECR_REPOSITORY" "$IMAGE_TAG")
+fi
 ```
 
-If Go prints `false`, this line writes `exists=false`. The name on the left creates the `lookup` step’s output. The action passes `steps.lookup.outputs.exists` back to the workflow, where I read it as `steps.check-image.outputs.exists`.
+The `$(...)` runs the command and saves what Go prints in `results`. I use `set -e` at the start of the step so a failed lookup stops the script before it writes any outputs.
+
+```bash
+echo "$results"
+echo "$results" >> "$GITHUB_OUTPUT"
+```
+
+The first line shows me the results in the workflow log. The second uses `>>` to append them to GitHub’s output file for this step. The quotes around `$results` keep each output on its own line.
+
+Inside the action, the step ID is `lookup`. The action maps `steps.lookup.outputs.current-version` to its own `current-version` output. In my workflow I named the action step `check-image`, so the next step reads `steps.check-image.outputs.current-version`.

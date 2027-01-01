@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 22d. Return the versions from the GitHub Action](#current-step). I’ll finish the manual platform check for 22a during 22f. The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
+**Continue here:** [Lesson 10 — 22e. Publish a numbered release with registry-push](#current-step). I’ll finish the manual platform check for 22a during 22f. The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3714,16 +3714,18 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 
   *Files:* `main.go` and `main_test.go` in the action. *New:* comparing version numbers. *Seen in 10c:* listing ECR images.
 
-<a id="current-step"></a>
-
-- [ ] **22d. Return the versions from the GitHub Action.**
+- [x] **22d. Return the versions from the GitHub Action.**
 
   - Pass the Go result through `action.yml` as `current-version` and `next-version`. Keep the existing `exists` output for the commit tag.
   - Explain the outputs in the action README. Show how a publisher uses the next version and how a deployment uses the current one.
 
   **Check** — Run the action with sample ECR responses. Verify the three outputs for a known commit, a missing commit and a repository without numbered images. Check that a failed lookup stops the action.
 
+  **Passed, 2027-01-01.** I ran the Bash step from `action.yml` locally with a stub AWS CLI. A known commit returned `true`, `v10` and `v11`. A missing or omitted tag returned `false` with the same versions. Without numbered releases, the current version was empty and the next was `v1`. Access errors and invalid JSON stopped the step without writing outputs.
+
   *Files:* `main.go`, `action.yml` and `README.md` in `.github/actions/check-ecr-image/`. *New:* returning multiple action outputs.
+
+<a id="current-step"></a>
 
 - [ ] **22e. Publish a numbered release with registry-push.**
 
