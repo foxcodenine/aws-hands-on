@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 22a. Finish platform selection and use the commit image tag](#current-step). The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
+**Continue here:** [Lesson 10 — 22a. Finish platform selection and verify the push default](#current-step). The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3676,35 +3676,45 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 
 <a id="current-step"></a>
 
-- [ ] **22a. Finish platform selection and use the commit image tag.**
+- [ ] **22a. Finish platform selection and verify the push default.**
 
-  **In progress, 2026-12-31.** I used the existing `platform` dropdown for manual Fargate apply. Plan and apply still read `vars.RECOMMENDATIONS_IMAGE_TAG`. I published the image separately with `registry-push`.
+  **In progress, 2026-12-31.** I used the dropdown for a manual Fargate apply. The plan job already uses `inputs.platform || 'fargate'`. A push has no dropdown input, so it falls back to Fargate.
 
-  - Keep the existing `workflow_dispatch` input `platform` with choices `none`, `fargate` and `ec2`. The default is `none`.
-  - Explain in its description: switch through `none` before changing platforms; `ec2` is available after lesson 11.
-  - Keep passing the manual selection to plan and apply through `TF_VAR_recommendations_platform`.
-  - On a matching push, have the plan job use `fargate` to check this lesson's configuration.
-  - Set `TF_VAR_recommendations_image_tag` to `git-${{ github.sha }}` in both plan and apply. Until 22b, run `registry-push` for the same commit before a Fargate apply.
-  - Keep the destroy job working from the main stack's state, without platform or image-tag arguments. The registry has separate state and stays outside this destroy.
+  - Add a dropdown description explaining that I switch through `none` before changing platforms and that `ec2` becomes available after Lesson 11.
+  - Keep `none` as the manual default. Trace how plan and apply receive the selection through `TF_VAR_recommendations_platform`.
+  - Keep destroy independent of the platform and image tag. It uses the main stack's state and leaves the separate registry alone.
 
-  **Why:** the dropdown supplies the same platform choice as the local Terraform command. A plan can refer to the commit's image tag before it is pushed: it reads the repository metadata but does not start a task or download that image.
+  **Check (mine)** — On a matching push, verify that tests pass and the plan shows Fargate resources. Check the dropdown description and default in Actions. Compare the manual selection with the plan job's environment from a manual apply run. Confirm apply and destroy remain manual on `main`.
 
-  **Check:** a matching push runs tests and produces a green plan showing the Fargate configuration. A manual run passes its selected platform to the plan job. Apply and destroy still run only through their manual actions on `main`.
+  *File:* the workflow. *New:* how a push and a manual run choose the platform.
 
-  *File:* the workflow. *New:* a `choice` input feeding Terraform.
+- [ ] **22b. Use the commit SHA as the image tag.**
 
-- [ ] **22b. Connect the image job to Fargate apply.**
+  - Replace `vars.RECOMMENDATIONS_IMAGE_TAG` with `git-${{ github.sha }}` in both plan and apply. This matches the tag the existing `registry-push` job builds.
+  - Until 22c, run `registry-push` for the same commit before a Fargate apply. A plan can refer to a tag before it exists because it does not start any tasks.
 
-  - Keep the Go build before `terraform apply`.
-  - Reuse the image job from step 10c for manual apply runs with `inputs.platform == 'fargate'`. Wait for it to have the commit-tagged image ready before Terraform starts.
-  - Pass that commit tag into Terraform. Keep apply available with `none` while the image job is skipped.
-  - Keep the existing product seed step after apply.
+  **Check (mine)** — Compare the plan job's `TF_VAR_recommendations_image_tag` with the run's full commit SHA. Verify that the plan passes and that apply and `registry-push` use the same tag expression.
 
-  **Why:** ECS needs the image before it starts the service. The apply workflow can use the image job I already tested in step 10c.
+  *File:* the workflow. *Seen in Step 10c:* commit-based image tags.
 
-  **Check:** applying with `fargate` succeeds and ECR contains the commit tag. Repeating the run for the same commit reuses that image. With `none`, the image steps are skipped.
+- [ ] **22c. Make Fargate apply wait for the image.**
 
-  *File:* the workflow. *Seen in the CI interlude.*
+  - Keep the standalone `registry-push` action. Also run that job for a manual Fargate apply on `main`.
+  - Add `registry-push` to the apply job's `needs` alongside test and plan. Keep the Go build before Terraform and the product seed after apply.
+  - Trace what happens with `none`. GitHub Actions normally skips apply when a required job is skipped. Handle that case in 22d before using `none`.
+
+  **Check (mine)** — Run a Fargate apply. Verify that ECR has the commit tag before apply starts and the deployment succeeds. Repeat for the same commit and confirm the image job skips login, build and push.
+
+  *File:* the workflow. *Seen in the CI interlude:* job dependencies with `needs`.
+
+- [ ] **22d. Allow apply with `none` when the image job is skipped.**
+
+  - Keep the manual apply and `main` checks. Require successful tests and plan, and block cancelled runs.
+  - For Fargate, require a successful image job. For `none`, allow apply when the image job was skipped. A failed image job must still block deployment.
+
+  **Check (mine)** — Run a manual apply with `none`. Confirm that `registry-push` is skipped and apply succeeds. If Fargate is still deployed, expect Terraform to remove its resources. Review the condition for a failed image job, failed tests, a failed plan and cancellation. Each must block apply.
+
+  *File:* the workflow. *New:* checking job results when a dependency is skipped.
 
 - [ ] **23. Add end-to-end tests for recommendations.**
 
