@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 22a. Finish platform selection and verify the push default](#current-step). The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
+**Continue here:** [Lesson 10 — 22b. Use the commit SHA as the image tag](#current-step). I’ll finish the manual platform check for 22a during 22c. The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -3674,11 +3674,13 @@ Run these deployment checks manually. Before starting, run `export AWS_PROFILE=d
 
 Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 0's permission update and Part C's registry setup before checking these changes. Keep the existing OIDC roles and manual **apply** and **destroy** actions on `main`.
 
-<a id="current-step"></a>
-
 - [ ] **22a. Finish platform selection and verify the push default.**
 
   **In progress, 2026-12-31.** I used the dropdown for a manual Fargate apply. The plan job already uses `inputs.platform || 'fargate'`. A push has no dropdown input, so it falls back to Fargate.
+
+  **2027-01-01.** I added the dropdown description in `035beae` and confirmed that the test and plan jobs passed. The push plan showed 161 additions, no changes and no deletions. The ECS service had `launch_type = "FARGATE"` and `desired_count = 2`, confirming the push default. The workflow still restricts apply and destroy to manual runs on `main`.
+
+  I confirmed the dropdown description and the `none` default in Actions. During the manual Fargate apply in 22c, I’ll compare my selection with `TF_VAR_recommendations_platform` in the plan job log.
 
   - Add a dropdown description explaining that I switch through `none` before changing platforms and that `ec2` becomes available after Lesson 11.
   - Keep `none` as the manual default. Trace how plan and apply receive the selection through `TF_VAR_recommendations_platform`.
@@ -3688,7 +3690,11 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 
   *File:* the workflow. *New:* how a push and a manual run choose the platform.
 
+<a id="current-step"></a>
+
 - [ ] **22b. Use the commit SHA as the image tag.**
+
+  **In progress, 2027-01-01.** Plan, apply and `registry-push` now use `git-${{ github.sha }}`. I still need to check the tag and plan result on the next push.
 
   - Replace `vars.RECOMMENDATIONS_IMAGE_TAG` with `git-${{ github.sha }}` in both plan and apply. This matches the tag the existing `registry-push` job builds.
   - Until 22c, run `registry-push` for the same commit before a Fargate apply. A plan can refer to a tag before it exists because it does not start any tasks.

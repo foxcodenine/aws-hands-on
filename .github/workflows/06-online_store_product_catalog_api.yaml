@@ -122,7 +122,7 @@ jobs:
     env:
       TF_VAR_product_changes_email: ${{ vars.PRODUCT_CHANGES_EMAIL }}
       TF_VAR_recommendations_platform: ${{ inputs.platform || 'fargate' }}
-      TF_VAR_recommendations_image_tag: ${{ vars.RECOMMENDATIONS_IMAGE_TAG }}
+      TF_VAR_recommendations_image_tag: git-${{ github.sha }}
 
     defaults:
       run:
@@ -169,7 +169,7 @@ jobs:
     env:
       TF_VAR_product_changes_email: ${{ vars.PRODUCT_CHANGES_EMAIL }}
       TF_VAR_recommendations_platform: ${{ inputs.platform }}
-      TF_VAR_recommendations_image_tag: ${{ vars.RECOMMENDATIONS_IMAGE_TAG }}
+      TF_VAR_recommendations_image_tag: git-${{ github.sha }}
 
     defaults:
       run:

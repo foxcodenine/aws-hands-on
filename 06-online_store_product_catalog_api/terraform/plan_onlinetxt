@@ -1,0 +1,753 @@
+7s
+Run terraform plan
+data.archive_file.functions["transform_views"]: Reading...
+data.archive_file.functions["update_product"]: Reading...
+data.archive_file.functions["query_products"]: Reading...
+data.archive_file.functions["upload_url"]: Reading...
+data.archive_file.functions["process_image"]: Reading...
+data.archive_file.functions["insert_product"]: Reading...
+data.archive_file.functions["get_product"]: Reading...
+data.archive_file.functions["options"]: Reading...
+data.archive_file.functions["image_url"]: Reading...
+data.aws_caller_identity.current: Reading...
+data.aws_caller_identity.current: Read complete after 1s [id=725211237961]
+data.archive_file.functions["options"]: Read complete after 1s [id=284b107c900424030bb8d99ad1fc5a14c90eef22]
+data.archive_file.functions["update_product"]: Read complete after 2s [id=7f440f9ef57c38758ff27035f7ad4e4185880fb5]
+data.archive_file.functions["insert_product"]: Read complete after 2s [id=a46877ae683911225a5e36df47784bd3179418f5]
+data.archive_file.functions["process_image"]: Read complete after 2s [id=4da46da47d157d65e25faec65f904aa509aacedc]
+data.archive_file.functions["transform_views"]: Read complete after 2s [id=f4995c6c0f82bca52cfd9fdfd0f8bdffe83073db]
+data.archive_file.functions["query_products"]: Read complete after 2s [id=b10212b7f4bb9c57a28c42b49fdb8865bfa1320c]
+data.archive_file.functions["get_product"]: Read complete after 2s [id=76e50d837a0f7c069f42bbba2882927d460a77be]
+data.archive_file.functions["image_url"]: Read complete after 2s [id=1bebbe5fa6bf4128b8c519cc6c405306466ba407]
+data.archive_file.functions["upload_url"]: Read complete after 2s [id=ab42af22907fe2b5b9a0daaef3b4fac32538b798]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+ <= read (data resources)
+
+Terraform will perform the following actions:
+
+  # aws_api_gateway_deployment.api will be created
+  + resource "aws_api_gateway_deployment" "api" {
+      + created_date = (known after apply)
+      + id           = (known after apply)
+      + region       = "eu-west-1"
+      + rest_api_id  = (known after apply)
+      + triggers     = (known after apply)
+    }
+
+  # aws_api_gateway_integration.routes["GET /products"] will be created
+  + resource "aws_api_gateway_integration" "routes" {
+      + cache_namespace         = (known after apply)
+      + connection_type         = "INTERNET"
+      + http_method             = "GET"
+      + id                      = (known after apply)
+      + integration_http_method = "POST"
+      + passthrough_behavior    = (known after apply)
+      + region                  = "eu-west-1"
+      + resource_id             = (known after apply)
+      + response_transfer_mode  = (known after apply)
+      + rest_api_id             = (known after apply)
+      + timeout_milliseconds    = 29000
+      + type                    = "AWS_PROXY"
+      + uri                     = (known after apply)
+    }
+
+  # aws_api_gateway_integration.routes["GET /products/{id}"] will be created
+  + resource "aws_api_gateway_integration" "routes" {
+      + cache_namespace         = (known after apply)
+      + connection_type         = "INTERNET"
+      + http_method             = "GET"
+      + id                      = (known after apply)
+      + integration_http_method = "POST"
+      + passthrough_behavior    = (known after apply)
+      + region                  = "eu-west-1"
+      + resource_id             = (known after apply)
+      + response_transfer_mode  = (known after apply)
+      + rest_api_id             = (known after apply)
+      + timeout_milliseconds    = 29000
+      + type                    = "AWS_PROXY"
+      + uri                     = (known after apply)
+    }
+
+  # aws_api_gateway_integration.routes["GET /products/{id}/image-url"] will be created
+  + resource "aws_api_gateway_integration" "routes" {
+      + cache_namespace         = (known after apply)
+      + connection_type         = "INTERNET"
+      + http_method             = "GET"
+      + id                      = (known after apply)
+      + integration_http_method = "POST"
+      + passthrough_behavior    = (known after apply)
+      + region                  = "eu-west-1"
+      + resource_id             = (known after apply)
+      + response_transfer_mode  = (known after apply)
+      + rest_api_id             = (known after apply)
+      + timeout_milliseconds    = 29000
+      + type                    = "AWS_PROXY"
+      + uri                     = (known after apply)
+    }
+
+  # aws_api_gateway_integration.routes["OPTIONS /products"] will be created
+  + resource "aws_api_gateway_integration" "routes" {
+      + cache_namespace         = (known after apply)
+      + connection_type         = "INTERNET"
+      + http_method             = "OPTIONS"
+      + id                      = (known after apply)
+      + integration_http_method = "POST"
+      + passthrough_behavior    = (known after apply)
+      + region                  = "eu-west-1"
+      + resource_id             = (known after apply)
+      + response_transfer_mode  = (known after apply)
+      + rest_api_id             = (known after apply)
+      + timeout_milliseconds    = 29000
+      + type                    = "AWS_PROXY"
+      + uri                     = (known after apply)
+    }
+
+  # aws_api_gateway_integration.routes["OPTIONS /products/{id}"] will be created
+  + resource "aws_api_gateway_integration" "routes" {
+      + cache_namespace         = (known after apply)
+      + connection_type         = "INTERNET"
+      + http_method             = "OPTIONS"
+      + id                      = (known after apply)
+      + integration_http_method = "POST"
+      + passthrough_behavior    = (known after apply)
+      + region                  = "eu-west-1"
+      + resource_id             = (known after apply)
+      + response_transfer_mode  = (known after apply)
+      + rest_api_id             = (known after apply)
+      + timeout_milliseconds    = 29000
+      + type                    = "AWS_PROXY"
+      + uri                     = (known after apply)
+    }
+
+  # aws_api_gateway_integration.routes["OPTIONS /products/{id}/image-url"] will be created
+  + resource "aws_api_gateway_integration" "routes" {
+      + cache_namespace         = (known after apply)
+      + connection_type         = "INTERNET"
+      + http_method             = "OPTIONS"
+      + id                      = (known after apply)
+      + integration_http_method = "POST"
+      + passthrough_behavior    = (known after apply)
+      + region                  = "eu-west-1"
+      + resource_id             = (known after apply)
+      + response_transfer_mode  = (known after apply)
+      + rest_api_id             = (known after apply)
+      + timeout_milliseconds    = 29000
+      + type                    = "AWS_PROXY"
+      + uri                     = (known after apply)
+    }
+
+  # aws_api_gateway_integration.routes["OPTIONS /products/{id}/upload-url"] will be created
+  + resource "aws_api_gateway_integration" "routes" {
+      + cache_namespace         = (known after apply)
+      + connection_type         = "INTERNET"
+      + http_method             = "OPTIONS"
+      + id                      = (known after apply)
+      + integration_http_method = "POST"
+      + passthrough_behavior    = (known after apply)
+      + region                  = "eu-west-1"
+      + resource_id             = (known after apply)
+      + response_transfer_mode  = (known after apply)
+      + rest_api_id             = (known after apply)
+      + timeout_milliseconds    = 29000
+      + type                    = "AWS_PROXY"
+      + uri                     = (known after apply)
+    }
+
+  # aws_api_gateway_integration.routes["POST /products"] will be created
+  + resource "aws_api_gateway_integration" "routes" {
+      + cache_namespace         = (known after apply)
+      + connection_type         = "INTERNET"
+      + http_method             = "POST"
+      + id                      = (known after apply)
+      + integration_http_method = "POST"
+      + passthrough_behavior    = (known after apply)
+      + region                  = "eu-west-1"
+      + resource_id             = (known after apply)
+      + response_transfer_mode  = (known after apply)
+      + rest_api_id             = (known after apply)
+      + timeout_milliseconds    = 29000
+      + type                    = "AWS_PROXY"
+      + uri                     = (known after apply)
+    }
+
+  # aws_api_gateway_integration.routes["POST /products/{id}/upload-url"] will be created
+  + resource "aws_api_gateway_integration" "routes" {
+      + cache_namespace         = (known after apply)
+      + connection_type         = "INTERNET"
+      + http_method             = "POST"
+      + id                      = (known after apply)
+      + integration_http_method = "POST"
+      + passthrough_behavior    = (known after apply)
+      + region                  = "eu-west-1"
+      + resource_id             = (known after apply)
+      + response_transfer_mode  = (known after apply)
+      + rest_api_id             = (known after apply)
+      + timeout_milliseconds    = 29000
+      + type                    = "AWS_PROXY"
+      + uri                     = (known after apply)
+    }
+
+  # aws_api_gateway_integration.routes["PUT /products/{id}"] will be created
+  + resource "aws_api_gateway_integration" "routes" {
+      + cache_namespace         = (known after apply)
+      + connection_type         = "INTERNET"
+      + http_method             = "PUT"
+      + id                      = (known after apply)
+      + integration_http_method = "POST"
+      + passthrough_behavior    = (known after apply)
+      + region                  = "eu-west-1"
+      + resource_id             = (known after apply)
+      + response_transfer_mode  = (known after apply)
+      + rest_api_id             = (known after apply)
+      + timeout_milliseconds    = 29000
+      + type                    = "AWS_PROXY"
+      + uri                     = (known after apply)
+    }
+
+  # aws_api_gateway_method.routes["GET /products"] will be created
+  + resource "aws_api_gateway_method" "routes" {
+      + api_key_required = false
+      + authorization    = "NONE"
+      + http_method      = "GET"
+      + id               = (known after apply)
+      + region           = "eu-west-1"
+      + resource_id      = (known after apply)
+      + rest_api_id      = (known after apply)
+    }
+
+  # aws_api_gateway_method.routes["GET /products/{id}"] will be created
+  + resource "aws_api_gateway_method" "routes" {
+      + api_key_required = false
+      + authorization    = "NONE"
+      + http_method      = "GET"
+      + id               = (known after apply)
+      + region           = "eu-west-1"
+      + resource_id      = (known after apply)
+      + rest_api_id      = (known after apply)
+    }
+
+  # aws_api_gateway_method.routes["GET /products/{id}/image-url"] will be created
+  + resource "aws_api_gateway_method" "routes" {
+      + api_key_required = false
+      + authorization    = "NONE"
+      + http_method      = "GET"
+      + id               = (known after apply)
+      + region           = "eu-west-1"
+      + resource_id      = (known after apply)
+      + rest_api_id      = (known after apply)
+    }
+
+  # aws_api_gateway_method.routes["OPTIONS /products"] will be created
+  + resource "aws_api_gateway_method" "routes" {
+      + api_key_required = false
+      + authorization    = "NONE"
+      + http_method      = "OPTIONS"
+      + id               = (known after apply)
+      + region           = "eu-west-1"
+      + resource_id      = (known after apply)
+      + rest_api_id      = (known after apply)
+    }
+
+  # aws_api_gateway_method.routes["OPTIONS /products/{id}"] will be created
+  + resource "aws_api_gateway_method" "routes" {
+      + api_key_required = false
+      + authorization    = "NONE"
+      + http_method      = "OPTIONS"
+      + id               = (known after apply)
+      + region           = "eu-west-1"
+      + resource_id      = (known after apply)
+      + rest_api_id      = (known after apply)
+    }
+
+  # aws_api_gateway_method.routes["OPTIONS /products/{id}/image-url"] will be created
+  + resource "aws_api_gateway_method" "routes" {
+      + api_key_required = false
+      + authorization    = "NONE"
+      + http_method      = "OPTIONS"
+      + id               = (known after apply)
+      + region           = "eu-west-1"
+      + resource_id      = (known after apply)
+      + rest_api_id      = (known after apply)
+    }
+
+  # aws_api_gateway_method.routes["OPTIONS /products/{id}/upload-url"] will be created
+  + resource "aws_api_gateway_method" "routes" {
+      + api_key_required = false
+      + authorization    = "NONE"
+      + http_method      = "OPTIONS"
+      + id               = (known after apply)
+      + region           = "eu-west-1"
+      + resource_id      = (known after apply)
+      + rest_api_id      = (known after apply)
+    }
+
+  # aws_api_gateway_method.routes["POST /products"] will be created
+  + resource "aws_api_gateway_method" "routes" {
+      + api_key_required = false
+      + authorization    = "NONE"
+      + http_method      = "POST"
+      + id               = (known after apply)
+      + region           = "eu-west-1"
+      + resource_id      = (known after apply)
+      + rest_api_id      = (known after apply)
+    }
+
+  # aws_api_gateway_method.routes["POST /products/{id}/upload-url"] will be created
+  + resource "aws_api_gateway_method" "routes" {
+      + api_key_required = false
+      + authorization    = "NONE"
+      + http_method      = "POST"
+      + id               = (known after apply)
+      + region           = "eu-west-1"
+      + resource_id      = (known after apply)
+      + rest_api_id      = (known after apply)
+    }
+
+  # aws_api_gateway_method.routes["PUT /products/{id}"] will be created
+  + resource "aws_api_gateway_method" "routes" {
+      + api_key_required = false
+      + authorization    = "NONE"
+      + http_method      = "PUT"
+      + id               = (known after apply)
+      + region           = "eu-west-1"
+      + resource_id      = (known after apply)
+      + rest_api_id      = (known after apply)
+    }
+
+  # aws_api_gateway_resource.image_url will be created
+  + resource "aws_api_gateway_resource" "image_url" {
+      + id          = (known after apply)
+      + parent_id   = (known after apply)
+      + path        = (known after apply)
+      + path_part   = "image-url"
+      + region      = "eu-west-1"
+      + rest_api_id = (known after apply)
+    }
+
+  # aws_api_gateway_resource.product_id will be created
+  + resource "aws_api_gateway_resource" "product_id" {
+      + id          = (known after apply)
+      + parent_id   = (known after apply)
+      + path        = (known after apply)
+      + path_part   = "{id}"
+      + region      = "eu-west-1"
+      + rest_api_id = (known after apply)
+    }
+
+  # aws_api_gateway_resource.products will be created
+  + resource "aws_api_gateway_resource" "products" {
+      + id          = (known after apply)
+      + parent_id   = (known after apply)
+      + path        = (known after apply)
+      + path_part   = "products"
+      + region      = "eu-west-1"
+      + rest_api_id = (known after apply)
+    }
+
+  # aws_api_gateway_resource.upload_url will be created
+  + resource "aws_api_gateway_resource" "upload_url" {
+      + id          = (known after apply)
+      + parent_id   = (known after apply)
+      + path        = (known after apply)
+      + path_part   = "upload-url"
+      + region      = "eu-west-1"
+      + rest_api_id = (known after apply)
+    }
+
+  # aws_api_gateway_rest_api.api will be created
+  + resource "aws_api_gateway_rest_api" "api" {
+      + api_key_source               = (known after apply)
+      + arn                          = (known after apply)
+      + binary_media_types           = (known after apply)
+      + created_date                 = (known after apply)
+      + description                  = (known after apply)
+      + disable_execute_api_endpoint = (known after apply)
+      + execution_arn                = (known after apply)
+      + id                           = (known after apply)
+      + minimum_compression_size     = (known after apply)
+      + name                         = "aws-hands-on-06-dev-api"
+      + policy                       = (known after apply)
+      + region                       = "eu-west-1"
+      + root_resource_id             = (known after apply)
+      + security_policy              = (known after apply)
+      + tags_all                     = {
+          + "Environment" = "learning"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+
+      + endpoint_configuration (known after apply)
+    }
+
+  # aws_api_gateway_stage.stage will be created
+  + resource "aws_api_gateway_stage" "stage" {
+      + arn           = (known after apply)
+      + deployment_id = (known after apply)
+      + execution_arn = (known after apply)
+      + id            = (known after apply)
+      + invoke_url    = (known after apply)
+      + region        = "eu-west-1"
+      + rest_api_id   = (known after apply)
+      + stage_name    = "dev"
+      + tags_all      = {
+          + "Environment" = "learning"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+      + web_acl_arn   = (known after apply)
+    }
+
+  # aws_cloudwatch_event_bus.catalog will be created
+  + resource "aws_cloudwatch_event_bus" "catalog" {
+      + arn      = (known after apply)
+      + id       = (known after apply)
+      + name     = "aws-hands-on-06-dev-catalog"
+      + region   = "eu-west-1"
+      + tags_all = {
+          + "Environment" = "learning"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+    }
+
+  # aws_cloudwatch_event_rule.catalog_log_all will be created
+  + resource "aws_cloudwatch_event_rule" "catalog_log_all" {
+      + arn            = (known after apply)
+      + description    = "Log all events on the catalog bus"
+      + event_bus_name = "aws-hands-on-06-dev-catalog"
+      + event_pattern  = jsonencode(
+            {
+              + source = [
+                  + {
+                      + exists = true
+                    },
+                ]
+            }
+        )
+      + force_destroy  = false
+      + id             = (known after apply)
+      + name           = "aws-hands-on-06-dev-catalog-log-all"
+      + name_prefix    = (known after apply)
+      + region         = "eu-west-1"
+      + tags_all       = {
+          + "Environment" = "learning"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+    }
+
+  # aws_cloudwatch_event_rule.product_changes will be created
+  + resource "aws_cloudwatch_event_rule" "product_changes" {
+      + arn            = (known after apply)
+      + description    = "Match product creations and updates"
+      + event_bus_name = "aws-hands-on-06-dev-catalog"
+      + event_pattern  = jsonencode(
+            {
+              + detail      = {
+                  + eventName = [
+                      + "INSERT",
+                      + "MODIFY",
+                    ]
+                }
+              + detail-type = [
+                  + "Product Changed",
+                ]
+              + source      = [
+                  + "catalog.products",
+                ]
+            }
+        )
+      + force_destroy  = false
+      + id             = (known after apply)
+      + name           = "aws-hands-on-06-dev-product-changes"
+      + name_prefix    = (known after apply)
+      + region         = "eu-west-1"
+      + tags_all       = {
+          + "Environment" = "learning"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+    }
+
+  # aws_cloudwatch_event_target.catalog_log will be created
+  + resource "aws_cloudwatch_event_target" "catalog_log" {
+      + arn            = (known after apply)
+      + event_bus_name = "aws-hands-on-06-dev-catalog"
+      + force_destroy  = false
+      + id             = (known after apply)
+      + region         = "eu-west-1"
+      + rule           = "aws-hands-on-06-dev-catalog-log-all"
+      + target_id      = "catalog-log"
+    }
+
+  # aws_cloudwatch_event_target.product_changes will be created
+  + resource "aws_cloudwatch_event_target" "product_changes" {
+      + arn            = (known after apply)
+      + event_bus_name = "aws-hands-on-06-dev-catalog"
+      + force_destroy  = false
+      + id             = (known after apply)
+      + region         = "eu-west-1"
+      + rule           = "aws-hands-on-06-dev-product-changes"
+      + target_id      = "product-changes-sns"
+
+      + dead_letter_config {
+          + arn = (known after apply)
+        }
+
+      + input_transformer {
+          + input_paths    = {
+              + "id"    = "$.detail.dynamodb.Keys.id.S"
+              + "title" = "$.detail.dynamodb.NewImage.title.S"
+            }
+          + input_template = "\"Product <title> (<id>) was changed.\""
+        }
+
+      + retry_policy {
+          + maximum_event_age_in_seconds = 3600
+          + maximum_retry_attempts       = 3
+        }
+    }
+
+  # aws_cloudwatch_log_group.catalog_events will be created
+  + resource "aws_cloudwatch_log_group" "catalog_events" {
+      + arn                         = (known after apply)
+      + deletion_protection_enabled = (known after apply)
+      + id                          = (known after apply)
+      + log_group_class             = (known after apply)
+      + name                        = "/aws/events/aws-hands-on-06-dev-catalog"
+      + name_prefix                 = (known after apply)
+      + region                      = "eu-west-1"
+      + retention_in_days           = 7
+      + skip_destroy                = false
+      + tags_all                    = {
+          + "Environment" = "learning"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+    }
+
+  # aws_cloudwatch_log_group.product_views will be created
+  + resource "aws_cloudwatch_log_group" "product_views" {
+      + arn                         = (known after apply)
+      + deletion_protection_enabled = (known after apply)
+      + id                          = (known after apply)
+      + log_group_class             = (known after apply)
+      + name                        = "/aws/kinesisfirehose/aws-hands-on-06-dev-product-views"
+      + name_prefix                 = (known after apply)
+      + region                      = "eu-west-1"
+      + retention_in_days           = 7
+      + skip_destroy                = false
+      + tags_all                    = {
+          + "Environment" = "learning"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+    }
+
+  # aws_cloudwatch_log_resource_policy.catalog_events will be created
+  + resource "aws_cloudwatch_log_resource_policy" "catalog_events" {
+      + id              = (known after apply)
+      + policy_document = (known after apply)
+      + policy_name     = "aws-hands-on-06-dev-catalog-events"
+      + policy_scope    = (known after apply)
+      + region          = "eu-west-1"
+      + revision_id     = (known after apply)
+    }
+
+  # aws_cloudwatch_log_stream.product_views_delivery will be created
+  + resource "aws_cloudwatch_log_stream" "product_views_delivery" {
+      + arn            = (known after apply)
+      + id             = (known after apply)
+      + log_group_name = "/aws/kinesisfirehose/aws-hands-on-06-dev-product-views"
+      + name           = "DestinationDelivery"
+      + region         = "eu-west-1"
+    }
+
+  # aws_dynamodb_table.products will be created
+  + resource "aws_dynamodb_table" "products" {
+      + arn              = (known after apply)
+      + billing_mode     = "PAY_PER_REQUEST"
+      + hash_key         = "id"
+      + id               = (known after apply)
+      + name             = "aws-hands-on-06-dev-products"
+      + read_capacity    = (known after apply)
+      + region           = "eu-west-1"
+      + stream_arn       = (known after apply)
+      + stream_enabled   = true
+      + stream_label     = (known after apply)
+      + stream_view_type = "NEW_AND_OLD_IMAGES"
+      + tags_all         = {
+          + "Environment" = "learning"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+      + write_capacity   = (known after apply)
+
+      + attribute {
+          + name = "category"
+          + type = "S"
+        }
+      + attribute {
+          + name = "id"
+          + type = "S"
+        }
+
+      + global_secondary_index {
+          + hash_key           = (known after apply)
+          + name               = "category-index"
+          + non_key_attributes = []
+          + projection_type    = "ALL"
+          + read_capacity      = (known after apply)
+          + write_capacity     = (known after apply)
+            # (1 unchanged attribute hidden)
+
+          + key_schema {
+              + attribute_name = "category"
+              + key_type       = "HASH"
+            }
+
+          + warm_throughput (known after apply)
+        }
+
+      + global_table_witness (known after apply)
+
+      + point_in_time_recovery (known after apply)
+
+      + server_side_encryption (known after apply)
+
+      + ttl (known after apply)
+
+      + warm_throughput (known after apply)
+    }
+
+  # aws_eip.nat[0] will be created
+  + resource "aws_eip" "nat" {
+      + allocation_id        = (known after apply)
+      + arn                  = (known after apply)
+      + association_id       = (known after apply)
+      + carrier_ip           = (known after apply)
+      + customer_owned_ip    = (known after apply)
+      + domain               = "vpc"
+      + id                   = (known after apply)
+      + instance             = (known after apply)
+      + ipam_pool_id         = (known after apply)
+      + network_border_group = (known after apply)
+      + network_interface    = (known after apply)
+      + private_dns          = (known after apply)
+      + private_ip           = (known after apply)
+      + ptr_record           = (known after apply)
+      + public_dns           = (known after apply)
+      + public_ip            = (known after apply)
+      + public_ipv4_pool     = (known after apply)
+      + region               = "eu-west-1"
+      + tags                 = {
+          + "Name" = "aws-hands-on-06-dev-nat-eip"
+        }
+      + tags_all             = {
+          + "Environment" = "learning"
+          + "Name"        = "aws-hands-on-06-dev-nat-eip"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+    }
+
+  # aws_elasticache_serverless_cache.products will be created
+  + resource "aws_elasticache_serverless_cache" "products" {
+      + arn                      = (known after apply)
+      + create_time              = (known after apply)
+      + daily_snapshot_time      = (known after apply)
+      + description              = (known after apply)
+      + endpoint                 = (known after apply)
+      + engine                   = "valkey"
+      + full_engine_version      = (known after apply)
+      + id                       = (known after apply)
+      + major_engine_version     = "8"
+      + name                     = "aws-hands-on-06-dev-cache"
+      + network_type             = (known after apply)
+      + reader_endpoint          = (known after apply)
+      + region                   = "eu-west-1"
+      + security_group_ids       = [
+          + (known after apply),
+        ]
+      + snapshot_retention_limit = (known after apply)
+      + status                   = (known after apply)
+      + subnet_ids               = [
+          + (known after apply),
+          + (known after apply),
+        ]
+      + tags_all                 = {
+          + "Environment" = "learning"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+
+      + cache_usage_limits {
+      + arn                          = (known after apply)
+      + description                  = "HTTP to the recommendations tasks"
+      + from_port                    = 8000
+      + id                           = (known after apply)
+      + ip_protocol                  = "tcp"
+      + referenced_security_group_id = (known after apply)
+      + region                       = "eu-west-1"
+      + security_group_id            = (known after apply)
+      + security_group_rule_id       = (known after apply)
+      + tags_all                     = {
+          + "Environment" = "learning"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+      + to_port                      = 8000
+    }
+
+  # module.recommendations_fargate[0].aws_vpc_security_group_egress_rule.tasks_ipv4 will be created
+  + resource "aws_vpc_security_group_egress_rule" "tasks_ipv4" {
+      + arn                    = (known after apply)
+      + cidr_ipv4              = "0.0.0.0/0"
+      + description            = "All outbound IPv4 traffic from the tasks"
+      + id                     = (known after apply)
+      + ip_protocol            = "-1"
+      + region                 = "eu-west-1"
+      + security_group_id      = (known after apply)
+      + security_group_rule_id = (known after apply)
+      + tags_all               = {
+          + "Environment" = "learning"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+    }
+
+  # module.recommendations_fargate[0].aws_vpc_security_group_ingress_rule.tasks_from_alb will be created
+  + resource "aws_vpc_security_group_ingress_rule" "tasks_from_alb" {
+      + arn                          = (known after apply)
+      + description                  = "HTTP from the recommendations ALB"
+      + from_port                    = 8000
+      + id                           = (known after apply)
+      + ip_protocol                  = "tcp"
+      + referenced_security_group_id = (known after apply)
+      + region                       = "eu-west-1"
+      + security_group_id            = (known after apply)
+      + security_group_rule_id       = (known after apply)
+      + tags_all                     = {
+          + "Environment" = "learning"
+          + "Project"     = "aws-hands-on"
+          + "Tutorial"    = "06-online_store_product_catalog_api"
+        }
+      + to_port                      = 8000
+    }
+
+Plan: 161 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + api_url             = (known after apply)
+  + cache_endpoint      = (known after apply)
+  + products_table      = "aws-hands-on-06-dev-products"
+  + recommendations_url = (known after apply)
+  + s3_product_images   = "aws-hands-on-06-dev-product-images-725211237961"
+
+─────────────────────────────────────────────────────────────────────────────
+
+Note: You didn't use the -out option to save this plan, so Terraform can't
+guarantee to take exactly these actions if you run "terraform apply" now.
