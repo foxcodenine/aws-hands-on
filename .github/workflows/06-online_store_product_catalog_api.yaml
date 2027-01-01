@@ -389,7 +389,7 @@ jobs:
       with:
         role-to-assume: arn:aws:iam::725211237961:role/aws-hands-on-github-actions-apply
         aws-region: eu-west-1
-    - name: Check whether this commit has an image
+    - name: Check the commit tag and find the next release number
       id: check-image
       uses: ./.github/actions/check-ecr-image
       with:
@@ -412,10 +412,25 @@ jobs:
           --tag "$REGISTRY/$REPOSITORY:$IMAGE_TAG" \
           .
 
-    - name: Push recommendations image to ECR
+    - name: Push the commit tag to ECR
       if: steps.check-image.outputs.exists == 'false'
       env:
         REGISTRY: ${{ steps.login-ecr.outputs.registry }}
       run: |
         docker push "$REGISTRY/$REPOSITORY:$IMAGE_TAG"
         echo "Pushed $REGISTRY/$REPOSITORY:$IMAGE_TAG"
+
+    # Docker pushes the image with a commit tag like git-abc123.
+    # This step adds a release tag like v1 to the same image.
+    #
+    # Even if the image already exists, we still run this step.
+    # A previous workflow run might have failed after pushing
+    # the image but before adding the release tag.
+    #
+    # If the image already has a release tag, we reuse it.
+    - name: Assign or reuse the numbered release
+      uses: ./.github/actions/tag-ecr-image
+      with:
+        repository: ${{ env.REPOSITORY }}
+        image-tag: ${{ env.IMAGE_TAG }}
+        next-version: ${{ steps.check-image.outputs.next-version }}

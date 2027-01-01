@@ -3729,13 +3729,15 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 
 - [ ] **22e. Publish a numbered release with registry-push.**
 
+  **In progress, 2027-01-01.** I added the [tag-ecr-image action](../../.github/actions/tag-ecr-image/README.md) at the end of `registry-push`. All ten local scenarios passed using simulated Docker and AWS commands, including a first release, a repeated run, an interrupted push and a version conflict followed by a retry. I still need to verify both tags in ECR and repeat the manual run.
+
   - Keep `registry-push` as a separate manual action on `main`. Build a missing commit image once. Publish its immutable `git-<full-commit-sha>` tag, then attach the next numbered tag to that same image.
   - Match tags by image digest, the identifier ECR gives the image. If the commit already has a numbered tag, reuse it. If only the commit tag exists, finish tagging that image without rebuilding it.
   - Keep the existing workflow concurrency setting so two runs on `main` cannot choose a number at the same time. If another publisher takes the number, fail without overwriting it and repeat the lookup on retry.
 
   **Check (mine)** — Run `registry-push` on `main`. Check that the first numbered release is `v1` if no numbers existed and that both tags share one ECR digest. Repeat for the same commit and confirm there is no rebuild or extra version.
 
-  *Files:* the workflow and the action’s `main.go` and `action.yml` if needed. *New:* two tags for one image and safe retries.
+  *Files:* the workflow, `action.yml` and `tag-image.sh` in `.github/actions/tag-ecr-image/`. *New:* two tags for one image and safe retries.
 
 - [ ] **22f. Deploy the latest numbered release with Terraform.**
 

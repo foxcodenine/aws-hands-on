@@ -1,0 +1,25 @@
+name: Tag an ECR image
+description: Reuse the image's existing release number or attach the next numbered tag.
+
+inputs:
+  repository:
+    description: ECR repository name
+    required: true
+  image-tag:
+    description: Commit tag already in ECR, such as git-abc123
+    required: true
+  next-version:
+    description: Next release tag from check-ecr-image, such as v2
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check the image digest and assign a release tag
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        IMAGE_TAG: ${{ inputs.image-tag }}
+        NEXT_VERSION: ${{ inputs.next-version }}
+      # GITHUB_ACTION_PATH points to the folder containing this action.yml.
+      run: bash "$GITHUB_ACTION_PATH/tag-image.sh"
