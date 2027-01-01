@@ -1,6 +1,6 @@
 # 06 — Online store's product catalog API: build plan
 
-**Continue here:** [Lesson 10 — 22b. Use the commit SHA as the image tag](#current-step). I’ll finish the manual platform check for 22a during 22c. The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
+**Continue here:** [Lesson 10 — 22d. Return the versions from the GitHub Action](#current-step). I’ll finish the manual platform check for 22a during 22f. The 2026-12-29 plans showed 161 additions with Fargate and 140 with the default platform, with no changes or deletions. My confirmations for steps 15, 17 and 18, including the diagram reviews, are still open. My 9a plan result, overall step 8 `test` job, step 0 checks and Lesson 9 step 4a code review are also open.
 
 I build my own version of the Skill Builder *AWS Developer* product catalog, one lesson at a time, using Go, Terraform and GitHub Actions. I keep the course notes and Python/CDK samples in `aws-skill-builder/` for reference.
 
@@ -2689,7 +2689,7 @@ terraform/
 3. **How to identify an image — agreed 2026-12-10.** Use unique, immutable tags.
 
    - Give each new image a new tag and configure ECR to reject overwriting tags.
-   - Use `git-${{ github.sha }}` in CI and `local-<date-time>` for manual builds.
+   - Keep `local-<date-time>` for local builds. From 22e, give each image published by Actions two tags. Use a number such as `v1` for deployment and `git-<full-commit-sha>` to identify the source.
    - Pass that tag into the task definition so Terraform sees the change and ECS deploys a new revision.
    - Avoid `:latest`: pushing new contents under an unchanged tag alone gives Terraform no task-definition change to deploy, similar to lesson 3's stale Go binary problem.
 
@@ -3670,7 +3670,9 @@ Run these deployment checks manually. Before starting, run `export AWS_PROFILE=d
 
   **Passed, 2026-12-31.** I saw both revision 3 tasks stop and two revision 4 tasks (`3a5bc1f1…` and `7573e802…`) running with none pending. The ALB showed two healthy targets at `10.0.1.174:8000` and `10.0.2.112:8000`. After the loop settled on the new version, I stopped it and confirmed that `prod_001` returned `count: 3` and three products in `recommendations`. I verified that revision 4 uses the image tag `git-f3b43b947774c9fda23d51a6383ddd9f17073844`. I saw no curl errors or timeouts during the rollout.
 
-##### Part G — The apply button does it all
+##### Part G — Publish a numbered image and deploy it separately
+
+**Decision, 2027-01-01.** I want to choose when to publish a new recommendations image. After 22f, I’ll use `registry-push` to publish a release and `apply` to deploy the highest numbered release in ECR. If I change Go code, I need to publish it before I can deploy it. A documentation commit can leave me on the same release. The test job still builds a temporary image without publishing it.
 
 Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 0's permission update and Part C's registry setup before checking these changes. Keep the existing OIDC roles and manual **apply** and **destroy** actions on `main`.
 
@@ -3680,7 +3682,7 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 
   **2027-01-01.** I added the dropdown description in `035beae` and confirmed that the test and plan jobs passed. The push plan showed 161 additions, no changes and no deletions. The ECS service had `launch_type = "FARGATE"` and `desired_count = 2`, confirming the push default. The workflow still restricts apply and destroy to manual runs on `main`.
 
-  I confirmed the dropdown description and the `none` default in Actions. During the manual Fargate apply in 22c, I’ll compare my selection with `TF_VAR_recommendations_platform` in the plan job log.
+  I confirmed the dropdown description and the `none` default in Actions. During the manual Fargate apply in 22f, I’ll compare my selection with `TF_VAR_recommendations_platform` in the plan job log.
 
   - Add a dropdown description explaining that I switch through `none` before changing platforms and that `ec2` becomes available after Lesson 11.
   - Keep `none` as the manual default. Trace how plan and apply receive the selection through `TF_VAR_recommendations_platform`.
@@ -3690,37 +3692,71 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 
   *File:* the workflow. *New:* how a push and a manual run choose the platform.
 
-<a id="current-step"></a>
+- [x] **22b. Use the commit SHA as the image tag.**
 
-- [ ] **22b. Use the commit SHA as the image tag.**
-
-  **In progress, 2027-01-01.** Plan, apply and `registry-push` now use `git-${{ github.sha }}`. I still need to check the tag and plan result on the next push.
+  **Passed, 2027-01-01.** I confirmed that the Fargate plan passed and the job log showed `TF_VAR_recommendations_image_tag` set to `git-2e5b462bd4da88198b74311612271bae57d73b32`, matching the full commit SHA. Plan, apply and `registry-push` all use `git-${{ github.sha }}`.
 
   - Replace `vars.RECOMMENDATIONS_IMAGE_TAG` with `git-${{ github.sha }}` in both plan and apply. This matches the tag the existing `registry-push` job builds.
-  - Until 22c, run `registry-push` for the same commit before a Fargate apply. A plan can refer to a tag before it exists because it does not start any tasks.
+  - Until 22f switches deployment to numbered tags, run `registry-push` for the same commit before a Fargate apply. A plan can refer to a tag before it exists because it does not start any tasks.
 
   **Check (mine)** — Compare the plan job's `TF_VAR_recommendations_image_tag` with the run's full commit SHA. Verify that the plan passes and that apply and `registry-push` use the same tag expression.
 
   *File:* the workflow. *Seen in Step 10c:* commit-based image tags.
 
-- [ ] **22c. Make Fargate apply wait for the image.**
+- [x] **22c. Find the current and next image versions in Go.**
 
-  - Keep the standalone `registry-push` action. Also run that job for a manual Fargate apply on `main`.
-  - Add `registry-push` to the apply job's `needs` alongside test and plan. Keep the Go build before Terraform and the product seed after apply.
-  - Trace what happens with `none`. GitHub Actions normally skips apply when a required job is skipped. Handle that case in 22d before using `none`.
+  - Reuse the ECR image list in `.github/actions/check-ecr-image/main.go`. Keep the existing commit lookup working. Put the version calculation in a separate function so I can test it with plain data.
+  - Read tags of the form `v1`, `v2`, … and compare the numbers. Ignore `git-...`, `local-...` and malformed tags. With no numbered tags, return an empty current version and `v1` as the next version. An AWS error must still fail the lookup.
 
-  **Check (mine)** — Run a Fargate apply. Verify that ECR has the commit tag before apply starts and the deployment succeeds. Repeat for the same commit and confirm the image job skips login, build and push.
+  **Check** — Run unit tests with the `unit` build tag. Cover an empty list, old tags only, malformed tags and an unordered list containing `v9`, `v2` and `v10`. Expect current `v10` and next `v11` even with gaps.
 
-  *File:* the workflow. *Seen in the CI interlude:* job dependencies with `needs`.
+  **Passed, 2027-01-01.** I ran `go test -tags unit main.go main_test.go` in `.github/actions/check-ecr-image/`. All six cases passed. The lookup found `v10` and `v11` even when the commit tag appeared before `v10`. With no numbered tags, the first release was `v1`. A local AWS CLI stub also confirmed the command still prints `true` or `false` and fails on access errors or invalid JSON.
 
-- [ ] **22d. Allow apply with `none` when the image job is skipped.**
+  *Files:* `main.go` and `main_test.go` in the action. *New:* comparing version numbers. *Seen in 10c:* listing ECR images.
 
-  - Keep the manual apply and `main` checks. Require successful tests and plan, and block cancelled runs.
-  - For Fargate, require a successful image job. For `none`, allow apply when the image job was skipped. A failed image job must still block deployment.
+<a id="current-step"></a>
 
-  **Check (mine)** — Run a manual apply with `none`. Confirm that `registry-push` is skipped and apply succeeds. If Fargate is still deployed, expect Terraform to remove its resources. Review the condition for a failed image job, failed tests, a failed plan and cancellation. Each must block apply.
+- [ ] **22d. Return the versions from the GitHub Action.**
 
-  *File:* the workflow. *New:* checking job results when a dependency is skipped.
+  - Pass the Go result through `action.yml` as `current-version` and `next-version`. Keep the existing `exists` output for the commit tag.
+  - Explain the outputs in the action README. Show how a publisher uses the next version and how a deployment uses the current one.
+
+  **Check** — Run the action with sample ECR responses. Verify the three outputs for a known commit, a missing commit and a repository without numbered images. Check that a failed lookup stops the action.
+
+  *Files:* `main.go`, `action.yml` and `README.md` in `.github/actions/check-ecr-image/`. *New:* returning multiple action outputs.
+
+- [ ] **22e. Publish a numbered release with registry-push.**
+
+  - Keep `registry-push` as a separate manual action on `main`. Build a missing commit image once. Publish its immutable `git-<full-commit-sha>` tag, then attach the next numbered tag to that same image.
+  - Match tags by image digest, the identifier ECR gives the image. If the commit already has a numbered tag, reuse it. If only the commit tag exists, finish tagging that image without rebuilding it.
+  - Keep the existing workflow concurrency setting so two runs on `main` cannot choose a number at the same time. If another publisher takes the number, fail without overwriting it and repeat the lookup on retry.
+
+  **Check (mine)** — Run `registry-push` on `main`. Check that the first numbered release is `v1` if no numbers existed and that both tags share one ECR digest. Repeat for the same commit and confirm there is no rebuild or extra version.
+
+  *Files:* the workflow and the action’s `main.go` and `action.yml` if needed. *New:* two tags for one image and safe retries.
+
+- [ ] **22f. Deploy the latest numbered release with Terraform.**
+
+  - In the Fargate plan job, read `current-version` once after configuring AWS credentials. Use it for `TF_VAR_recommendations_image_tag` and pass the same value to apply through a plan job output. This keeps both jobs on the same release even if ECR changes.
+  - If no numbered release exists, stop the Fargate plan with a message to run `registry-push` first. Skip the lookup for `none` and keep destroy independent of ECR.
+  - Keep tests and plan on matching pushes. Keep manual apply on `main` dependent on tests and plan. Build the Go binaries before Terraform and seed products afterwards. Neither plan nor apply publishes an image.
+
+  **Check (mine)** — After pushing the workflow change, confirm the Fargate plan selects the version published in 22e despite the new commit. Run a manual Fargate apply and compare the dropdown choice with `TF_VAR_recommendations_platform` in the plan log for 22a. Confirm plan, apply and the ECS task definition use the same numbered tag and `registry-push` did not run. Verify that applying with `none` skips the lookup and removes Fargate resources if present.
+
+  *File:* the workflow. *New:* passing a job output from plan to apply. *Seen in 22a:* selecting the platform.
+
+- [ ] **22g. Draw Diagram 38 — Docker image versioning and deployment with ECR.**
+
+  - Draw four small diagrams based on the working workflow. Use left-to-right arrows for publishing, deployment and the timeline. Explain what each arrow and colour means.
+  - **Publishing.** Follow a manual `registry-push` from the ECR lookup to the next version number. Show when I build once and publish two tags and when I reuse an existing release.
+  - **Inside ECR.** Draw a box around the repository. Point `v1` and `git-aaa111` at the same image digest. Show a second release with its own pair of tags and a different digest. Explain that the Git tag identifies the source commit and the digest identifies the image.
+  - **Deployment.** Follow a manual Fargate apply. Show how the plan job selects the highest numbered release, passes that same tag to apply and how ECS pulls the image named in the task definition.
+  - **Timeline.** Trace a release, a documentation commit, a main stack destroy and a redeployment of the same image. Then show when a new Go commit reaches ECS after I publish and deploy the next release.
+  - Link Diagram 38 from the diagram index.
+
+  **Check (mine)** — Open all four diagrams and match them to the workflow and ECR. Explain why two tags can point to one image and why a documentation commit followed by a redeployment still runs the same release.
+
+  *Files:* `docs/diagrams/38-docker-image-versioning-and-deployment-with-ecr.md` and `docs/diagrams/diagrams.md`. *Seen in 22c–22f:* publishing and deploying numbered releases.
 
 - [ ] **23. Add end-to-end tests for recommendations.**
 
@@ -3741,7 +3777,7 @@ Use `.github/workflows/06-online_store_product_catalog_api.yaml`. Complete step 
 
 - [ ] **24. Write notes and clean up.**
 
-  - Add lesson 10 to the README: what I built and what tripped me up.
+  - Add lesson 10 to the README. Explain when I use `registry-push` and `apply`, how I trace a numbered release to its commit and what tripped me up.
   - Write `docs/notes/10-1-containers.md`.
   - Run the **destroy** workflow at the end of the session.
   - Keep the ECR repository and retained images between sessions, as proposed in choice 1.
@@ -4276,12 +4312,12 @@ Extend `.github/workflows/06-online_store_product_catalog_api.yaml` from lesson 
 
 - [ ] **18a. Pass the binary version through the workflow.**
 
-  - Pass `github.sha` as `recommendations_binary_version` in the plan and apply jobs, alongside `recommendations_image_tag`.
+  - Pass `github.sha` as `recommendations_binary_version` for EC2. Keep the numbered ECR image lookup from 22f for Fargate plans and applies.
   - On a matching push, run separate plans for `fargate` and `ec2`, with clear step names so both configurations are checked.
   - On a manual apply, plan and apply only the selected platform.
   - Make the destroy job pass `-var='recommendations_platform=none'` explicitly, without requiring a release version.
 
-  **Why:** both release values identify the same commit; the platform switch chooses which module uses its value. Explicitly selecting `none` for destroy keeps it independent of the default chosen in step 21. Destroy still removes the main stack's managed resources from state; the registry has its own state.
+  **Why:** EC2 uses the workflow commit and Fargate uses the latest published image. They can come from different commits. Explicitly selecting `none` for destroy keeps it independent of the default chosen in step 21. Destroy still removes the main stack's managed resources from state; the registry has its own state.
 
   **Check:** a matching push produces green Fargate and EC2 plans. A manual run plans the selected platform, and the destroy command explicitly selects `none`.
 
